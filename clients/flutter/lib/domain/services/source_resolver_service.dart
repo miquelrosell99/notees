@@ -1,20 +1,12 @@
-/// The add-source-by-DOI service — the mobile twin of the web Add Source
-/// dialog and the CLI's `notees source create --doi` (one shared contract):
-/// a DOI resolves through the server's metadata resolver (`GET /api/resolve`,
-/// the single egress contract — the 24 h cache and the Sources settings pref
-/// gate ride server-side), the record maps onto the source family's reserved
-/// property ids, and every write rides `SyncV2Service.emitLocal` — the
-/// ordinary outbox/applier path, nothing hand-rolled.
+/// The add-source service — the mobile twin of the web Add Source dialog.
+/// Identifiers resolve through the server's metadata resolver, and PDF links
+/// use its server-side PDF resolver. The record maps onto the source family's
+/// reserved property ids, and every write rides the ordinary outbox/applier.
 ///
-/// Idempotency is the default: [findExistingByDoi] matches a resolved DOI
-/// against the local store (exact, case-insensitive), so a second run
-/// ADOPTS the existing source instead of duplicating; [updateExisting] fills
-/// only the properties the node does not already hold (Notees-wins — the
-/// fill never clobbers an owner-fixed value, the title/class never
-/// rewrite), and the creators fill only when the node holds none. The
-/// citekey generates with the workspace pattern (the settings pattern read
-/// is a web surface; this client rides the default) and the `-a`/`-b`/…
-/// collision suffix against every live citekey.
+/// Idempotency is the default: a resolved DOI, ISBN, or PMID already on a
+/// source pauses creation; [updateExisting] fills only properties the node
+/// does not already hold. The citekey uses the workspace's saved pattern and
+/// the deterministic collision suffix against every live citekey.
 library;
 
 import 'package:dio/dio.dart';
@@ -26,6 +18,7 @@ import '../../data/repositories/node_cache_repository.dart';
 import '../models/relay/operation_payloads.dart';
 import '../models/relay/workspace_features.dart';
 import 'citekey.dart';
+import 'source_input.dart';
 import 'sync_v2_service.dart';
 
 /// The server's unified resolver record (`SourceMetadataRecord`, verbatim —
@@ -44,6 +37,7 @@ class ResolvedSourceRecord {
     this.url,
     this.year,
     this.publisher,
+    this.pdfUrl,
   });
 
   final String classKey;
@@ -60,6 +54,7 @@ class ResolvedSourceRecord {
   final String? url;
   final int? year;
   final String? publisher;
+  final String? pdfUrl;
 
   factory ResolvedSourceRecord.fromJson(Map<String, dynamic> json) {
     String? stringOrNull(String? value) =>
@@ -94,6 +89,7 @@ class ResolvedSourceRecord {
       throw const FormatException('the resolver answered an unexpected shape');
     }
     final year = json['year'];
+    final pdf = json['pdf'];
     return ResolvedSourceRecord(
       classKey: classKey,
       title: title,
@@ -107,6 +103,9 @@ class ResolvedSourceRecord {
       url: stringOrNull(json['url'] as String?),
       year: year is num && year.isFinite ? year.toInt() : null,
       publisher: stringOrNull(json['publisher'] as String?),
+      pdfUrl: pdf is Map && pdf['url'] is String
+          ? stringOrNull(pdf['url'] as String)
+          : null,
     );
   }
 }
@@ -145,7 +144,7 @@ class SourceCreateResult {
 /// `test/source_resolver_service_test.dart`, the real zone).
 abstract class SourceResolverApi {
   Future<ResolvedSourceRecord> resolve(Dio dio, String rawInput);
-  Future<String?> findExistingByDoi(String doi);
+  Future<String?> findExisting(ResolvedSourceRecord record);
   Future<SourceCreateResult> create({
     required ResolvedSourceRecord record,
     String? parentUuid,
@@ -166,23 +165,45 @@ class SourceResolverService implements SourceResolverApi {
   /// `SYSTEM_CLASS_UUIDS[classKey] ?? book` contract; unknown keys — and
   /// keys this client's manifest has not ported — fall back to book).
   static const Map<String, String> _classKeyUuids = {
-    'book': SystemClassUuids.book,
-    'journal_article': SystemClassUuids.journalArticle,
-    'book_section': SystemClassUuids.bookSection,
-    'conference_paper': SystemClassUuids.conferencePaper,
-    'thesis': SystemClassUuids.thesis,
-    'web_page': SystemClassUuids.webPage,
-    'report': SystemClassUuids.report,
-    'document': SystemClassUuids.document,
-    'magazine_article': SystemClassUuids.magazineArticle,
-    'newspaper_article': SystemClassUuids.newspaperArticle,
-    'encyclopedia_article': SystemClassUuids.encyclopediaArticle,
-    'dictionary_entry': SystemClassUuids.dictionaryEntry,
-    'preprint': SystemClassUuids.preprint,
-    'standard': SystemClassUuids.standard,
-    'presentation': SystemClassUuids.presentation,
+    'artwork': SystemClassUuids.artwork,
+    'audio_recording': SystemClassUuids.audioRecording,
+    'bill': SystemClassUuids.bill,
     'blog_post': SystemClassUuids.blogPost,
+    'book': SystemClassUuids.book,
+    'book_section': SystemClassUuids.bookSection,
+    'computer_program': SystemClassUuids.computerProgram,
+    'conference': SystemClassUuids.conference,
+    'conference_paper': SystemClassUuids.conferencePaper,
+    'dataset': SystemClassUuids.dataset,
+    'dictionary_entry': SystemClassUuids.dictionaryEntry,
+    'document': SystemClassUuids.document,
+    'email': SystemClassUuids.email,
+    'encyclopedia_article': SystemClassUuids.encyclopediaArticle,
+    'film': SystemClassUuids.film,
     'forum_post': SystemClassUuids.forumPost,
+    'hearing': SystemClassUuids.hearing,
+    'instant_message': SystemClassUuids.instantMessage,
+    'interview': SystemClassUuids.interview,
+    'journal_article': SystemClassUuids.journalArticle,
+    'letter': SystemClassUuids.letter,
+    'magazine_article': SystemClassUuids.magazineArticle,
+    'manuscript': SystemClassUuids.manuscript,
+    'map': SystemClassUuids.map,
+    'newspaper_article': SystemClassUuids.newspaperArticle,
+    'patent': SystemClassUuids.patent,
+    'podcast': SystemClassUuids.podcast,
+    'preprint': SystemClassUuids.preprint,
+    'presentation': SystemClassUuids.presentation,
+    'radio_broadcast': SystemClassUuids.radioBroadcast,
+    'report': SystemClassUuids.report,
+    'song': SystemClassUuids.song,
+    'standard': SystemClassUuids.standard,
+    'statute': SystemClassUuids.statute,
+    'thesis': SystemClassUuids.thesis,
+    'tv_broadcast': SystemClassUuids.tvBroadcast,
+    'tv_series': SystemClassUuids.tvSeries,
+    'video_recording': SystemClassUuids.videoRecording,
+    'web_page': SystemClassUuids.webPage,
   };
 
   /// The venue pool names the record's `fields` may carry → reserved schema
@@ -218,39 +239,49 @@ class SourceResolverService implements SourceResolverApi {
     return text.toLowerCase();
   }
 
-  /// Resolve one DOI through the server's metadata resolver. `dio` is the
-  /// app's authenticated client (baseUrl `<server>/api`, the workspace +
-  /// credential ride the interceptors).
+  /// Resolve an identifier or PDF link through the authenticated API client.
   @override
-  Future<ResolvedSourceRecord> resolve(Dio dio, String rawInput) {
-    final doi = normalizeDoi(rawInput);
-    return _resolve(dio, {'doi': doi}, 'DOI $doi');
-  }
+  Future<ResolvedSourceRecord> resolve(Dio dio, String rawInput) =>
+      resolveIdentifier(dio, rawInput);
 
   Future<ResolvedSourceRecord> resolveIdentifier(Dio dio, String rawInput) {
-    try {
-      final doi = normalizeDoi(rawInput);
-      return _resolve(dio, {'doi': doi}, 'DOI $doi');
-    } on FormatException {
-      final pmid = rawInput.trim();
-      if (!RegExp(r'^\d{1,20}$').hasMatch(pmid)) {
-        throw const FormatException('not a DOI or PMID');
-      }
-      return _resolve(dio, {'pmid': pmid}, 'PMID $pmid');
+    final input = classifySourceInput(rawInput);
+    if (input == null) {
+      throw const FormatException(
+        'Not a DOI, ISBN, PMID, ADS bibcode, arXiv id, or URL.',
+      );
     }
+    final kind = input.kind.name;
+    if (input.kind == SourceInputKind.url) {
+      return _resolve(
+        dio,
+        {'url': input.value},
+        input.value,
+        path: '/resolve/pdf',
+        post: true,
+      );
+    }
+    return _resolve(dio, {kind: input.value}, '$kind ${input.value}');
   }
 
   Future<ResolvedSourceRecord> _resolve(
     Dio dio,
     Map<String, String> query,
-    String identifier,
-  ) async {
+    String identifier, {
+    String path = '/resolve',
+    bool post = false,
+  }) async {
     final Response<Map<String, dynamic>> response;
     try {
-      response = await dio.get<Map<String, dynamic>>(
-        '/resolve',
-        queryParameters: query,
-      );
+      response = post
+          ? await dio.post<Map<String, dynamic>>(
+              path,
+              queryParameters: query,
+            )
+          : await dio.get<Map<String, dynamic>>(
+              path,
+              queryParameters: query,
+            );
     } on DioException catch (error) {
       final status = error.response?.statusCode;
       final data = error.response?.data;
@@ -293,9 +324,34 @@ class SourceResolverService implements SourceResolverApi {
 
   /// The uuid of the source already carrying [doi] (exact, case-insensitive),
   /// or null — the idempotency gate.
-  @override
   Future<String?> findExistingByDoi(String doi) =>
       _cache.findNodeUuidWithPropertyValue(SystemPropertyUuids.doi, doi);
+
+  @override
+  Future<String?> findExisting(ResolvedSourceRecord record) async {
+    final doi = record.doi;
+    if (doi != null) {
+      final hit = await findExistingByDoi(doi);
+      if (hit != null) return hit;
+    }
+    String normalizeIsbn(String value) =>
+        value.replaceAll(RegExp('[^0-9xX]'), '').toUpperCase();
+    String normalizePmid(String value) => value.replaceAll(RegExp(r'\D'), '');
+    for (final candidate in [
+      (record.isbn, SystemPropertyUuids.isbn, normalizeIsbn),
+      (record.pmid, SystemPropertyUuids.pmid, normalizePmid),
+    ]) {
+      final value = candidate.$1;
+      if (value == null) continue;
+      final hit = await _cache.findNodeUuidWithNormalizedPropertyValue(
+        candidate.$2,
+        value,
+        candidate.$3,
+      );
+      if (hit != null) return hit;
+    }
+    return null;
+  }
 
   /// Create the source from a resolved record: the node (the record's class,
   /// under [parentUuid] when given), the generated citekey, then the
@@ -322,8 +378,13 @@ class SourceResolverService implements SourceResolverApi {
     final existingKeys = await _cache.allPropertyValues(
       SystemPropertyUuids.citekey,
     );
+    final workspaceId = await sync.getWorkspaceId();
+    final feature = workspaceId == null
+        ? null
+        : await _cache.workspaceFeatureRow(workspaceId, 'sources');
+    final pattern = feature?.settings?['citekeyPattern'];
     final citekey = generateCitekey(
-      null,
+      pattern is String ? pattern : null,
       CitekeyEntry(
         authors: record.authors,
         year: record.year,
@@ -490,7 +551,7 @@ class SourceResolverService implements SourceResolverApi {
     extra('isbn', record.isbn);
     extra('pmid', record.pmid);
     extra('pmcid', record.pmcid);
-    extra('url', record.url);
+    extra('url', record.pdfUrl ?? record.url);
     extra('publisher', record.publisher);
     return candidates;
   }

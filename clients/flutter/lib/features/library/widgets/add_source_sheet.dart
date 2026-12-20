@@ -1,11 +1,7 @@
-/// The add-source-by-DOI sheet — the mobile twin of the web Add Source
-/// dialog and the CLI's `notees source create --doi`, on the shared
-/// contract: paste a DOI → Fetch resolves it through the server's resolver
-/// → the preview reviews → Create writes the source through the op log.
-/// The resolved DOI already on a source NEVER silently duplicates: the
-/// duplicate state offers Cancel / Open existing / Update existing (the
-/// Notees-wins fill — only the properties the node does not already hold) /
-/// Create anyway, the dialog's four answers in sheet form.
+/// The add-source sheet — the mobile twin of the web Add Source dialog:
+/// paste an identifier or PDF link → Fetch resolves → preview → Create.
+/// A resolved DOI, ISBN, or PMID already on a source offers Cancel / Open
+/// existing / Update existing / Create anyway, never a silent duplicate.
 library;
 
 import 'package:dio/dio.dart';
@@ -85,19 +81,7 @@ class _AddSourceSheetState extends State<AddSourceSheet> {
     });
     try {
       final record = await widget.service.resolve(widget.dio, _input.text);
-      // Match the resolved DOI against the library (the record's own doi,
-      // else the normalized input — a content-negotiation edge may answer
-      // without one).
-      var doi = record.doi;
-      doi ??= () {
-        try {
-          return SourceResolverService.normalizeDoi(_input.text);
-        } on FormatException {
-          return null;
-        }
-      }();
-      final duplicate =
-          doi != null ? await widget.service.findExistingByDoi(doi) : null;
+      final duplicate = await widget.service.findExisting(record);
       if (!mounted) return;
       setState(() {
         _record = record;
@@ -177,7 +161,7 @@ class _AddSourceSheetState extends State<AddSourceSheet> {
             Text('Add source', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             Text(
-              'Paste a DOI — Fetch resolves the metadata from the sync server.',
+              'Paste a DOI, ISBN, PMID, ADS bibcode, arXiv id, or PDF link.',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: colors.onSurfaceVariant,
                   ),
@@ -188,12 +172,13 @@ class _AddSourceSheetState extends State<AddSourceSheet> {
               children: [
                 Expanded(
                   child: TextField(
+                    key: const ValueKey('source-add-input'),
                     controller: _input,
                     autofocus: true,
                     autocorrect: false,
                     enableSuggestions: false,
                     decoration: const InputDecoration(
-                      hintText: '10.…/… or https://doi.org/…',
+                      hintText: 'Identifier, arXiv, or https://…',
                       isDense: true,
                     ),
                     onChanged: (_) => setState(() {
@@ -293,10 +278,14 @@ class _PreviewCard extends StatelessWidget {
                     ?.copyWith(color: colors.onSurfaceVariant),
               ),
             ],
-            if (record.doi != null) ...[
+            for (final identifier in [
+              if (record.doi != null) 'DOI ${record.doi}',
+              if (record.isbn != null) 'ISBN ${record.isbn}',
+              if (record.pmid != null) 'PMID ${record.pmid}',
+            ]) ...[
               const SizedBox(height: 4),
               Text(
-                'DOI ${record.doi}',
+                identifier,
                 style: Theme.of(context)
                     .textTheme
                     .bodySmall

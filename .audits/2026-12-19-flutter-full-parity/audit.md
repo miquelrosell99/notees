@@ -132,7 +132,7 @@ overlay/widget behavior still needs an Android device pass.
 | Tasks | Buckets/projects/recurrence | Buckets/create/edit/reminders plus canonical RR5 Repeat editing and occurrence-based reminders | Recurrence shipped; day-context occurrence controls remain with advanced calendar |
 | Journal/calendar | Feed + day/week/month/year/agenda | Continuous journal + month picker | Advanced calendar open |
 | Cards | Hub + review/session scheduling | Native hub + review | Shipped |
-| Sources | Full Zotero-style hub/resolver/settings | Native library + duplicate merge + Literature Matrix + detail editing + settings + reading tracker | Hub, merging, matrix, details, and settings shipped |
+| Sources | Full Zotero-style hub/resolver/settings | Native library + shared identifier/PDF-link creation + duplicate merge + Literature Matrix + detail editing + settings + reading tracker | Hub, universal creation, merging, matrix, details, and settings shipped |
 | Contacts | Agent hub + inline channels + vCard | Native agent hub + create/channel editor + vCard import/export | Resolved in this branch |
 | Assets hub | Dedicated gallery/management | Native gallery/list, search/filter/sort, upload/share/trash, offline queue links | Resolved in this branch |
 | Public static shares | Sealed HTML + policy + revoke | Native sealed snapshot slice | Shipped in this branch |
@@ -797,12 +797,18 @@ overlay/widget behavior still needs an Android device pass.
   clobbering, expose all 39 type switches, and install the four reading
   schemas once. Completion, resume, and abandon reasons preserve canonical
   first/last/abandon date semantics.
-- Twenty Sources regressions cover the real projection, hidden types,
-  responsive library behavior, detection, every merge leg, stale refusal,
-  one-batch undo, matrix fields/rows/CSV/deep links, complete Research
-  installation, ordered comparison embeds, live prose rendering, autosave
-  preservation, detail editing, metadata refresh, settings, and reading
-  dates. Full `flutter test` passes 1,782 tests and `flutter analyze` is
+- Add source now accepts the shared DOI/ISBN/PMID/ADS/arXiv grammar and PDF
+  links. Twenty-four golden vectors pin the Dart classifier to the web's
+  `source-input.json`; transport regressions cover all six route kinds.
+  Normalized DOI/ISBN/PMID matching prevents presentation-only duplicates,
+  saved citekey patterns apply to creates, direct PDF links win over landing
+  URLs, and all 39 resolver type mappings preserve canonical class ids.
+- Sources regressions cover the real projection, hidden types, responsive
+  library behavior, detection, every merge leg, stale refusal, one-batch undo,
+  matrix fields/rows/CSV/deep links, complete Research installation, ordered
+  comparison embeds, live prose rendering, autosave preservation, detail
+  editing, metadata refresh, settings, reading dates, and universal creation.
+  Full `flutter test` passes 1,810 tests and `flutter analyze` is
   clean. The strict real walk exercises deep links, filtering, search,
   title/fetch/open, hidden types, duplicate preview/merge/trash/undo,
   matrix/CSV/Research/comparison, and settings/reading, finishing with
@@ -827,7 +833,11 @@ overlay/widget behavior still needs an Android device pass.
   `captures/after-source-detail/04f3-sources-settings-tablet.png`,
   `captures/after-source-detail/04f4-sources-settings-desktop.png`, and
   `captures/after-source-detail/04f5-source-reading.png` show the detail,
-  settings, and reading workflows without clipping.
+  settings, and reading workflows without clipping. The real ISBN and arXiv
+  sheet creates, saved citekey, and normalized duplicate-open pass in the same
+  strict walk. Reviewed `captures/after-source-create/04c0a-source-add-isbn.png`
+  and `04c0b-source-add-arxiv.png` show the identifier input, metadata preview,
+  and Create action without clipping.
 
 ## Assets hub continuation
 
