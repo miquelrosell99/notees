@@ -19,6 +19,8 @@ class PropertyValueCell extends StatefulWidget {
     this.readOnly = false,
     this.required = false,
     this.displayNameResolver,
+    this.fromClass = false,
+    this.onMenu,
   });
 
   final Property property;
@@ -35,6 +37,8 @@ class PropertyValueCell extends StatefulWidget {
   /// Resolves node ids/uuids referenced by relation, date, image and text
   /// properties into human-readable display names. Falls back to the raw value.
   final String? Function(dynamic value)? displayNameResolver;
+  final bool fromClass;
+  final VoidCallback? onMenu;
 
   @override
   State<PropertyValueCell> createState() => _PropertyValueCellState();
@@ -159,6 +163,19 @@ class _PropertyValueCellState extends State<PropertyValueCell> {
                       color: colors.primary,
                       fontWeight: FontWeight.w600,
                     ),
+              ),
+            if (widget.fromClass)
+              Text(
+                ' · C',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            if (widget.onMenu != null)
+              IconButton(
+                onPressed: widget.onMenu,
+                tooltip: '${widget.property.name} actions',
+                icon: Icon(MdiIcons.dotsVertical, size: 18),
               ),
           ],
         ),

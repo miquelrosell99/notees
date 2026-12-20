@@ -3652,14 +3652,16 @@ class NodeCacheRepository {
   /// list; a single row stays a scalar. Legacy rows that predate the table
   /// fall back to the payload projection.
   Future<List<NodePropertyValue>> getNodeProperties(String uuid) async {
-    final rows = await propertyValuesFor(uuid);
-    if (rows.isNotEmpty) {
-      final bySchema = <String, List<dynamic>>{};
-      for (final row in rows) {
-        (bySchema[row.schemaId] ??= []).add(row.value);
+    final effective = await getEffectiveProperties(uuid);
+    if (effective.isNotEmpty) {
+      final bySchema = <String, List<EffectiveProperty>>{};
+      for (final row in effective) {
+        (bySchema[row.propertySchemaId] ??= []).add(row);
       }
       final entries = <NodePropertyValue>[];
       for (final entry in bySchema.entries) {
+        final rows = entry.value;
+        final first = rows.first;
         final schema = await getPropertySchema(entry.key);
         entries.add(
           NodePropertyValue(
@@ -3667,7 +3669,16 @@ class NodeCacheRepository {
                 schema ??
                 _knownPropertySchemas[entry.key] ??
                 _genericProperty(entry.key),
-            values: entry.value,
+            values: [
+              for (final row in rows)
+                if (row.source == 'authored' || row.source == 'default')
+                  row.value,
+            ],
+            source: rows.any((row) => row.source == 'authored')
+                ? 'authored'
+                : first.source,
+            boundBy: first.boundBy,
+            eligible: rows.every((row) => row.eligible),
           ),
         );
       }
@@ -3710,6 +3721,38 @@ class NodeCacheRepository {
       ...fromClasses,
       ..._taskProperties.where((p) => !existing.contains(p.uuid)),
     ];
+  }
+
+  /// Every active schema the node may carry, including global schemas and
+  /// class-bound schemas whose scope reaches the node's extends closure.
+  Future<List<Property>> getAssignableProperties(String uuid) async {
+    final node = await getByUuid(uuid);
+    if (node == null) return const [];
+    final db = await _database.database;
+    final rows = await db.query(
+      'property_schema',
+      where: 'active = 1',
+      orderBy: 'name COLLATE NOCASE ASC, uuid ASC',
+    );
+    final closure = <String>{
+      ...node.classesUuid,
+      ...await classHierarchyAncestorsOf(node.classesUuid),
+    };
+    final result = <Property>[];
+    for (final row in rows) {
+      List<String>? scope;
+      try {
+        final parsed = jsonDecode(row['scope_class_ids'] as String? ?? 'null');
+        if (parsed is List) scope = parsed.whereType<String>().toList();
+      } catch (_) {
+        scope = null;
+      }
+      if (scope != null && scope.isNotEmpty && !scope.any(closure.contains)) {
+        continue;
+      }
+      result.add(_propertySchemaFromRow(row));
+    }
+    return result;
   }
 
   /// Property schemas attached to [classUuids] via class-property edges.

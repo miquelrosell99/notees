@@ -122,7 +122,7 @@ overlay/widget behavior still needs an Android device pass.
 | Assets | Upload/download/render/record | Sealed queue + render + recorder | Strong mobile support |
 | Page context | Local graph/TOC/activity/history/comments | Native local graph/TOC/activity/comments + lazy offline history/snapshot restore shipped | Resolved in this branch |
 | Backlinks/system sections | Lazy page sections | Linked-reference data, limited UI | Partial |
-| Properties | Full typed editors + assignment/history | Basic typed cells | Large gap |
+| Properties | Full typed editors + assignment/history | Typed cells + scope-filtered assign/realize/empty/remove; schema/settings/history and advanced editors open | Partial lifecycle shipped |
 | Classes | Extends/defaults/bindings/templates | Pills + member browsing | Large gap |
 | displayTemplate/citekeys | Resolved reference chrome | Shipped — list/card/table/search/picker/breadcrumb, effective properties, dual-key placeholders, deterministic collisions, offline fallbacks | Resolved in this branch |
 | Query nodes | Hosted tabs + builder + views/export | Native tabs + live preview/export | Shipped |
@@ -281,6 +281,32 @@ overlay/widget behavior still needs an Android device pass.
   strict real walk completes with `stepFailed=false`, driving toolbar undo and
   redo, keyboard redo-then-undo, the History node jump, save/reopen, live query
   editing, connected local graph, and final shelve cleanup.
+
+## Property lifecycle continuation
+
+- Page properties now read through the normative effective projection, so
+  assigned-empty, bound-empty, derived-default, and authored rows share one
+  source of truth. The previous value-only projection could not render an
+  assigned-but-valueless declaration.
+- Add property searches active schemas eligible for the node's extends-aware
+  class closure. Bound virtual candidates identify their supplying class and
+  realize through `property.assign`; already realized rows leave the candidate
+  list. Each editable row exposes Empty and Remove actions. Empty preserves
+  the declaration; Remove clears every authored value before unassigning and
+  stays disabled for class-bound/read-only rows.
+- Two SQLite lifecycle regressions cover assign → value → empty → multi-value
+  removal and scope/bound realization; two widget regressions cover picker
+  filtering/selection and the class/action affordance. Positional and UUID
+  element removal both remain valid. `flutter analyze` is clean and the full
+  `flutter test` suite passes 1,644 tests.
+- The real walk assigns Audit note, authors Native lifecycle, empties it while
+  keeping the row, then authors and removes a second value and the declaration.
+  Reviewed `captures/after-property-lifecycle/02h4-properties-value.png`,
+  `02h4a-properties-tablet.png`, and `02h4b-properties-desktop.png` keep the
+  row, action affordance, value, and Add property control readable at all three
+  fleet widths. The complete strict editor walk finishes with
+  `stepFailed=false`, including the older undo, page-context, query, graph, and
+  shelve journeys.
 
 ## Final verification
 

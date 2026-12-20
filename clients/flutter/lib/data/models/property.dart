@@ -98,10 +98,16 @@ class NodePropertyValue {
   const NodePropertyValue({
     required this.property,
     required this.values,
+    this.source = 'authored',
+    this.boundBy,
+    this.eligible = true,
   });
 
   final Property property;
   final List<dynamic> values;
+  final String source;
+  final String? boundBy;
+  final bool eligible;
 
   factory NodePropertyValue.fromJson(Map<String, dynamic> json) {
     final propertyJson = json['property'] as Map<String, dynamic>;

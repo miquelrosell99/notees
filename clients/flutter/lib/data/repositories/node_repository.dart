@@ -800,6 +800,11 @@ class NodeRepository {
     return _cache!.getAvailableProperties(nodeUuid);
   }
 
+  Future<List<Property>> fetchAssignableProperties(String nodeUuid) async {
+    _requireCache();
+    return _cache!.getAssignableProperties(nodeUuid);
+  }
+
   Future<List<NodePropertyValue>> fetchNodeProperties(String nodeUuid) async {
     _requireCache();
     // If property schemas have not been synced yet (e.g. after a fresh install
@@ -835,6 +840,71 @@ class NodeRepository {
       nodeUuid: nodeUuid,
       propertyUuid: propertyUuid,
       propertyValue: value,
+    );
+    await syncService!.flush();
+  }
+
+  Future<void> assignNodeProperty(
+    String nodeUuid,
+    String propertyUuid,
+  ) async {
+    _requireCache();
+    await syncService!.emitLocal(
+      opType: 'property.assign',
+      payload: OperationPayloads.propertyAssign(
+        objectId: nodeUuid,
+        propertySchemaId: propertyUuid,
+      ),
+      affectedNodeIds: [nodeUuid],
+    );
+    await syncService!.flush();
+  }
+
+  Future<void> emptyNodeProperty(
+    String nodeUuid,
+    String propertyUuid,
+  ) async {
+    _requireCache();
+    await syncService!.emitLocal(
+      opType: 'property.empty',
+      payload: OperationPayloads.propertyEmpty(
+        objectId: nodeUuid,
+        propertySchemaId: propertyUuid,
+      ),
+      affectedNodeIds: [nodeUuid],
+    );
+    await syncService!.flush();
+  }
+
+  Future<void> removeNodeProperty(
+    String nodeUuid,
+    String propertyUuid,
+  ) async {
+    _requireCache();
+    final rows = await _cache!.getEffectiveProperties(nodeUuid);
+    for (final row in rows.where(
+      (row) =>
+          row.propertySchemaId == propertyUuid && row.source == 'authored',
+    )) {
+      await syncService!.unsetPropertyValue(
+        objectId: nodeUuid,
+        propertySchemaId: propertyUuid,
+        elementId:
+            RegExp(
+                  r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+                ).hasMatch(row.elementId)
+                ? row.elementId
+                : null,
+        idx: row.idx,
+      );
+    }
+    await syncService!.emitLocal(
+      opType: 'property.unassign',
+      payload: OperationPayloads.propertyUnassign(
+        objectId: nodeUuid,
+        propertySchemaId: propertyUuid,
+      ),
+      affectedNodeIds: [nodeUuid],
     );
     await syncService!.flush();
   }
