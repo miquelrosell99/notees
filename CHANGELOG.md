@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-20
 
+- **feat(flutter): add ranked boards and batched card moves.** Kanban now supports device-local Ranked order through an ordinary Board rank schema, deterministic rank/created/UUID ordering, midpoint and full-column rebalancing, drag and Alt-arrow moves, multi-select merges, None clearing, and one-entry undo. Effective/default select membership and persistent collapsed columns complete the flow.
+  - Verification: full `flutter test` green (1,729 tests, including 11 ranked-board tests); `flutter analyze` clean; strict real expense move to Doing with status/rank/one-entry-history assertions and reviewed 390/768/1440 before/after captures, finishing with `stepFailed=false`.
+  - Files: `clients/flutter/lib/{data,domain,features/search,shared}`, `clients/flutter/test/{board_rank_test.dart,node_kanban_view_test.dart}`, `clients/flutter/integration_test/visual_audit_test.dart`, `clients/flutter/{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/views.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.
+
 - **feat(flutter): add generic collection grouping.** Search's list/card/table collections now group by structural and carried non-text property axes with a searchable native picker. Date axes support year/month/week/day zoom, including ISO weeks. Groups follow select option, numeric, chronological, or referenced-title order, support multi-membership and no-value buckets, and render as sorted collapsible sections with counts.
   - Verification: full `flutter test` green (1,718 tests, including 7 collection-group tests); `flutter analyze` clean; strict real Class-grouping walk with grouped list/cards/table assertions and reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
   - Files: `clients/flutter/lib/{domain/services,shared}`, `clients/flutter/test/collection_group_test.dart`, `clients/flutter/integration_test/visual_audit_test.dart`, `clients/flutter/{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/views.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.

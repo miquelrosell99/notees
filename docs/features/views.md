@@ -80,6 +80,8 @@ The shared Flutter `NodeCollection` dispatcher carries the same multi-level sort
 
 List, cards, and table also share the generic Group by picker with Page, Parent, Tag, Class, Created, Edited, and every carried non-text property. Select and multi-select groups follow option order, boolean groups follow True/False, numeric groups sort numerically, email and referenced nodes sort by text, and date axes offer year/month/week/day zoom with ISO week labels. Multi-value properties, tags, and classes are multi-membership. Empty options are omitted, while a trailing no-value group catches the remaining rows. Groups render as collapsible sections with counts and preserve multi-sort within each group.
 
+The Flutter kanban board also supports the ranked card-order contract. Ranked creates or reuses an ordinary finite-number `Board rank` schema and stores the binding device-locally per surface; Automatic removes only that binding. Ranked columns sort by rank then UUID, with unranked cards trailing by creation then UUID. Touch drags and Alt+arrow keys share one move engine: cross-column moves write group and rank together, None clears both, same-column moves write rank only, and multi-select columns merge the target. Midpoint allocation falls back to evenly spaced full-column rebalancing when needed. Each gesture produces one undo entry through the batched local write seam. Effective property rows and schema defaults determine select membership, and collapsed columns persist per surface.
+
 ## Long lists — one pagination convention
 
 Every list that can grow without a bound windows the same way:

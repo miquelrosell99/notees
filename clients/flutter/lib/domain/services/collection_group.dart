@@ -43,13 +43,19 @@ const structuralGroupFields = <CollectionGroupSpec>[
 
 List<CollectionGroupSpec> availableCollectionGroupFields(
   List<Node> nodes,
-  Map<String, Property> propertySchemas,
-) {
+  Map<String, Property> propertySchemas, {
+  Set<String>? carriedPropertyKeys,
+}) {
+  final carried =
+      carriedPropertyKeys ??
+      {
+        for (final node in nodes)
+          for (final entry in node.properties.entries)
+            if (collectionHasValue(entry.value)) entry.key,
+      };
   final schemas = propertySchemas.values.where((schema) {
     if (schema.type == 'text') return false;
-    return nodes.any(
-      (node) => collectionHasValue(node.properties[schema.uuid]),
-    );
+    return carried.contains(schema.uuid);
   }).toList()..sort((a, b) => compareNaturalText(a.name, b.name));
   return [
     ...structuralGroupFields,
@@ -118,8 +124,13 @@ List<CollectionGroup> groupCollectionNodes(
   if (spec.kind == CollectionGroupKind.property) {
     final schema = propertySchemas[spec.schemaId];
     if (schema == null || schema.type == 'text') return const [];
-    List<dynamic> valuesOf(Node node) =>
-        collectionValues(node.properties[schema.uuid]);
+    List<dynamic> valuesOf(Node node) {
+      final authored = collectionValues(node.properties[schema.uuid]);
+      return authored.isEmpty
+          ? collectionValues(schema.defaultValue)
+          : authored;
+    }
+
     final multi = schema.multi || schema.type == 'multi_select';
     if (schema.type == 'select' || schema.type == 'multi_select') {
       final options = schema.options.toList()

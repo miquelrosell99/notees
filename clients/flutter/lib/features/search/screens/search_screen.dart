@@ -75,6 +75,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Map<String, ResolvedClassStyle> _classStyles = {};
   Map<String, Property> _propertySchemas = {};
   Map<String, Node> _nodeIndex = {};
+  Set<String> _carriedPropertyKeys = {};
 
   @override
   void initState() {
@@ -266,15 +267,23 @@ class _SearchScreenState extends State<SearchScreen> {
     try {
       final schemas = await repo.fetchPropertySchemas();
       final references = await repo.fetchNodesByUuids(referenceIds.toList());
+      final carried = <String>{};
+      for (final node in _results) {
+        final rows = await repo.fetchEffectiveProperties(node.uuid);
+        carried.addAll(rows.map((row) => row.propertySchemaId));
+      }
       if (!mounted) return;
       setState(() {
         _propertySchemas = {for (final schema in schemas) schema.uuid: schema};
+        _carriedPropertyKeys = carried;
         _nodeIndex = {
           ..._classIndex,
           for (final node in references) node.uuid: node,
         };
       });
-    } catch (_) {}
+    } catch (error) {
+      debugPrint('Search sort metadata failed: $error');
+    }
   }
 
   Future<void> _search({bool append = false}) async {
@@ -505,6 +514,10 @@ class _SearchScreenState extends State<SearchScreen> {
       return const Center(child: Text('No results'));
     }
 
+    final auth = context.read<AuthProvider>();
+    final repository = auth.dio == null
+        ? null
+        : NodeRepository(dio: auth.dio!, syncService: auth.syncService);
     return NodeCollection(
       mode: _viewMode,
       nodes: _results,
@@ -514,6 +527,11 @@ class _SearchScreenState extends State<SearchScreen> {
       propertySchemas: _propertySchemas,
       nodeIndex: _nodeIndex,
       dateFormat: context.read<SettingsProvider>().dateFormat,
+      surfaceKey: 'search',
+      onEnsureRankSchema: repository?.ensureBoardRankSchema,
+      onMoveCard: repository?.moveBoardCard,
+      onBoardChanged: _search,
+      carriedPropertyKeys: _carriedPropertyKeys,
     );
   }
 

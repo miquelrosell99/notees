@@ -31,13 +31,19 @@ const structuralSortFields = <CollectionSortField>[
 
 List<CollectionSortField> availableCollectionSortFields(
   List<Node> nodes,
-  Map<String, Property> propertySchemas,
-) {
+  Map<String, Property> propertySchemas, {
+  Set<String>? carriedPropertyKeys,
+}) {
+  final carried =
+      carriedPropertyKeys ??
+      {
+        for (final node in nodes)
+          for (final entry in node.properties.entries)
+            if (collectionHasValue(entry.value)) entry.key,
+      };
   final properties = propertySchemas.values.where((schema) {
     if (schema.type == 'text') return false;
-    return nodes.any(
-      (node) => collectionHasValue(node.properties[schema.uuid]),
-    );
+    return carried.contains(schema.uuid);
   }).toList()..sort((a, b) => compareNaturalText(a.name, b.name));
   return [
     ...structuralSortFields,
@@ -147,7 +153,10 @@ Object? _sortValue(
     case CollectionSortFieldKind.property:
       final schema = propertySchemas[field.schemaId];
       if (schema == null || schema.type == 'text') return null;
-      final values = collectionValues(node.properties[schema.uuid]);
+      final authored = collectionValues(node.properties[schema.uuid]);
+      final values = authored.isEmpty
+          ? collectionValues(schema.defaultValue)
+          : authored;
       if (values.isEmpty) return null;
       if (schema.type == 'select' || schema.type == 'multi_select') {
         final options = schema.options.toList()
