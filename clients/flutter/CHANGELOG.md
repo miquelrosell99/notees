@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(editor): add class template binding and application.** Class pages now bind/open/unbind templates and apply them to existing nodes with static and local dynamic variables. The clone engine preserves target content, copies authored metadata and ordered subtrees with fresh identities, strips the template marker, re-keys whiteboard cards, and writes generated-from provenance. An idempotent family ensure supports fresh offline workspaces.
+  - Verification: full `flutter test` green (1,692 tests, including 7 focused template tests); `flutter analyze` clean; strict real bind/apply/unbind walk with cloned-content and provenance assertions plus reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
+  - Files: `lib/{core/constants,data,domain/services,features/editor}`, `test/{template_service_test.dart,template_widgets_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/templates.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(editor): add the Extended by class tree.** Class pages now nest direct extenders beneath their own parents with alphabetical siblings, collapsible branches, and read-only class navigation. The section hides when empty, retains archived identities and diamond branches, and guards against malformed cycles.
   - Verification: full `flutter test` green (1,685 tests, including 13 focused hierarchy/binding tests); `flutter analyze` clean; strict real three-level hierarchy and grandchild-navigation walk with reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
   - Files: `lib/{data,features/editor}`, `test/{class_extender_test.dart,extended_by_section_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/classes.md`, `.audits/2026-12-19-flutter-full-parity/`.

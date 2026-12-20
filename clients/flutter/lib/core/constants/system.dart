@@ -150,6 +150,8 @@ class SystemPropertyUuids {
   static const String description = '00000000-0000-0000-0000-000000000009';
   static const String extends_ = '00000000-0000-0000-0000-000000000008';
   static const String whiteboardData = '00000000-0000-0000-0000-000000000010';
+  static const String hasTemplate = '00000000-0000-0000-0000-000000000026';
+  static const String generatedFrom = '00000000-0000-0000-0000-000000000027';
 
   // RETYPED (source-library slice 1 task 4,
   // lockstep with the TS seed manifest `SYSTEM_PROPERTY_SPECS`): object →

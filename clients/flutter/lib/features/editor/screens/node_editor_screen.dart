@@ -34,6 +34,7 @@ import '../../../domain/models/editor_block_snapshot.dart';
 import '../../../domain/services/editor_save_service.dart';
 import '../../../domain/services/pending_asset_service.dart';
 import '../../../domain/services/quick_capture.dart';
+import '../../../domain/services/template_service.dart';
 import '../../../data/models/property.dart';
 import '../../../data/repositories/graph_repository.dart';
 import '../../../data/repositories/node_cache_repository.dart';
@@ -68,6 +69,8 @@ import '../../shares/widgets/shares_bottom_sheet.dart';
 import '../widgets/slash_command_palette.dart';
 import '../widgets/table_of_contents_section.dart';
 import '../widgets/tag_pills.dart';
+import '../widgets/templates_section.dart';
+import '../widgets/template_variable_sheet.dart';
 import '../widgets/add_property_row.dart';
 import '../widgets/class_extends_field.dart';
 import '../widgets/class_bindings_section.dart';
@@ -112,6 +115,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   List<ClassBinding> _inheritedClassBindings = const [];
   List<Property> _bindableProperties = const [];
   List<ClassExtender> _extendedBy = const [];
+  List<TemplateBinding> _templateBindings = const [];
   List<Node> _classes = [];
   Map<String, String> _classNames = {};
   Map<String, Color> _linkColors = {};
@@ -361,10 +365,12 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       );
       var bindableProperties = const <Property>[];
       var extendedBy = const <ClassExtender>[];
+      var templateBindings = const <TemplateBinding>[];
       if (page.isClass) {
         classBindings = await repo.fetchClassBindingDefinitions(widget.nodeUuid);
         bindableProperties = await repo.fetchBindableProperties(widget.nodeUuid);
         extendedBy = await repo.fetchClassExtenders(widget.nodeUuid);
+        templateBindings = await repo.fetchTemplateBindings(widget.nodeUuid);
       }
       final propertyValueNames = await _buildPropertyValueNameMap(
         repo,
@@ -443,6 +449,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
           _inheritedClassBindings = classBindings.inherited;
           _bindableProperties = bindableProperties;
           _extendedBy = extendedBy;
+          _templateBindings = templateBindings;
           _properties = _buildDisplayProperties(
             properties,
             classProps,
@@ -2500,6 +2507,8 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
                 if (_loadedPage?.isClass == true) ...[
                   _buildClassBindingsSection(),
                   const SizedBox(height: 8),
+                  _buildTemplatesSection(),
+                  const SizedBox(height: 8),
                 ],
                 _buildPropertiesSection(colors),
                 const SizedBox(height: 8),
@@ -3400,6 +3409,70 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         ),
         const SizedBox(height: 20),
       ],
+    );
+  }
+
+  Widget _buildTemplatesSection() {
+    final auth = context.read<AuthProvider>();
+    final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+    return TemplatesSection(
+      bindings: _templateBindings,
+      onSearchTemplates: repo.fetchTemplates,
+      onBind: (template) async {
+        await repo.bindTemplate(widget.nodeUuid, template.uuid);
+        await _refreshTemplates(repo);
+      },
+      onUnbind: (binding) async {
+        await repo.unbindTemplate(widget.nodeUuid, binding);
+        await _refreshTemplates(repo);
+      },
+      onApply: (binding, target) => _applyTemplate(repo, binding, target),
+      onOpen: (uuid) => unawaited(_pushEditor(uuid)),
+    );
+  }
+
+  Future<void> _refreshTemplates(NodeRepository repo) async {
+    final bindings = await repo.fetchTemplateBindings(widget.nodeUuid);
+    if (!mounted) return;
+    setState(() => _templateBindings = bindings);
+  }
+
+  Future<void> _applyTemplate(
+    NodeRepository repo,
+    TemplateBinding binding,
+    Node target,
+  ) async {
+    final names = await repo.extractTemplateVariables(binding.node.uuid);
+    var values = <String, String>{};
+    if (names.isNotEmpty) {
+      final dynamicValues = computeDynamicTemplateVariables(
+        names,
+        currentPageName: _loadedPage?.displayName ?? '',
+      );
+      if (!mounted) return;
+      final entered = await TemplateVariableSheet.show(
+        context,
+        templateName: binding.node.displayName,
+        variableNames: names,
+        dynamicValues: dynamicValues,
+      );
+      if (entered == null) return;
+      values = entered;
+    }
+    final outcome = await repo.applyTemplate(
+      binding.node.uuid,
+      target.uuid,
+      variables: values,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          outcome == TemplateApplyOutcome.alreadyApplied
+              ? 'Template already applied to ${target.displayName}'
+              : 'Template applied to ${target.displayName}',
+        ),
+      ),
     );
   }
 
