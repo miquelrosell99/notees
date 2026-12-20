@@ -410,6 +410,25 @@ overlay/widget behavior still needs an Android device pass.
   overflow at all three widths. The complete strict editor walk passes with
   `stepFailed=false`, including the original journal's Back and shelve checks.
 
+## Property default continuation
+
+- Creation and settings now expose schema-global defaults for the same four
+  types as the web: text, finite number, boolean, and select. Empty values
+  clear through explicit null; select defaults use a native option sheet with
+  large tap targets and a visible selected state.
+- A SQLite regression proves derived defaults never materialize property
+  values, authored values shadow them, emptying restores the default, and
+  clearing restores the bound-empty row. Widget regressions cover all four
+  types, select UUIDs, number validation, and clearing. All 16 focused tests
+  pass, `flutter analyze` is clean, and the full `flutter test` suite passes
+  1,664 tests.
+- The real flow selects Third, saves it with the Quote scope, and temporarily
+  binds Quote to prove the row reads `source: default` with no authored value
+  for that schema. Reviewed `captures/after-property-default/02h4s-property-default.png`,
+  `02h4t-property-default-tablet.png`, and
+  `02h4u-property-default-desktop.png` show Third selected at all three
+  widths. The complete strict editor walk passes with `stepFailed=false`.
+
 ## Final verification
 
 - `flutter analyze`: clean; the title slice's post-rebase full `flutter test`

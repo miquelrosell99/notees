@@ -668,7 +668,8 @@ Future<void> main() async {
         await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.text('Third').last);
         await tester.pump(const Duration(milliseconds: 700));
-        expect(await typedValue('Audit renamed'), isA<String>());
+        final thirdOptionId = await typedValue('Audit renamed') as String;
+        expect(thirdOptionId, isNotEmpty);
         final scopeRepo = NodeRepository(
           dio: auth.dio!,
           syncService: auth.syncService,
@@ -722,6 +723,22 @@ Future<void> main() async {
         await tester.tap(quoteClassPick);
         await tester.tap(find.text('Done'));
         await tester.pump(const Duration(milliseconds: 300));
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('property-default-value')),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.byKey(const ValueKey('property-default-value')));
+        await tester.pump(const Duration(milliseconds: 300));
+        final thirdDefaultOption = find.byKey(
+          ValueKey('default-option-$thirdOptionId'),
+        );
+        await tester.ensureVisible(thirdDefaultOption);
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(thirdDefaultOption);
+        await tester.pump(const Duration(milliseconds: 300));
+        await captureAt('02h4s-property-default', '390x844');
+        await captureAt('02h4t-property-default-tablet', '768x1024');
+        await captureAt('02h4u-property-default-desktop', '1440x900');
         await captureAt('02h4p-property-scope', '390x844');
         await captureAt('02h4q-property-scope-tablet', '768x1024');
         await captureAt('02h4r-property-scope-desktop', '1440x900');
@@ -731,6 +748,36 @@ Future<void> main() async {
         await tester.pump(const Duration(milliseconds: 200));
         await tester.tap(find.byKey(const ValueKey('save-property-settings')));
         await tester.pump(const Duration(milliseconds: 900));
+        final withDefault = (await scopeRepo.fetchAssignableProperties(
+          readingList.uuid,
+        )).singleWhere((property) => property.uuid == scopedProperty.uuid);
+        expect(withDefault.defaultValue, thirdOptionId);
+        await auth.syncService!.emitLocal(
+          opType: 'class.property.set',
+          payload: OperationPayloads.classPropertySet(
+            classId: SystemClassUuids.quote,
+            propertySchemaId: scopedProperty.uuid,
+          ),
+          affectedNodeIds: [SystemClassUuids.quote],
+        );
+        final defaultRow = (await scopeRepo.fetchNodeProperties(
+          readingList.uuid,
+        )).singleWhere((row) => row.property.uuid == scopedProperty.uuid);
+        expect(defaultRow.source, 'default');
+        expect(defaultRow.values, [thirdOptionId]);
+        expect(
+          (await auth.syncService!.cache.propertyValuesFor(readingList.uuid))
+              .where((row) => row.schemaId == scopedProperty.uuid),
+          isEmpty,
+        );
+        await auth.syncService!.emitLocal(
+          opType: 'class.property.unset',
+          payload: OperationPayloads.classPropertyUnset(
+            classId: SystemClassUuids.quote,
+            propertySchemaId: scopedProperty.uuid,
+          ),
+          affectedNodeIds: [SystemClassUuids.quote],
+        );
         await removeAuditProperty('Audit renamed');
         await auth.syncService!.enqueue(
           type: 'remove_class',
@@ -758,7 +805,10 @@ Future<void> main() async {
           findsOneWidget,
         );
         await captureAt('02h4i-property-create-phone', '390x844');
-        await tester.tap(find.text('Cancel'));
+        final cancelCreate = find.text('Cancel');
+        await tester.ensureVisible(cancelCreate);
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(cancelCreate);
         await tester.pump(const Duration(milliseconds: 300));
 
         await revealBlock(find.text('Local graph', skipOffstage: false).last);

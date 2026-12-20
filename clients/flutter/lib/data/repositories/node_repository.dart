@@ -836,6 +836,7 @@ class NodeRepository {
     List<Map<String, dynamic>>? options,
     String? datePrecision,
     bool? dateQualified,
+    dynamic defaultValue,
   }) async {
     _requireCache();
     final trimmed = name.trim();
@@ -853,6 +854,7 @@ class NodeRepository {
         options: options,
         datePrecision: datePrecision,
         dateQualified: dateQualified,
+        defaultValue: defaultValue,
       ),
       affectedNodeIds: [uuid],
     );
@@ -872,6 +874,8 @@ class NodeRepository {
     List<String>? targetClassFilter,
     bool updateScope = false,
     bool updateTarget = false,
+    dynamic defaultValue,
+    bool updateDefault = false,
   }) async {
     _requireCache();
     final trimmed = name?.trim();
@@ -882,7 +886,17 @@ class NodeRepository {
         )) {
       throw StateError('A property named "$trimmed" already exists');
     }
-    final payload = updateScope && updateTarget
+    final hasBaseUpdate =
+        trimmed != null || options != null || updateScope || updateTarget;
+    if (!hasBaseUpdate && !updateDefault) {
+      throw ArgumentError('A property schema update requires at least one field');
+    }
+    final payload = !hasBaseUpdate
+        ? OperationPayloads.propertySchemaUpdate(
+            propertySchemaId: propertySchemaId,
+            defaultValue: defaultValue,
+          )
+        : updateScope && updateTarget
         ? OperationPayloads.propertySchemaUpdate(
             propertySchemaId: propertySchemaId,
             name: trimmed,
@@ -909,6 +923,14 @@ class NodeRepository {
             name: trimmed,
             options: options,
           );
+    if (hasBaseUpdate && updateDefault) {
+      payload.addAll(
+        OperationPayloads.propertySchemaUpdate(
+          propertySchemaId: propertySchemaId,
+          defaultValue: defaultValue,
+        ),
+      );
+    }
     await syncService!.emitLocal(
       opType: 'propertySchema.update',
       payload: payload,

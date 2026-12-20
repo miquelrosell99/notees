@@ -6073,6 +6073,9 @@ class NodeCacheRepository {
       validationRules: validationRules,
       classFilters: classFilters,
       scopeClassIds: scopeClassIds,
+      defaultValue: row['default_value'] == null
+          ? null
+          : _decodeJsonOrRaw(row['default_value'] as String),
       options: options,
       createDate: row['created_at'] as String?,
       writeDate: row['updated_at'] as String?,

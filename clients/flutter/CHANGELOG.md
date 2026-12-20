@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(editor): add typed property schema defaults.** Property creation and settings now edit schema-global text, finite-number, boolean, and select defaults with explicit clearing. Select defaults use a native option sheet with large tap targets. Bound nodes derive defaults without materialized property writes, authored values shadow them, and emptying restores the derived value.
+  - Verification: full `flutter test` green (1,664 tests, including 16 focused defaults tests); `flutter analyze` clean; strict real select-default walk proving derived reads with no materialized value and reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
+  - Files: `lib/{data,features/editor}`, `test/{property_lifecycle_test.dart,add_property_row_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/properties.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(editor): add property scope and target-class controls.** Property settings now scopes eligibility to a required non-empty class set and its extends-ancestors, restores global access with null, and constrains object/asset/datetime targets through class multi-pickers. Scope narrowing changes future eligibility without deleting authored values.
   - Verification: full `flutter test` green (1,660 tests, including 12 focused scope/settings tests); `flutter analyze` clean; strict real scope-class walk with long-roster selection and reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
   - Files: `lib/{data/repositories,features/editor}`, `test/{property_lifecycle_test.dart,add_property_row_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/properties.md`, `.audits/2026-12-19-flutter-full-parity/`.
