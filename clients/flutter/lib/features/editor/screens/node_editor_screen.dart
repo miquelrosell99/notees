@@ -946,10 +946,23 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       String parentUuid,
     ) {
       return nodes.map((block) {
-        final contentAst = AstBuilder.parseInlinePreservingQuery(
-          block.controller.text,
-          queryTokensOf(contentTokensFromSource(block.node.name)),
-        );
+        final originalTokens = contentTokensFromSource(block.node.name);
+        final contentAst =
+            originalTokens.length == 1 &&
+                const {
+                  'asset_ref',
+                  'embed_ref',
+                  'query',
+                  'whiteboard',
+                  'code_block',
+                  'hr',
+                }.contains(originalTokens.first['type']) &&
+                block.controller.text == AstBuilder.toMarkdown(originalTokens)
+            ? originalTokens
+            : AstBuilder.parseInlinePreservingQuery(
+                block.controller.text,
+                queryTokensOf(originalTokens),
+              );
         block.node = _copyNodeWithName(
           block.node,
           AstBuilder.serialize(contentAst),

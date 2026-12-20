@@ -111,6 +111,23 @@ MaterialPageRoute<T> wideDetailRoute<T>({
   );
 }
 
+List<String>? _sourceMatrixIds(GoRouterState state) {
+  if (state.uri.queryParameters['mode'] != 'matrix') return null;
+  final ids = <String>[];
+  final seen = <String>{};
+  for (final entry in (state.uri.queryParameters['ids'] ?? '').split(',')) {
+    final id = entry.trim();
+    if (!RegExp(
+      r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+      caseSensitive: false,
+    ).hasMatch(id)) {
+      continue;
+    }
+    if (seen.add(id.toLowerCase())) ids.add(id);
+  }
+  return ids;
+}
+
 GoRouter createRouter({required AuthProvider authProvider}) {
   return GoRouter(
     navigatorKey: apiErrorNavigatorKey,
@@ -243,7 +260,7 @@ GoRouter createRouter({required AuthProvider authProvider}) {
           return _pushTransitionPage(
             key: state.pageKey,
             child: NodeEditorScreen(nodeUuid: nodeUuid),
-          contentWidth: 760,
+            contentWidth: 760,
           );
         },
       ),
@@ -304,9 +321,8 @@ GoRouter createRouter({required AuthProvider authProvider}) {
           child: SourcesScreen(
             initialQuery: state.uri.queryParameters['q'] ?? '',
             initialType: state.uri.queryParameters['type'],
-            initialSort: SourceSort.parse(
-              state.uri.queryParameters['sort'],
-            ),
+            initialSort: SourceSort.parse(state.uri.queryParameters['sort']),
+            initialMatrixIds: _sourceMatrixIds(state),
           ),
           fullBleed: true,
         ),

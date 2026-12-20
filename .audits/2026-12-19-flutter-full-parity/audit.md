@@ -132,7 +132,7 @@ overlay/widget behavior still needs an Android device pass.
 | Tasks | Buckets/projects/recurrence | Buckets/create/edit/reminders plus canonical RR5 Repeat editing and occurrence-based reminders | Recurrence shipped; day-context occurrence controls remain with advanced calendar |
 | Journal/calendar | Feed + day/week/month/year/agenda | Continuous journal + month picker | Advanced calendar open |
 | Cards | Hub + review/session scheduling | Native hub + review | Shipped |
-| Sources | Full Zotero-style hub/resolver/settings | Native library + facets/search/sort/deep links + DOI create + hidden types + full duplicate merge | Hub and duplicate merging shipped; matrix, metadata/settings remain |
+| Sources | Full Zotero-style hub/resolver/settings | Native library + duplicate merge + Literature Matrix + Research comparisons | Hub, merging, and matrix shipped; metadata/settings remain |
 | Contacts | Agent hub + inline channels + vCard | Native agent hub + create/channel editor + vCard import/export | Resolved in this branch |
 | Assets hub | Dedicated gallery/management | Native gallery/list, search/filter/sort, upload/share/trash, offline queue links | Resolved in this branch |
 | Public static shares | Sealed HTML + policy + revoke | Native sealed snapshot slice | Shipped in this branch |
@@ -785,12 +785,20 @@ overlay/widget behavior still needs an Android device pass.
   generic planner moves children, classes/tags, properties, content links,
   aliases, property references, collections, and wire fields, then trashes
   the discarded source last. Each discarded source is one undo batch.
-- Eleven Sources regressions cover the real projection, hidden types,
+- Literature Matrix carries picked ids in the route, pools live bound and
+  authored fields, and renders values through the shared display engine.
+  CSV export includes the UTF-8 BOM and RFC-4180 quoting. New comparison
+  materializes the complete Research vocabulary (classes, 15 schemas, seven
+  bindings, both templates) with convergence on re-run, then opens a classed
+  comparison with one live embed per picked source.
+- Sixteen Sources regressions cover the real projection, hidden types,
   responsive library behavior, detection, every merge leg, stale refusal,
-  one-batch undo, duplicate launching, and preview confirmation. Full
-  `flutter test` passes 1,773 tests and `flutter analyze` is clean. The strict
-  real walk exercises deep links, filtering, search, source opening,
-  hidden-type enablement, duplicate preview/merge/trash/undo, finishing with
+  one-batch undo, matrix fields/rows/CSV/deep links, complete Research
+  installation, ordered comparison embeds, live prose rendering, and
+  autosave preservation. Full
+  `flutter test` passes 1,778 tests and `flutter analyze` is clean. The strict real walk exercises
+  deep links, filtering, search, source opening, hidden types, duplicate
+  preview/merge/trash/undo, matrix/CSV/Research/comparison, finishing with
   `stepFailed=false`. Reviewed
   `captures/after-sources/04c1-sources.png`,
   `captures/after-sources/04c2-sources-tablet.png`,
@@ -801,8 +809,13 @@ overlay/widget behavior still needs an Android device pass.
   `captures/after-source-duplicates/04d2-source-duplicates-tablet.png`,
   `captures/after-source-duplicates/04d3-source-duplicates-desktop.png`, and
   `captures/after-source-duplicates/04d4-source-merge-preview.png` show the
-  duplicate cluster and binding preview without clipping or wide-mode bars.
-  Literature Matrix and detail/settings metadata workflows remain open.
+  duplicate cluster and binding preview. Reviewed
+  `captures/after-source-matrix/04e1-source-matrix.png`,
+  `captures/after-source-matrix/04e2-source-matrix-tablet.png`,
+  `captures/after-source-matrix/04e3-source-matrix-desktop.png`, and
+  `captures/after-source-matrix/04e4-source-comparison.png` show the matrix
+  and comparison editor without clipping or wide-mode bars. Detail/settings
+  metadata workflows remain open.
 
 ## Assets hub continuation
 
