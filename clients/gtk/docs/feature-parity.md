@@ -2,7 +2,7 @@
 
 Current, code-verified capability inventory. **Partial** means some useful behavior ships but the web task contract is materially incomplete. **Missing** means no GTK product surface was found. **Shipped** requires behavioral regression coverage and a live flow; core-only support does not count as a shipped UI.
 
-Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md`.
+Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` and `.audits/2026-12-20-gtk-full-parity/audit.md`.
 
 ## Shell and navigation
 
@@ -28,13 +28,13 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md`.
 | Selected-node token rendering | Shipped | Preserve existing marks/mentions/math/assets |
 | Recursive embedded-block rendering | Shipped | Ordered descendants render with query/asset contexts |
 | Plain-text editing | Shipped | Per-block writes, Enter split, Shift+Enter hard break, Add block, sync/readback |
-| Rich-text editing without token loss | Partial | Rich blocks render and refuse lossy saves; native rich editing remains open |
-| Create, split, join, indent/outdent, delete | Partial | Create/split shipped; join, indent/outdent, delete, reorder remain open |
-| Drag reorder, selection stack, multi-line paste | Missing | Add anchored structural batches |
-| Autosave and navigation flush | Missing | Prove offline read-your-writes and restart recovery |
-| Inline marks, mentions, tags, class capture | Missing | Add editing gestures and target resolution |
+| Rich-text editing without token loss | Shipped | Successive edits, selection marks, splits, joins, and multiline paste preserve atomic tokens |
+| Create, split, join, indent/outdent, delete | Shipped | Live anchored writes and SQLite readback cover every gesture |
+| Drag reorder, selection stack, multi-line paste | Partial | Multiline paste and keyboard reorder shipped; pointer drag and selection stack remain open |
+| Autosave and navigation flush | Shipped | Debounced read-your-writes, navigation flush, restart readback, and drained outbox verified |
+| Inline marks, mentions, tags, class capture | Partial | Five marks and shortcuts shipped; inline insertion/capture gestures remain open |
 | Prose, condensed, cards/table view transforms | Missing | Add native view switcher |
-| Global undo/redo | Missing | Add a journaled inverse-op path |
+| Global undo/redo | Partial | Editor create/delete/move/content snapshots ship; cross-surface journal remains open |
 | Concurrent text merge | Core shipped, UI partial | Use merge writes for typing; add presence chips |
 | Comments, version history, activity | Missing | Add context sections |
 | Voice recording | Missing | Record, upload, and attach offline |

@@ -8,6 +8,12 @@ history.
 
 ## 2026-12-20
 
+- **feat(ui): add lossless rich editing, structural outliner gestures, autosave, and editor undo/redo.** Native text buffers preserve existing marks and atomic rich tokens through successive edits, selection formatting, Enter splits, Backspace/Delete joins, and multiline paste. Tab/Shift+Tab, Ctrl+Up/Down, and Ctrl+Shift+D move or delete real anchored nodes; bullet handles own drag reorder without intercepting text selection. Debounced writes stay in edit mode, navigation flushes pending changes, and a snapshot journal restores created, deleted, moved, and edited nodes through ordinary syncable envelopes.
+  - Verification: full GTK gate 1,980 passed / 4 skipped, ruff and mypy clean across 91 source files; live Bold, typing, split/undo/redo, indent/outdent, keyboard reorder, join, delete, and Gamma/Delta multiline-paste flows with SQLite AST/outbox assertions and reviewed captures. Pointer drag remains partially verified.
+  - Files: `src/notees_gtk/ui`, `tests/{test_editor_ops.py,test_rich_text.py}`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
+## 2026-12-20
+
 - **feat(ui): ship daily navigation, collection hubs, quick capture, and favorites/history.** Today opens the ensured date chain, Journal lists day pages, Calendar navigates real months, Pages and Classes provide searchable create/open collections, and Inbox/Today capture creates one ordered embedded block per nonempty line. Back/Forward, Alt+Left/Right, Ctrl+K, and Ctrl+Shift+N work natively. Favorites and recents merge device cache with server prefs; Back/Forward keeps a truncating navigation history. Page-only navigation now exposes all five daily destinations with correct selection state.
   - Verification: full GTK gate 1,967 passed / 4 skipped, ruff and mypy clean across 89 source files; live Pages, Calendar, two-line capture, favorite, and Back/Forward captures on an isolated disposable relay.
   - Files: `src/notees_gtk/{core/api/client.py,ui}`, `tests/{test_api_client.py,test_navigation_ops.py}`, `docs/feature-parity.md`, `CHANGELOG.md`.

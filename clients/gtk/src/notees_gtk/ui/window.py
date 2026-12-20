@@ -329,6 +329,8 @@ class NoteesWindow(Adw.ApplicationWindow):
             self._clock,
             on_saved=self._on_editor_saved,
             on_structure_changed=self._on_editor_structure_changed,
+            on_autosaved=self._on_editor_autosaved,
+            resolve_name=self._resolve_name,
         )
         self._content_stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False)
         self._content_stack.add_named(self._page_view, "view")
@@ -1348,10 +1350,17 @@ class NoteesWindow(Adw.ApplicationWindow):
     def _on_page_add_block(self) -> None:
         self._editor.add_block()
 
-    def _on_editor_structure_changed(self, node_id: str, _focus_id: str) -> None:
+    def _on_editor_structure_changed(self, node_id: str, focus_id: str) -> None:
         self._refresh_sidebar()
         self._show_node(node_id)
         self._edit_toggle.set_active(True)
+        self._editor.focus_node(focus_id)
+        engine = self._engine
+        if engine is not None:
+            run_in_worker(engine.sync, on_done=lambda _result: self._on_sync_ok(), on_error=self._on_sync_error)
+
+    def _on_editor_autosaved(self, node_id: str) -> None:
+        self._refresh_sidebar()
         engine = self._engine
         if engine is not None:
             run_in_worker(engine.sync, on_done=lambda _result: self._on_sync_ok(), on_error=self._on_sync_error)

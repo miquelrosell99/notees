@@ -1,0 +1,44 @@
+# GTK full-parity implementation audit
+
+## Scope and method
+
+The GTK client is being advanced against the web UI through live, disposable-workspace walks rather than widget-only claims. The capability register is `clients/gtk/docs/feature-parity.md`; this report records the navigation and rich-editor implementation evidence collected here. Full parity remains an open program while any register row is partial or missing.
+
+The live environment used the isolated relay on port 8577, the web build on port 8580, a disposable E2EE account, and GTK on X display :99. A separate Flutter audit shared that display, so GTK evidence used the `python` AT-SPI application, native window coordinates, and the GTK-derived SQLite mirror rather than the overlapping Flutter window.
+
+## Verified implementation slices
+
+### Navigation and collections
+
+- Today/date-chain opening, Journal, month Calendar, Pages, Classes, Inbox/Today quick capture, Back/Forward, Alt+Left/Right, Ctrl+K, Ctrl+Shift+N, favorites, and recents were exercised live.
+- Captures cover Pages, Calendar, two-line capture, favorite state, and history navigation.
+- Gate at that slice: 1,967 passed / 4 skipped; ruff and mypy clean.
+
+### Rich structural editor
+
+- Selection-scoped Bold persists as adjacent marked/plain text tokens. Five marks are available, with Ctrl+B/Ctrl+I and shifted highlight/strike shortcuts.
+- Ordinary typing autosaves without leaving edit mode and drains the relay outbox.
+- Enter split preserves the left rich tokens and creates an anchored right sibling. Undo restores the original rich text and removes the created sibling; redo reapplies both.
+- Tab and Shift+Tab change real parent ids. Ctrl+Up/Down changes child-order positions. Backspace joins rich streams and deactivates the removed row. Ctrl+Shift+D soft-deletes the selected row.
+- Multiline clipboard paste preserves the prefix/suffix, creates an anchored sibling, and retains original rich suffix tokens. The final Gamma/Delta case produced Gamma in the original row and Delta plus the original suffix in the new row.
+- Existing mentions, class links, typed links, math, quotes, assets, queries, embeds, and whiteboard tokens are treated atomically by the rich-token mapper; unit tests cover token round trips, repeated edits, boundary insertions, hard breaks, slicing, and mark toggles.
+- Reviewed captures include `captures/editor-live.png`, `captures/editor-before-undo.png`, and `captures/editor-structural-final.png`.
+- Final gate: **1,980 passed / 4 skipped**, ruff clean, mypy clean across 91 source files.
+
+## GTK4 issues found and corrected
+
+- Replaced the removed `focus-in-event` connection with `Gtk.EventControllerFocus`.
+- Replaced the invalid drag-content constructor with `Gdk.ContentProvider.new_for_value`.
+- Handled GTK4 selection bounds as `()` or `(start_iter, end_iter)` through one helper.
+- Replaced the GTK3 clipboard path with asynchronous GTK4 clipboard reads through the owning text view.
+- Restricted drag initiation to bullet handles so row drag controllers cannot consume text focus.
+- Corrected create/delete inverse journal direction, union-snapshot iteration, shifted redo/delete keyvals, and `ISO_Left_Tab` outdent.
+- Connected formatting to the same undoable save path as ordinary text edits.
+
+## Open acceptance items
+
+- Pointer drag did not reorder in the bare-X live pass; keyboard reorder is verified, and the register keeps pointer drag partial.
+- Inline mention/tag/class-link creation, prose/condensed/table transforms, and a cross-surface undo journal remain open.
+- Concurrent presence and the web's incremental merge typing path remain below full UI parity.
+- Metadata/class management, all property editors, page sections, import/export, Trash/Archived, settings, sync administration, Sources, Contacts, Assets, advanced collections, comments/history/sharing, embeds, and whiteboards remain in the implementation sequence.
+- A final 200%-text, keyboard-only, narrow/desktop, offline/restart, and cross-client parity matrix is still required before any full-alignment claim.
