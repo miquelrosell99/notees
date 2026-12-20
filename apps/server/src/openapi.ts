@@ -361,9 +361,10 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     requestBody: {
       type: "object",
       additionalProperties: false,
-      required: ["currentPassword", "newKdfRecord"],
+      required: ["currentPassword", "newPassword", "newKdfRecord"],
       properties: {
         currentPassword: { type: "string" },
+        newPassword: { type: "string", minLength: 8, maxLength: 256 },
         newKdfRecord: { type: "object", additionalProperties: false, description: "the full scrypt kdf record INCLUDING keyFp" },
       },
     },
@@ -402,10 +403,11 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     requestBody: {
       type: "object",
       additionalProperties: false,
-      required: ["id", "verifier", "newKdfRecord"],
+      required: ["id", "verifier", "newPassword", "newKdfRecord"],
       properties: {
         id: { type: "string" },
         verifier: { type: "string" },
+        newPassword: { type: "string", minLength: 8, maxLength: 256 },
         newKdfRecord: { type: "object", additionalProperties: false },
       },
     },

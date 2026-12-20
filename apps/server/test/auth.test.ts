@@ -895,13 +895,14 @@ describe("POST /auth/change-password", () => {
     const userId = setup.json().user.id as string;
     const storedFp = setup.json().kdf.keyFp as string;
 
+    const originalMaster = await unwrapMasterKeyWithBytes("admin-password-1", setup.json().kdf);
+    const nextRecord = await createKdfRecord(await importMasterKey(originalMaster.bytes, true), "new-password-1");
     const res = await change(
-      { currentPassword: "admin-password-1", newKdfRecord: newRecord(storedFp) },
+      { currentPassword: "admin-password-1", newPassword: "new-password-1", newKdfRecord: nextRecord },
       token,
     );
     expect(res.statusCode).toBe(200);
     const stored = server.ctx.auth.getKdfRecord(userId);
-    expect(stored?.salt).toBe("c2FsdA");
     expect(stored?.keyFp).toBe(storedFp);
     // The session that made the change keeps working (no forced sign-out).
     const me = await server.app.inject({
@@ -910,6 +911,20 @@ describe("POST /auth/change-password", () => {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(me.statusCode).toBe(200);
+    const login = await server.app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email: "admin@example.com", password: "new-password-1" },
+    });
+    expect(login.statusCode).toBe(200);
+    const nextMaster = await unwrapMasterKeyWithBytes("new-password-1", login.json().kdf);
+    expect(nextMaster).toEqual(originalMaster);
+    const oldLogin = await server.app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email: "admin@example.com", password: "admin-password-1" },
+    });
+    expect(oldLogin.statusCode).toBe(401);
   });
 
   it("the current password is verified (wrong → 401, record untouched)", async () => {
@@ -920,7 +935,7 @@ describe("POST /auth/change-password", () => {
     const before = server.ctx.auth.getKdfRecord(userId);
 
     const res = await change(
-      { currentPassword: "wrong-password", newKdfRecord: newRecord(before!.keyFp!) },
+      { currentPassword: "wrong-password", newPassword: "new-password-1", newKdfRecord: newRecord(before!.keyFp!) },
       token,
     );
     expect(res.statusCode).toBe(401);
@@ -936,7 +951,7 @@ describe("POST /auth/change-password", () => {
     const before = server.ctx.auth.getKdfRecord(userId);
 
     const res = await change(
-      { currentPassword: "admin-password-1", newKdfRecord: newRecord("QUJDREVGRw") },
+      { currentPassword: "admin-password-1", newPassword: "new-password-1", newKdfRecord: newRecord("QUJDREVGRw") },
       token,
     );
     expect(res.statusCode).toBe(422);
@@ -960,7 +975,7 @@ describe("POST /auth/change-password", () => {
     });
 
     const res = await change(
-      { currentPassword: "admin-password-1", newKdfRecord: newRecord("bGVnYWN5LWZw") },
+      { currentPassword: "admin-password-1", newPassword: "new-password-1", newKdfRecord: newRecord("bGVnYWN5LWZw") },
       token,
     );
     expect(res.statusCode).toBe(200);
@@ -973,7 +988,7 @@ describe("POST /auth/change-password", () => {
     const setup = await setupAdmin();
     const storedFp = setup.json().kdf.keyFp as string;
     const res = await change(
-      { currentPassword: "admin-password-1", newKdfRecord: newRecord(storedFp) },
+      { currentPassword: "admin-password-1", newPassword: "new-password-1", newKdfRecord: newRecord(storedFp) },
       setup.json().token as string,
     );
     expect(res.statusCode).toBe(200);
@@ -981,7 +996,7 @@ describe("POST /auth/change-password", () => {
       method: "POST",
       url: "/api/auth/change-password",
       headers: server.authHeaders,
-      payload: { currentPassword: "x", newKdfRecord: newRecord("QUJDREVGRw") },
+      payload: { currentPassword: "x", newPassword: "new-password-1", newKdfRecord: newRecord("QUJDREVGRw") },
     });
     expect(operator.statusCode).toBe(401);
   });
@@ -1059,7 +1074,7 @@ describe("recovery codes", () => {
     const redeem = await server.app.inject({
       method: "POST",
       url: "/api/auth/redeem-recovery",
-      payload: { id: victim.record.id, verifier: victim.record.verifier, newKdfRecord: newKdf },
+      payload: { id: victim.record.id, verifier: victim.record.verifier, newPassword: "new-password-1", newKdfRecord: newKdf },
     });
     expect(redeem.statusCode).toBe(200);
     // The code is BURNED and the new record installed (same key, new wrap).
@@ -1076,7 +1091,7 @@ describe("recovery codes", () => {
     const again = await server.app.inject({
       method: "POST",
       url: "/api/auth/redeem-recovery",
-      payload: { id: victim.record.id, verifier: victim.record.verifier, newKdfRecord: newKdf },
+      payload: { id: victim.record.id, verifier: victim.record.verifier, newPassword: "new-password-1", newKdfRecord: newKdf },
     });
     expect(again.statusCode).toBe(404);
   });
@@ -1092,7 +1107,7 @@ describe("recovery codes", () => {
     const res = await server.app.inject({
       method: "POST",
       url: "/api/auth/redeem-recovery",
-      payload: { id: code.record.id, verifier: "QUJDREVGR0g", newKdfRecord: { ...setup.json().kdf, keyFp: setup.json().kdf.keyFp } },
+      payload: { id: code.record.id, verifier: "QUJDREVGR0g", newPassword: "new-password-1", newKdfRecord: { ...setup.json().kdf, keyFp: setup.json().kdf.keyFp } },
     });
     expect(res.statusCode).toBe(401);
     expect(res.json().error.code).toBe("invalid_credentials");
@@ -1117,7 +1132,7 @@ describe("recovery codes", () => {
     const res = await server.app.inject({
       method: "POST",
       url: "/api/auth/redeem-recovery",
-      payload: { id: code.record.id, verifier: code.record.verifier, newKdfRecord: wrongKey },
+      payload: { id: code.record.id, verifier: code.record.verifier, newPassword: "new-password-1", newKdfRecord: wrongKey },
     });
     expect(res.statusCode).toBe(422);
     const listed = await server.app.inject({

@@ -375,6 +375,68 @@ class NoteesClient:
             raise ValueError(f"malformed unlock body: expected {{kdf}}, got {data!r}")
         return kdf
 
+    # -------------------------------------------------------- account security
+
+    def fetch_me(self) -> dict[str, Any]:
+        """Return the current account profile."""
+        data = self._get_json("/api/auth/me")
+        if not isinstance(data, dict):
+            raise ValueError("malformed account profile")
+        return data
+
+    def update_profile(self, fields: dict[str, Any]) -> dict[str, Any]:
+        """Update profile fields and return the server-canonical profile."""
+        data = self._send("PATCH", "/api/auth/me", json=fields).json()
+        if not isinstance(data, dict):
+            raise ValueError("malformed account profile")
+        return data
+
+    def change_password(self, current_password: str, new_password: str, new_kdf_record: dict[str, Any]) -> None:
+        """Install a same-master-key password rewrap."""
+        self._post_json(
+            "/api/auth/change-password",
+            {"currentPassword": current_password, "newPassword": new_password, "newKdfRecord": new_kdf_record},
+        )
+
+    def list_recovery_codes(self) -> list[dict[str, Any]]:
+        """List opaque recovery record ids and creation stamps."""
+        data = self._get_json("/api/auth/recovery-codes")
+        codes = data.get("codes") if isinstance(data, dict) else None
+        if not isinstance(codes, list):
+            raise ValueError("malformed recovery-code list")
+        return [code for code in codes if isinstance(code, dict)]
+
+    def install_recovery_codes(self, records: list[dict[str, Any]]) -> int:
+        """Replace the recovery set with opaque client-generated records."""
+        data = self._post_json("/api/auth/recovery-codes", {"records": records})
+        count = data.get("count") if isinstance(data, dict) else None
+        if not isinstance(count, int):
+            raise ValueError("malformed recovery install response")
+        return count
+
+    def list_api_keys(self) -> list[dict[str, Any]]:
+        """List the account's user-machine credentials."""
+        data = self._get_json("/api/api-keys")
+        keys = data.get("apiKeys") if isinstance(data, dict) else None
+        if not isinstance(keys, list):
+            raise ValueError("malformed API-key list")
+        return [key for key in keys if isinstance(key, dict)]
+
+    def create_api_key(self, name: str) -> dict[str, Any]:
+        """Mint one user-machine credential, returning its token once."""
+        data = self._post_json("/api/api-keys", {"name": name})
+        if not isinstance(data, dict) or not isinstance(data.get("token"), str) or not isinstance(data.get("apiKey"), dict):
+            raise ValueError("malformed API-key creation response")
+        return data
+
+    def install_api_key_custody(self, key_id: str, custody: dict[str, str]) -> None:
+        """Install the opaque master-key wrap for a user-machine credential."""
+        self._send("POST", f"/api/api-keys/{key_id}/custody", json=custody)
+
+    def revoke_api_key(self, key_id: str) -> None:
+        """Revoke one user-machine credential."""
+        self._send("DELETE", f"/api/api-keys/{key_id}")
+
     # -------------------------------------------------------------- workspaces
 
     def list_workspaces(self) -> list[WorkspaceRef]:

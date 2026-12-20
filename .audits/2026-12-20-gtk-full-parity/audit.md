@@ -122,10 +122,18 @@ The live environment used the isolated relay on port 8577, the web build on port
 - Reviewed captures include `captures/command-palette.png`, `captures/floating-editor.png`, `captures/deep-link-main-verified.png`, and `captures/deep-link-process-open.png`.
 - Full GTK gate: **2,036 passed**, ruff and mypy clean across 114 source files.
 
+## Account and security evidence
+
+- Profile save returns the server-canonical name. Native password change/revert both authenticate and unwrap the same master key, and the current session remains valid. The old password no longer authenticates after a change.
+- Fresh-account reproduction exposed a cross-client defect: change-password replaced only the KDF wrap, not the password hash. The server now requires `newPassword` and updates hash + wrap atomically; the web payload carries the same field, and recovery redemption follows the same contract. A real same-master regression proves new-password login, master continuity, and old-password rejection.
+- Eight recovery codes render once locally and eight opaque rows install on the relay. A user API key shows its token once, installs local custody, and revokes; the active view filters revoked rows.
+- Reviewed captures include `captures/account-profile.png`, `captures/account-security.png`, `captures/account-recovery-verified.png`, and `captures/account-api-key-created.png`.
+- Full server gate **383 tests**, full GTK gate **2,039 passed**, ruff/mypy clean across 116 source files, and server/web typechecks.
+
 ## Open acceptance items
 
 - Multi-block selection remains open; multiline paste, keyboard reorder, and before/after pointer drag are verified.
 - A cross-surface undo journal remains open; inline capture and all four view transforms are verified.
 - Concurrent presence and the web's incremental merge typing path remain below full UI parity.
-- Richer import/export and DOI resolution, voice recording, account/security/session administration, and graph focus controls remain open.
+- Richer import/export and DOI resolution, voice recording, and graph focus controls remain open.
 - A final 200%-text, keyboard-only, narrow/desktop, offline/restart, and cross-client parity matrix is still required before any full-alignment claim.

@@ -80,6 +80,7 @@ __all__ = [
     "envelope_aad",
     "generate_key_distribution_keypair",
     "generate_master_key",
+    "master_key_fp",
     "generate_subtree_key_bytes",
     "generate_workspace_key",
     "generate_write_capability_token",
@@ -171,6 +172,7 @@ class KdfRecord:
     salt: str
     wrapped_master_key: str
     key_verifier: str
+    key_fp: str | None = None
 
     @classmethod
     def from_dict(cls, raw: Any) -> KdfRecord:
@@ -197,8 +199,16 @@ class KdfRecord:
         for name, value in (("salt", salt), ("wrappedMasterKey", wrapped_master_key), ("keyVerifier", key_verifier)):
             if not isinstance(value, str) or not value:
                 raise ValueError(f"malformed kdf record: {name} must be a non-empty string")
-        return cls(algorithm=algorithm, n=n, r=r, p=p, salt=salt, wrapped_master_key=wrapped_master_key,
-                    key_verifier=key_verifier)
+        return cls(
+            algorithm=algorithm,
+            n=n,
+            r=r,
+            p=p,
+            salt=salt,
+            wrapped_master_key=wrapped_master_key,
+            key_verifier=key_verifier,
+            key_fp=raw.get("keyFp") if isinstance(raw.get("keyFp"), str) else None,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         """The camelCase wire body (``to_dict `` for the server round-trip)."""
@@ -210,6 +220,7 @@ class KdfRecord:
             "salt": self.salt,
             "wrappedMasterKey": self.wrapped_master_key,
             "keyVerifier": self.key_verifier,
+            **({"keyFp": self.key_fp} if self.key_fp is not None else {}),
         }
 
 
@@ -235,6 +246,11 @@ def generate_master_key() -> bytes:
     return secrets.token_bytes(SCRYPT_DKLEN)
 
 
+def master_key_fp(master_key: bytes) -> str:
+    """Return the non-secret fingerprint used for key-continuity checks."""
+    return b64u_encode(hmac.new(master_key, b"notees-key-fp", hashlib.sha256).digest())
+
+
 def create_kdf_record(master_key: bytes, password: str) -> KdfRecord:
     """Wrap ``master_key `` under ``password `` into a fresh server-shape record.
 
@@ -257,6 +273,7 @@ def create_kdf_record(master_key: bytes, password: str) -> KdfRecord:
         salt=b64u_encode(salt),
         wrapped_master_key=b64u_encode(iv + tag + ct),
         key_verifier=b64u_encode(key_verifier_of(derived)),
+        key_fp=master_key_fp(master_key),
     )
 
 

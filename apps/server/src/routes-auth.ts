@@ -67,7 +67,7 @@ const kdfRecordSchema = z
   .strict();
 
 const changePasswordBodySchema = z
-  .object({ currentPassword: z.string().min(1).max(256), newKdfRecord: kdfRecordSchema })
+  .object({ currentPassword: z.string().min(1).max(256), newPassword: passwordSchema, newKdfRecord: kdfRecordSchema })
   .strict();
 
 const recoveryRecordsSchema = z
@@ -89,7 +89,7 @@ const recoveryRecordsSchema = z
   .strict();
 
 const recoveryRedeemBodySchema = z
-  .object({ id: z.string().min(1).max(256), verifier: z.string().min(1).max(256), newKdfRecord: kdfRecordSchema })
+  .object({ id: z.string().min(1).max(256), verifier: z.string().min(1).max(256), newPassword: passwordSchema, newKdfRecord: kdfRecordSchema })
   .strict();
 
 /** Machine-key custody install: the opaque wrap the server can never open. */
@@ -569,14 +569,14 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     if (!parsed.success) {
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid change-password request");
     }
-    const { currentPassword, newKdfRecord } = parsed.data;
+    const { currentPassword, newPassword, newKdfRecord } = parsed.data;
     const row = ctx.auth.findUserById(principal.userId);
     const ok = await verifyPassword(currentPassword, row?.passwordHash ?? ctx.dummyPasswordHash);
     if (row === null || !ok) {
       throw new AppError(401, "invalid_credentials", "current password is incorrect");
     }
     assertNewRecordWrapsSameMaster(ctx, principal.userId, newKdfRecord.keyFp);
-    ctx.auth.replaceKdfRecord(principal.userId, newKdfRecord);
+    ctx.auth.replacePassword(principal.userId, await hashPassword(newPassword), newKdfRecord);
     // Sessions and API keys stay valid — the master key is unchanged, only
     // its password wrap moved. Other devices learn the new password at next
     // unlock.
@@ -626,7 +626,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     if (!parsed.success) {
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid recovery redeem request");
     }
-    const { id, verifier, newKdfRecord } = parsed.data;
+    const { id, verifier, newPassword, newKdfRecord } = parsed.data;
     const record = ctx.auth.getRecoveryCode(id);
     if (record === null) {
       throw new AppError(404, "not_found", "unknown or already-used recovery code");
@@ -640,7 +640,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     // one-time; the new password rewraps the SAME master key.
     assertNewRecordWrapsSameMaster(ctx, record.userId, newKdfRecord.keyFp);
     ctx.auth.deleteRecoveryCode(id);
-    ctx.auth.replaceKdfRecord(record.userId, newKdfRecord);
+    ctx.auth.replacePassword(record.userId, await hashPassword(newPassword), newKdfRecord);
     return { ok: true };
   });
 

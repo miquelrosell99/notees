@@ -154,7 +154,7 @@ export type KdfRecordWire = LoginResponse["kdf"];
 export function changePassword(
   serverUrl: string,
   token: string,
-  input: { currentPassword: string; newKdfRecord: KdfRecordWire },
+  input: { currentPassword: string; newPassword: string; newKdfRecord: KdfRecordWire },
 ): Promise<{ ok: boolean }> {
   return request<{ ok: boolean }>(
     serverUrl,
@@ -214,7 +214,7 @@ export function fetchRecoveryRecord(
 /** Redeem: burn the code and install the new kdf record. Public (the caller is locked out). */
 export function redeemRecovery(
   serverUrl: string,
-  input: { id: string; verifier: string; newKdfRecord: KdfRecordWire },
+  input: { id: string; verifier: string; newPassword: string; newKdfRecord: KdfRecordWire },
 ): Promise<{ ok: boolean }> {
   return request<{ ok: boolean }>(serverUrl, "/auth/redeem-recovery", {
     method: "POST",

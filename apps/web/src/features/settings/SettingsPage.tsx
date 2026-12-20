@@ -863,7 +863,7 @@ function ChangePasswordCard({ serverUrl, token, email }: { serverUrl: string; to
       const { bytes } = await unwrapMasterKeyWithBytes(current, kdf);
       const extractable = await importMasterKey(bytes, true);
       const newKdfRecord = await createKdfRecord(extractable, next);
-      await changePassword(serverUrl, token, { currentPassword: current, newKdfRecord });
+      await changePassword(serverUrl, token, { currentPassword: current, newPassword: next, newKdfRecord });
       setNotice({
         kind: "ok",
         text: "Password changed. Other devices will need the new password at next unlock — this device stays signed in.",
