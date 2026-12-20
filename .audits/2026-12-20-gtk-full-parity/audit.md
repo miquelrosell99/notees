@@ -171,8 +171,14 @@ The live environment used the isolated relay on port 8577, the web build on port
 - Regressions cover parentless block classes, embedded and inert standalone blocks, legitimate child pages, and position ordering. The live unlocked sidebar shows journal/source pages in authored order with block-role assets excluded.
 - Full GTK suite: **2,081 passed**; changed source/tests pass ruff and mypy covers 126 source files.
 
+## Selection and cross-surface history evidence
+
+- Ordered multi-block checkboxes expose Move up/down, Delete, and Clear. Same-parent moves and multi-subtree deletes land as one journal entry; one bounded journal now spans editor, creation, metadata, queries, aliases, tags, collections, tasks, cards, and workspace operations.
+- Snapshots include raw property values/metadata, class/tag membership, aliases and visual fields, sibling anchors, and active state. Live verification covered Beta/Alpha movement and inverse order, two-block delete/restore, and DOI undo/redo through the shared palette, with zero pending or quarantined operations.
+- The live walk exposed and fixed two inverse gaps: same-parent moves lacked sibling anchors, and soft-deleted rows lacked active-state inverses. Focused regressions cover both plus property and alias restoration.
+- Reviewed captures include `captures/selection-real-move.png`, `captures/selection-undo-final-verified.png`, `captures/selection-active-deleted.png`, `captures/selection-active-restored.png`, and `captures/history-redo-verified.png`.
+- Full GTK suite: **2,084 passed**; changed source/tests pass ruff and mypy covers 128 source files.
+
 ## Open acceptance items
 
-- Multi-block selection remains open; multiline paste, keyboard reorder, and before/after pointer drag are verified.
-- A cross-surface undo journal remains open; inline capture and all four view transforms are verified.
 - A final 200%-text, keyboard-only, narrow/desktop, offline/restart, and cross-client parity matrix is still required before any full-alignment claim.

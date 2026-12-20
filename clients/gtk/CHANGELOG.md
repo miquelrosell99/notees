@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-20
 
+- **feat(ui): add multi-block selection and cross-surface history.** Ordered block selection supports same-parent moves and atomic subtree deletion. A bounded shared journal covers editor, creation, metadata, queries, aliases, tags, collections, tasks, cards, and operations with raw property, membership, alias, visual-field, sibling-anchor, and active-state inverses.
+  - Verification: full GTK suite 2,084 passed; changed source/tests pass ruff and mypy covers 128 source files; live move/delete inverses and DOI undo/redo with zero pending/quarantined operations.
+  - Files: `src/notees_gtk/ui`, `tests/test_selection_history.py`, `README.md`, `AGENTS.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
 - **feat(data,ui): align page-tree roles and authored ordering.** Navigation filters through `rendersWithDocumentChrome` and orders siblings from the store's child positions, excluding embedded blocks, parentless block-role members, and inert standalone children while preserving native icons and readable fallback order.
   - Verification: full GTK suite 2,081 passed; changed source/tests pass ruff and mypy covers 126 source files; live role-filtered journal/source navigation.
   - Files: `src/notees_gtk/{data,ui}`, `tests/test_navigation_tree.py`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.

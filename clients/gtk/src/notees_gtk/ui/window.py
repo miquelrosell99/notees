@@ -110,7 +110,7 @@ from notees_gtk.ui.context_panel import NodeContextPanel
 from notees_gtk.ui.delete_ops import object_delete_envelope, trash_empty_envelope
 from notees_gtk.ui.display_template import templated_title_of
 from notees_gtk.ui.editor import EditorView
-from notees_gtk.ui.editor_ops import create_envelope
+from notees_gtk.ui.editor_ops import PropertySnapshot, create_envelope, snapshot_of
 from notees_gtk.ui.export_ops import (
     bibtex_for_sources,
     markdown_import_envelopes,
@@ -182,6 +182,7 @@ from notees_gtk.ui.transfer_ops import (
     latex_import_envelopes,
 )
 from notees_gtk.ui.tree import NodeTreeSidebar, node_display_name
+from notees_gtk.ui.undo_journal import UndoEntry, UndoJournal
 from notees_gtk.ui.unlock_dialog import UnlockWorkspaceDialog
 from notees_gtk.ui.whiteboard_canvas import WhiteboardCallbacks
 from notees_gtk.ui.whiteboard_model import layout_from_content_ast, with_whiteboard_layout, without_whiteboard_card
@@ -245,6 +246,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._recording_library = RecordingLibrary(self._config.data_dir / "recordings")
         self._recorder: VoiceRecorderDialog | None = None
         self._recording_drain_running = False
+        self._journal = UndoJournal()
 
         self._toast_overlay = Adw.ToastOverlay(hexpand=True, vexpand=True)
         self.set_content(self._toast_overlay)
@@ -442,6 +444,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             on_autosaved=self._on_editor_autosaved,
             resolve_name=self._resolve_name,
             on_caret=self._on_editor_caret,
+            journal=self._journal,
         )
         self._content_stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False)
         self._content_stack.add_named(self._page_view, "view")
@@ -913,10 +916,61 @@ class NoteesWindow(Adw.ApplicationWindow):
         entry.connect("activate", submit)
         dialog.present(self)
 
+    def _history_snapshots(self, envelopes: Sequence[RelayEnvelope]) -> dict[str, Any]:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return {}
+        ids = dict.fromkeys(node_id for envelope in envelopes for node_id in envelope.affected_node_ids)
+        snapshots: dict[str, Any] = {}
+        for node_id in ids:
+            row = store.node(self._workspace_id, node_id)
+            if row is None:
+                snapshots[node_id] = None
+                continue
+            properties = tuple(
+                PropertySnapshot(
+                    schema_id=prop.property_schema_id,
+                    idx=prop.idx,
+                    value=prop.value,
+                    metadata=prop.metadata,
+                )
+                for prop in store.get_effective_properties(node_id)
+                if prop.source == "authored"
+            )
+            siblings = store.children(self._workspace_id, row.parent_id) if row.parent_id is not None else []
+            sibling_ids = [sibling.id for sibling in siblings]
+            index = sibling_ids.index(node_id) if node_id in sibling_ids else -1
+            snapshots[node_id] = snapshot_of(
+                row,
+                properties,
+                before_sibling_id=sibling_ids[index - 1] if index > 0 else None,
+                after_sibling_id=sibling_ids[index + 1] if index >= 0 and index + 1 < len(sibling_ids) else None,
+            )
+        return snapshots
+
+    def _record_history(self, envelopes: Sequence[RelayEnvelope], before: dict[str, Any], origin: str = "window") -> None:
+        self._journal.push(UndoEntry(before=before, after=self._history_snapshots(envelopes), origin=origin))
+        self._editor.refresh_history_buttons()
+
+    def _undo_shared(self, *_args: object) -> None:
+        entry = self._journal.undo()
+        if entry is not None:
+            self._editor.restore_history_entry(entry)
+            self._editor.refresh_history_buttons()
+            self._refresh_sidebar()
+
+    def _redo_shared(self, *_args: object) -> None:
+        entry = self._journal.redo()
+        if entry is not None:
+            self._editor.restore_history_entry(entry, redo=True)
+            self._editor.refresh_history_buttons()
+            self._refresh_sidebar()
+
     def _write_and_open(self, envelopes: list[RelayEnvelope], node_id: str, message: str) -> None:
         store = self._require_store()
         if store is None:
             return
+        before = self._history_snapshots(envelopes)
         try:
             for envelope in envelopes:
                 store.enqueue(envelope)
@@ -924,6 +978,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         except (EnvelopeValidationError, MoveGuardError, ValueError) as exc:
             self.show_toast(str(exc))
             return
+        self._record_history(envelopes, before, "creation")
         self.show_toast(message)
         self._open_node(node_id)
         self._refresh_collection_hubs()
@@ -985,9 +1040,11 @@ class NoteesWindow(Adw.ApplicationWindow):
         store = self._require_store()
         if store is None:
             return
+        before = self._history_snapshots(envelopes)
         for envelope in envelopes:
             store.enqueue(envelope)
             store.apply_remote(envelope)
+        self._record_history(envelopes, before, "collection")
         self.show_toast(message)
         self._on_hub_selected("collections")
         engine = self._engine
@@ -1467,6 +1524,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         store = self._require_store()
         if store is None:
             return
+        before = self._history_snapshots(envelopes)
         for envelope in envelopes:
             store.enqueue(envelope)
             try:
@@ -1474,6 +1532,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             except (CycleError, MoveGuardError) as exc:
                 self.show_toast(str(exc))
                 return
+        self._record_history(envelopes, before, "tasks")
         self.show_toast(f"{message} — syncing…")
         engine = self._engine
         if engine is not None:
@@ -1641,6 +1700,7 @@ class NoteesWindow(Adw.ApplicationWindow):
                 clock=self._clock,
             )
         )
+        before = self._history_snapshots(envelopes)
         for envelope in envelopes:
             store.enqueue(envelope)
             try:
@@ -1648,6 +1708,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             except (CycleError, MoveGuardError) as exc:
                 self.show_toast(str(exc))
                 return
+        self._record_history(envelopes, before, "cards")
         engine = self._engine
         if engine is not None:
             run_in_worker(engine.sync, on_done=lambda _result: None, on_error=self._on_sync_error)
@@ -2225,8 +2286,8 @@ class NoteesWindow(Adw.ApplicationWindow):
             "cards": lambda: self._editor.set_view_mode("cards"),
             "table": lambda: self._editor.set_view_mode("table"),
             "condensed": self._editor.toggle_condensed,
-            "undo": self._editor.undo,
-            "redo": self._editor.redo,
+            "undo": self._undo_shared,
+            "redo": self._redo_shared,
             "theme": self._toggle_theme,
         }
         if command_id in actions:
@@ -2720,8 +2781,10 @@ class NoteesWindow(Adw.ApplicationWindow):
                 content_ast=next_content,
                 clock=self._clock,
             )
+            before = self._history_snapshots([envelope])
             store.enqueue(envelope)
             store.apply_remote(envelope)
+            self._record_history([envelope], before, "query")
         except (IndexError, ValueError) as exc:
             # The token index drifted under the builder (the page re-rendered
             # mid-edit) — the write never lands half-applied.
@@ -2836,12 +2899,14 @@ class NoteesWindow(Adw.ApplicationWindow):
             target_id=target_id,
             clock=self._clock,
         )
+        before = self._history_snapshots([envelope])
         try:
             store.enqueue(envelope)
             # Optimistic mirror apply, the editor-save precedent: the
             # toggle-free view refresh after the sync already renders the new
             # target; op-id dedupe makes the server echo harmless.
             store.apply_remote(envelope)
+            self._record_history([envelope], before, "alias")
         except CycleError as exc:
             self.show_toast(str(exc))
             return
@@ -2906,9 +2971,11 @@ class NoteesWindow(Adw.ApplicationWindow):
         store = self._require_store()
         if store is None:
             return
+        before = self._history_snapshots([envelope])
         store.enqueue(envelope)
         try:
             store.apply_remote(envelope)
+            self._record_history([envelope], before, "tags")
         except (CycleError, MoveGuardError) as exc:
             self.show_toast(str(exc))
             return
@@ -3267,6 +3334,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         store = self._require_store()
         if store is None:
             return
+        before = self._history_snapshots(envelopes)
         try:
             for envelope in envelopes:
                 store.enqueue(envelope)
@@ -3275,6 +3343,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             self.show_toast(str(exc))
             self._show_operations()
             return
+        self._record_history(envelopes, before, "operations")
         self.show_toast(message)
         self._show_operations()
         engine = self._engine
@@ -3712,6 +3781,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         store = self._require_store()
         if store is None:
             return
+        before = self._history_snapshots(envelopes)
         try:
             for envelope in envelopes:
                 store.enqueue(envelope)
@@ -3721,6 +3791,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             if not preserve_node_view:
                 self._show_node(node_id)
             return
+        self._record_history(envelopes, before, "metadata")
         self.show_toast(message)
         if not preserve_node_view:
             self._show_node(node_id)
