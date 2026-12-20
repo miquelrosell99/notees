@@ -49,7 +49,7 @@ AGENTS.md
   payload/snapshot/asset crypto with key epochs, X25519 account
   key-distribution keypairs + AES-256-GCM sealed epoch wraps, and the RGA
   sequence CRDT (`text_crdt.py` — the `packages/domain/src/text-crdt.ts`
-  port for `object.text.merge`, store schema v33 `node_text_crdt`). No GTK imports.
+  port for `object.text.merge`, store schema v36 `node_text_crdt`). No GTK imports.
 - `src/notees_gtk/core/api/` — synchronous REST client (`/api/relay/v2` +
   login + X25519 account keypair / member keyring / rotation routes), typed
   error taxonomy, threaded WebSocket client (WS framing v2).
@@ -74,7 +74,9 @@ AGENTS.md
   extends closure, property wire semantics). No GTK imports.
 - `src/notees_gtk/ui/` — GTK4/libadwaita chrome (window, tree, editor,
   page view, worker, `sharing_dialog.py` for X25519 member invites, key
-  rotation, and remove-and-rotate); `ast_render.py` is the pure token-stream → view-record
+  rotation, and remove-and-rotate); `outline.py` is the headless recursive
+  outliner model and `context_panel.py` the on-demand class/property editor;
+  `ast_render.py` is the pure token-stream → view-record
   renderer and stays headless-testable; the query-token section
   (`query_section.py` + the headless `query_run.py` controller) renders the
   token's AST as a live section and opens the condition builder

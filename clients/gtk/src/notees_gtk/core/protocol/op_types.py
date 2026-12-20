@@ -38,6 +38,9 @@ KNOWN_OP_TYPES: frozenset[str] = frozenset(
         # Properties
         "property.set",
         "property.unset",
+        "property.assign",
+        "property.unassign",
+        "property.empty",
         # Assets
         "asset.attach",
         "asset.detach",

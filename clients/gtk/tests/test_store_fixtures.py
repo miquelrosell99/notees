@@ -65,25 +65,15 @@ FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures" / "wire"
 #: object-update-inbox-archive-lock.json archives the seeded Inbox page (the
 #: system-page lock's archival arm) and fails loud by design — applied
 #: deliberately in its own test below.
-#: GTK-main lockstep-pending additions (the TS reference parses and replays
-#: both; this client's wire models do not yet — remove from this set when the
-#: wire lands): class-property-pinned.json's class.property.set carries the
-#: `pinned` key, rejected outright by the strict payload schema on main
-#: (EnvelopeValidationError mid-replay); property-assign.json's
-#: property.assign/unassign/empty are unknown op types here (skipped
-#: unrecorded, which would also break the relay_operations idempotence
-#: count) — both are replayed deliberately in their own suites below.
 REPLAY_EXCLUDED = {
     "class-extends-cycle.json",
     "class-extends-system-lock.json",
-    "class-property-pinned.json",
     "is-embedded-date-chain.json",
     "is-embedded-parent-page.json",
     "object-delete-class-routing.json",
     "object-delete-date-chain.json",
     "object-delete-inbox-lock.json",
     "object-update-inbox-archive-lock.json",
-    "property-assign.json",
     "property-validation-rules.json",
 }
 
@@ -2129,15 +2119,6 @@ class TestClassPropertyPinnedFixture:
         physicals = [env.hlc.physical for env in envelopes]
         assert physicals == sorted(physicals)
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "lockstep-pending: the `pinned` payload key is rejected outright by the strict "
-            "class.property.set schema on main (EnvelopeValidationError on the first pinned "
-            "envelope; the class_property table has no pinned column) — the applier work "
-            "rides the class-property-pinned lockstep branch"
-        ),
-    )
     def test_pinned_flag_tracks_the_newest_envelope_and_unset_deletes(self, store: LocalStore) -> None:
         envelopes = self._load()
         for env in envelopes[:3]:  # schema, class, first pin (web, pinned=true)
@@ -2256,15 +2237,6 @@ class TestPropertyAssignFixture:
         physicals = [env.hlc.physical for env in envelopes]
         assert physicals == sorted(physicals)
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "lockstep-pending: property.assign/unassign/empty are not in the GTK op registry "
-            "on main — the ops skip as unknown (logged, unrecorded), the node_property table "
-            "and the assigned-empty effective row do not exist, and the property.set value "
-            "never dies; the authored value survives where the fixture pins it dead"
-        ),
-    )
     def test_assignment_lifecycle_ends_assigned_and_valueless(self, store: LocalStore) -> None:
         for envelope in self._load():
             assert store.apply_remote(envelope) is True

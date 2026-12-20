@@ -45,6 +45,7 @@ from notees_gtk.data.errors import (
     MoveGuardError,
     NotFoundError,
     PropertyValueShapeError,
+    StoreError,
     UnsupportedCarrierError,
 )
 from notees_gtk.data.store import SCHEMA_VERSION, LocalStore, NodeRow
@@ -2811,15 +2812,15 @@ class TestSnapshotRestore:
         )
         assert json.loads(store.node(WS_A, uid("legacy")).content or "") == [{"type": "text", "text": "new"}]
 
-    def test_restore_filters_by_workspace(self, store: LocalStore) -> None:
+    def test_restore_rejects_a_multi_workspace_image(self, store: LocalStore) -> None:
         blob = make_server_snapshot(
             [
                 {"id": uid("n1"), "workspace_id": WS_A, "is_class": 0, "is_embedded": 0, "content": "[]"},
                 {"id": uid("n2"), "workspace_id": WS_B, "is_class": 0, "is_embedded": 0, "content": "[]"},
             ]
         )
-        assert store.restore_snapshot(blob, workspace_id=WS_A) is True
-        assert [row.id for row in store.nodes(WS_A, include_inactive=True)] == [uid("n1")]
+        assert store.restore_snapshot(blob, workspace_id=WS_A) is False
+        assert store.nodes(WS_A, include_inactive=True) == []
 
     def test_restore_with_zero_overlapping_columns_returns_false(self, store: LocalStore) -> None:
         conn = sqlite3.connect(":memory:")
@@ -3100,7 +3101,8 @@ class TestWorkspaceFeatureToggle:
         member = uid("task-member")
         store.apply_remote(create_env(member, class_ids=(self.TASK_CLASS,), hlc=(20, 0), name="Buy milk"))
         effective = store.get_effective_properties(member)
-        assert [(row.value, row.source, row.bound_by) for row in effective] == [(pending, "default", self.TASK_CLASS)]
+        status = next(row for row in effective if row.property_schema_id == status_schema)
+        assert (status.value, status.source, status.bound_by) == (pending, "default", self.TASK_CLASS)
         assert raw_rows(
             store,
             "SELECT COUNT(*) FROM property_value WHERE node_id = ? AND property_schema_id = ?",
@@ -3115,7 +3117,7 @@ class TestWorkspaceFeatureToggle:
             )
         )
         effective = store.get_effective_properties(member)
-        assert [(row.value, row.source) for row in effective] == [
+        assert [(row.value, row.source) for row in effective if row.property_schema_id == status_schema] == [
             ("00000000-0000-0000-0004-00000000000c", "authored")
         ]
 
@@ -3144,7 +3146,8 @@ class TestWorkspaceFeatureToggle:
         store.apply_remote(class_env("class.property.set", self.TASK_CLASS, hlc=(4, 0), propertySchemaId=schema_id))
         node = uid("pc2-dangling-node")
         store.apply_remote(create_env(node, class_ids=(self.TASK_CLASS,), hlc=(10, 0), name="N"))
-        assert store.get_effective_properties(node) == []
+        bound = store.get_effective_properties(node)
+        assert [(row.value, row.source) for row in bound] == [(None, "bound")]
         # The default IS among the options again (update restores it): the
         # derived row resurfaces.
         store.apply_remote(
@@ -4387,8 +4390,8 @@ class TestPc2TypedDefaults:
         )
         node = uid("pc2-drift-node")
         store.apply_remote(create_env(node, class_ids=(self.CLS,), hlc=(10, 0), name="N"))
-        # The binding row survives; no default derives.
-        assert store.get_effective_properties(node) == []
+        # The binding row survives as a virtual property; no default derives.
+        assert [(row.value, row.source) for row in store.get_effective_properties(node)] == [(None, "bound")]
 
     def test_unknown_schema_id_skips_default_validation(self, store: LocalStore) -> None:
         store.apply_remote(create_env(name="Owner", hlc=(1, 0)))
@@ -5673,11 +5676,10 @@ class TestExternalRef:
 
 
 class TestSnapshotImageExport:
-    """The upload image is a canonical derived shape: one ``node`` table (the
-    restore allowlist's only recognized name), canonical columns, the
-    workspace filter applied, and zero relay bookkeeping riding the wire."""
+    """The upload image carries the complete semantic projection with canonical
+    node naming, authorship and child order, and zero relay bookkeeping."""
 
-    def test_image_carries_only_the_node_table_with_canonical_columns(self, store: LocalStore) -> None:
+    def test_image_carries_the_semantic_projection_with_canonical_columns(self, store: LocalStore) -> None:
         store.apply_remote(create_env(uid("a"), content="alpha", hlc=(2, 0)))
         store.apply_remote(create_env(uid("b"), content="beta", hlc=(3, 0)))
         store.enqueue(create_env(uid("outbox-only")))  # bookkeeping that must NOT ride the image
@@ -5687,27 +5689,49 @@ class TestSnapshotImageExport:
         try:
             conn.deserialize(image)
             tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-            assert tables == {"node"}
+            assert {"node", "node_child_order", "class", "property_schema", "property_value"} <= tables
+            assert not {"nodes", "relay_operations", "relay_outbox", "sync_watermark"} & tables
             columns = {row[1] for row in conn.execute("PRAGMA table_info(node)")}
-            assert {"id", "workspace_id", "is_class", "content", "hlc_physical", "actor_id"} <= columns
+            assert {
+                "id",
+                "workspace_id",
+                "is_class",
+                "content",
+                "hlc_physical",
+                "actor_id",
+                "created_by",
+                "updated_by",
+            } <= columns
             ids = {row[0] for row in conn.execute("SELECT id FROM node")}
             assert ids == {uid("a"), uid("b")}
+            assert conn.execute("SELECT created_by, updated_by FROM node WHERE id = ?", (uid("a"),)).fetchone() == (
+                ACTOR,
+                ACTOR,
+            )
         finally:
             conn.close()
 
-    def test_image_filters_other_workspaces(self, store: LocalStore) -> None:
+    def test_image_refuses_a_multi_workspace_store(self, store: LocalStore) -> None:
         store.apply_remote(create_env(uid("in-a"), hlc=(2, 0)))
         env_b = make_env("object.create", {"objectId": uid("in-b"), "parentId": None}, hlc=(2, 0))
         store.apply_remote(env_b.model_copy(update={"workspace_id": "ws-other"}))
 
+        with pytest.raises(StoreError, match="single-workspace"):
+            store.snapshot_image(WS_A)
+
+    def test_restore_preserves_child_order_and_pending_outbox(self, store: LocalStore) -> None:
+        store.apply_remote(create_env(uid("parent"), hlc=(2, 0)))
+        store.apply_remote(create_env(uid("child"), parent_id=uid("parent"), hlc=(3, 0)))
+        pending = create_env(uid("offline"), hlc=(4, 0))
+        store.enqueue(pending)
         image = store.snapshot_image(WS_A)
-        conn = sqlite3.connect(":memory:")
-        try:
-            conn.deserialize(image)
-            ids = {row[0] for row in conn.execute("SELECT id FROM node")}
-            assert ids == {uid("in-a")}
-        finally:
-            conn.close()
+        with store._conn:
+            store._conn.execute("DELETE FROM node_child_order")
+
+        assert store.restore_snapshot(image, workspace_id=WS_A) is True
+
+        assert [row.id for row in store.children(WS_A, uid("parent"))] == [uid("child")]
+        assert raw_rows(store, "SELECT COUNT(*) FROM relay_outbox WHERE state = 'pending'") == [(1,)]
 
     def test_compact_and_quarantine_count(self, store: LocalStore) -> None:
         assert store.quarantined_outbox_count() == 0
