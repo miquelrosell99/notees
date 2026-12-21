@@ -59,6 +59,7 @@ import 'package:notees/domain/models/relay/operation_payloads.dart';
 import 'package:notees/domain/models/contact_entry.dart';
 import 'package:notees/domain/services/board_rank.dart';
 import 'package:notees/domain/services/contact_service.dart';
+import 'package:notees/domain/services/recurrence_rr5.dart';
 import 'package:notees/domain/services/source_resolver_service.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:notees/domain/services/workflow_service.dart';
@@ -399,7 +400,8 @@ Future<void> main() async {
       await capture('01-home');
     });
 
-    if (env['NOTEES_AUDIT_SOURCES_ONLY'] != '1') {
+    if (env['NOTEES_AUDIT_SOURCES_ONLY'] != '1' &&
+        env['NOTEES_AUDIT_OCCURRENCE_ONLY'] != '1') {
       await step('Contacts hub', () async {
       if (serverMode) return;
       final repo = NodeRepository(
@@ -571,7 +573,8 @@ Future<void> main() async {
       return;
     }
 
-    if (env['NOTEES_AUDIT_SOURCES_ONLY'] != '1') {
+    if (env['NOTEES_AUDIT_SOURCES_ONLY'] != '1' &&
+        env['NOTEES_AUDIT_OCCURRENCE_ONLY'] != '1') {
       await step('vCard import', () async {
       if (serverMode) return;
       final repo = NodeRepository(
@@ -753,7 +756,7 @@ Future<void> main() async {
     }
 
     await step('Sources hub', () async {
-      if (serverMode) return;
+      if (serverMode || env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1') return;
       final repo = NodeRepository(
         dio: auth.dio!,
         syncService: auth.syncService,
@@ -1593,7 +1596,7 @@ Future<void> main() async {
     }
 
     await step('Assets hub', () async {
-      if (serverMode) return;
+      if (serverMode || env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1') return;
       final repo = NodeRepository(
         dio: auth.dio!,
         syncService: auth.syncService,
@@ -1743,7 +1746,7 @@ Future<void> main() async {
     }
 
     await step('RR5 repeat editor', () async {
-      if (serverMode) return;
+      if (serverMode || env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1') return;
       final repo = NodeRepository(
         dio: auth.dio!,
         syncService: auth.syncService,
@@ -1893,7 +1896,107 @@ Future<void> main() async {
       await popTop(tester);
     });
 
-    if (env['NOTEES_AUDIT_RECURRENCE_ONLY'] == '1') {
+    await step('occurrence deletion scopes', () async {
+      if (serverMode) return;
+      final repo = NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      );
+      final id = Uuid7.generate();
+      final today = await repo.getOrCreateDailyJournal(DateTime.now());
+      await auth.syncService!.emitLocal(
+        opType: 'object.create',
+        payload: OperationPayloads.objectCreate(
+          objectId: id,
+          classIds: const [SystemClassUuids.task],
+          name: 'Occurrence probe',
+        ),
+        affectedNodeIds: [id],
+      );
+      final iso = DateFormat('yyyy-MM-dd').format(DateTime.now());
+      final completedIso = DateFormat('yyyy-MM-dd').format(
+        DateTime.now().subtract(const Duration(days: 1)),
+      );
+      await auth.syncService!.setPropertyValue(
+        objectId: id,
+        propertySchemaId: SystemPropertyUuids.taskScheduled,
+        value: {'nodeId': today.uuid},
+      );
+      await auth.syncService!.setPropertyValue(
+        objectId: id,
+        propertySchemaId: SystemPropertyUuids.repeat,
+        value: 'RRULE:FREQ=DAILY',
+        metadata: {
+          'completedOccurrences': [completedIso],
+        },
+      );
+      Future<dynamic> metadata() async => (await repo
+              .fetchEffectiveProperties(id))
+          .singleWhere((row) => row.propertySchemaId == SystemPropertyUuids.repeat)
+          .metadata;
+      Future<void> deleteProbe() async {
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Occurrence probe')),
+          maxSteps: 100,
+          waitingFor: 'the recurring task row',
+        );
+        await tester.drag(find.text('Occurrence probe').first, const Offset(-500, 0));
+        await tester.pump(const Duration(milliseconds: 500));
+        await waitUntil(
+          tester,
+          () => tester.any(find.byKey(const ValueKey('occurrence-delete-one'))),
+          waitingFor: 'the occurrence scope sheet',
+        );
+      }
+      Future<void> undo() async {
+        await waitUntil(
+          tester,
+          () => tester.any(find.byType(SnackBarAction)),
+          maxSteps: 100,
+          waitingFor: 'the occurrence Undo action',
+        );
+        tester.widget<SnackBarAction>(find.byType(SnackBarAction)).onPressed();
+        await tester.pump(const Duration(milliseconds: 700));
+      }
+
+      await ensureNav(tester);
+      GoRouter.of(shellContext(tester)).push(Routes.tasks);
+      await waitUntil(tester, () => tester.any(find.text('Occurrence probe')));
+      await deleteProbe();
+      await pause('02s1-occurrence-delete', size: '390x844');
+      await tester.tap(find.byKey(const ValueKey('occurrence-delete-one')));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(exdatesOf(await metadata()), [iso]);
+      expect(completedOccurrencesOf(await metadata()), [completedIso]);
+      expect((await repo.getCachedNode(id))!.isArchived, isFalse);
+      await undo();
+      expect(exdatesOf(await metadata()), isEmpty);
+
+      await deleteProbe();
+      await tester.tap(find.byKey(const ValueKey('occurrence-delete-following')));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(recurrenceUntilOf(await metadata()), isNull);
+      expect((await repo.getCachedNode(id))!.isArchived, isTrue);
+      await undo();
+      expect((await repo.getCachedNode(id))!.isArchived, isFalse);
+
+      GoRouter.of(shellContext(tester)).pushReplacement(Routes.tasks);
+      await deleteProbe();
+      await tester.tap(find.byKey(const ValueKey('occurrence-delete-all')));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect((await repo.getCachedNode(id))!.isArchived, isTrue);
+      await undo();
+      expect((await repo.getCachedNode(id))!.isArchived, isFalse);
+      await auth.syncService!.emitLocal(
+        opType: 'object.delete',
+        payload: OperationPayloads.objectDelete(objectId: id, permanent: true),
+        affectedNodeIds: [id],
+      );
+    });
+
+    if (env['NOTEES_AUDIT_RECURRENCE_ONLY'] == '1' ||
+        env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1') {
       expect(
         stepFailed,
         isFalse,
