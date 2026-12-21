@@ -389,6 +389,7 @@ void main() {
     });
 
     test('uploadSnapshot PUTs a real derived-state database', () async {
+      service.snapshotUploadEnabled = true;
       await service.enqueue(
         type: 'create',
         nodeUuid: node1,

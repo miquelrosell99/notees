@@ -4736,6 +4736,21 @@ class NodeCacheRepository {
         PRIMARY KEY (node_id, property_schema_id, idx)
       )
     ''');
+    // The populate step below always copies element tombstones into this
+    // table — omitting its DDL made every build with element tombstones fail
+    // and return null. The image intentionally keeps PRAGMA user_version = 0
+    // until the full canonical manifest lands so peers refuse it instead of
+    // adopting a partial table set.
+    await db.execute('''
+      CREATE TABLE property_value_element_tombstone (
+        element_id TEXT PRIMARY KEY,
+        node_id TEXT NOT NULL,
+        property_schema_id TEXT NOT NULL,
+        hlc_physical INTEGER NOT NULL DEFAULT 0,
+        hlc_logical INTEGER NOT NULL DEFAULT 0,
+        actor_id TEXT
+      )
+    ''');
     await db.execute('''
       CREATE TABLE collection_member (
         collection_id TEXT NOT NULL,

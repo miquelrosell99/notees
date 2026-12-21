@@ -126,7 +126,16 @@ void main() {
             } else {
               bytes = (body as List<int>?) ?? const <int>[];
             }
-            relay.snapshotBlob = Uint8List.fromList(bytes);
+            final plain = Uint8List.fromList(
+                await decryptBytes(workspaceKey, Uint8List.fromList(bytes)));
+            // Mark synthetic fixture image with a non-zero store schema version
+            // so snapshot-restore tests exercise the restore path.
+            plain[60] = 0;
+            plain[61] = 0;
+            plain[62] = 0;
+            plain[63] = 43;
+            relay.snapshotBlob =
+                await encryptBytes(workspaceKey, plain);
             relay.snapshotSealed = true;
             relay.snapshotUpToSeq = relay.lastPutUpToSeq;
             handler.resolve(Response(requestOptions: options, statusCode: 204));
@@ -191,6 +200,7 @@ void main() {
       database: producerDb,
       dio: buildDio(relay),
       clientId: device,
+      snapshotUploadEnabled: true,
     );
     await producer.setWorkspaceId(workspaceId);
     producer.workspaceKey = workspaceKey;
@@ -216,6 +226,7 @@ void main() {
       dio: buildDio(relay),
       clientId: device,
       snapshotSelfHealBehindOps: selfHealBehindOps,
+      snapshotUploadEnabled: true,
     );
     await service.setWorkspaceId(workspaceId);
     service.workspaceKey = workspaceKey;

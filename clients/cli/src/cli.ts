@@ -2221,8 +2221,9 @@ async function assetGet(ctx: CommandContext, id: string, options: { output?: str
 }
 
 async function syncStatus(ctx: CommandContext): Promise<void> {
-  // `sync status` never runs a cycle — it reports the last cycle's
-  // watermarks: the relay stats against the local store's persisted cursor.
+  // openLocalWorkspace runs its bootstrap sync cycle first; we then compare
+  // the live engine cursor against the relay's latestSeq (a sequence number,
+  // never the workspace envelope row count).
   const workspaceId = (await ctx.client.workspaceId()) ?? DEFAULT_WORKSPACE_ID;
   const session = await openLocalWorkspace({
     server: ctx.client.server,
@@ -2236,19 +2237,24 @@ async function syncStatus(ctx: CommandContext): Promise<void> {
     const stats = await session.serverStats();
     const { cursorSeq } = session.localCursor();
     const unpushed = session.unpushedCount();
+    const remoteQuarantined = session.remoteQuarantinedCount();
     const machine = {
       server: ctx.client.server,
       workspaceId,
       envelopeCount: stats.envelopeCount,
+      latestSeq: stats.latestSeq,
       restoreEpoch: stats.restoreEpoch,
       localCursorSeq: cursorSeq,
-      behind: Math.max(0, stats.envelopeCount - cursorSeq),
+      behind: Math.max(0, stats.latestSeq - cursorSeq),
       unpushed,
+      remoteQuarantined,
     };
     emit(
       ctx,
-      `server ${machine.server}: ${machine.envelopeCount} envelopes (restoreEpoch ${machine.restoreEpoch})\n` +
-        `local cursor: seq ${machine.localCursorSeq} — ${machine.behind} behind, ${unpushed} unpushed\n`,
+      `server ${machine.server}: ${machine.envelopeCount} envelopes, head seq ${machine.latestSeq} (restoreEpoch ${machine.restoreEpoch})\n` +
+        `local cursor: seq ${machine.localCursorSeq} — ${machine.behind} behind, ${unpushed} unpushed` +
+        (remoteQuarantined > 0 ? `, ${remoteQuarantined} remote quarantined` : "") +
+        `\n`,
       machine,
     );
   } finally {
@@ -2276,19 +2282,24 @@ async function syncOnce(ctx: CommandContext): Promise<void> {
     await session.sync();
     const stats = await session.serverStats();
     const { cursorSeq } = session.localCursor();
+    const remoteQuarantined = session.remoteQuarantinedCount();
     const machine = {
       server: ctx.client.server,
       workspaceId,
       envelopeCount: stats.envelopeCount,
+      latestSeq: stats.latestSeq,
       restoreEpoch: stats.restoreEpoch,
       localCursorSeq: cursorSeq,
-      behind: Math.max(0, stats.envelopeCount - cursorSeq),
+      behind: Math.max(0, stats.latestSeq - cursorSeq),
       unpushed: session.unpushedCount(),
+      remoteQuarantined,
     };
     emit(
       ctx,
       `synced ${machine.server} (workspace ${workspaceId}): cursor seq ${machine.localCursorSeq}/` +
-        `${machine.envelopeCount}, ${machine.unpushed} unpushed\n`,
+        `${machine.latestSeq}, ${machine.behind} behind, ${machine.unpushed} unpushed` +
+        (remoteQuarantined > 0 ? `, ${remoteQuarantined} remote quarantined` : "") +
+        `\n`,
       machine,
     );
   } finally {
@@ -5823,6 +5834,10 @@ function ctxOf(command: Command, options: { allowMissingKey?: boolean } = {}): C
               const io = (root.getOptionValue("__io") as CliIo | undefined) ?? defaultIo;
               if (opts.json !== true) io.stderr.write(`note: ${message}\n`);
             },
+            onWarning: (message) => {
+              const io = (root.getOptionValue("__io") as CliIo | undefined) ?? defaultIo;
+              io.stderr.write(`warn: ${message}\n`);
+            },
           });
           return session;
         })();
@@ -7231,7 +7246,7 @@ function buildProgram(): Command {
   const sync = program.command("sync").description("sync the local store with the relay (push the unpushed backlog, pull catch-up)");
   sync
     .command("status", { isDefault: false })
-    .description("server stats + local cursor watermarks (no sync cycle)")
+    .description("open + bootstrap-sync the local store, then report server stats + local cursor watermarks")
     .action(async (_options: object, command: Command) => {
       await syncStatus(ctxOf(command));
     });

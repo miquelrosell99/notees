@@ -35,6 +35,10 @@ A first-class Flutter companion app for [Notees](https://github.com/notees/notee
 - **Advanced search**: plain text search plus an Immich-style bottom-sheet filter for node type, task state, date range, and sort order.
 - **Reusable node picker**: the same search UI is available as a bottom sheet for inserting links and selecting pages anywhere in the app.
 
+### Sync & local checkpoints
+
+Outbox push, catch-up pull, and ephemeral WebSocket realtime sync always run through the keyed E2EE session. Publishing workspace checkpoints back to the relay (both automatic post-pull uploads and Settings → Sync → Upload workspace snapshot) is **disabled by default** while the local snapshot exporter is verified against the canonical full-schema format; the Settings Sync row reports that paused state explicitly instead of claiming an upload, and manual rebuild-from-relay still works locally. Before restoring any relay checkpoint, the client checks the decrypted SQLite header (`PRAGMA user_version > 0`); an unversioned or invalid checkpoint fails loudly without modifying local nodes, cursors, or the outbox (pre-v4 migrated history can live only in a checkpoint once the relay archive is cleared, so catch-up never silently substitutes for a refused snapshot).
+
 ## Build
 
 Install the Flutter SDK and Android toolchain, then run the native Flutter

@@ -89,8 +89,15 @@ and `WIRE.md` — read them before touching the wire. Releases & packaging
   stays GTK-free and unit-tested without the `ui` extra.
 - **Fail loud**: validators raise `ValueError`/typed errors rather than
   coercing silently; unknown snapshot tables, unsafe identifiers, and unknown
-  op types all reject rather than guess. The sync engine quarantines
-  offending ops instead of retrying them blindly.
+  op types all reject rather than guess. Unknown op types and strict payload
+  validation failures (`EnvelopeValidationError`) halt remote pull fail-loud
+  before the page cursor advances — never logged-and-skipped past. Decrypted
+  snapshots failing SQLite magic or `PRAGMA user_version = 0` preflight raise
+  `SnapshotRestoreRefusedError` with local store, cursor, and outbox untouched;
+  epoch changes validate before wiping, and `wipe_derived(keep_outbox=True)`
+  preserves every outbox row including quarantined ones. Checkpoint publishing
+  is opt-in (`SyncEngine(snapshot_upload_enabled=True)`, default off) and never
+  gates normal push/pull/realtime sync.
 - **Convergence discipline**: applier writes carry no wall-clock of their own
   beyond the envelope's HLC; derived reads are pure over stored rows so every
   replica converges byte-identical under any delivery order.

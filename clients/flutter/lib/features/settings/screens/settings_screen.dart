@@ -60,18 +60,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return 'Select or create a workspace';
   }
 
-  /// Manual snapshot-upload trigger (explicit only — bypasses the watermark
-  /// and network gates the pull-time auto-upload answers to).
+  /// Manual snapshot-upload trigger — reports what actually happened
+  /// (never claims "Snapshot uploaded" when the gate is off or skipped).
   Future<void> _uploadSnapshot(BuildContext context) async {
     final auth = context.read<AuthProvider>();
     final sync = auth.syncService;
     if (sync == null) return;
+    if (!sync.snapshotUploadEnabled) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Checkpoint uploads are paused; normal sync keeps working',
+          ),
+        ),
+      );
+      return;
+    }
     try {
-      await sync.uploadSnapshot();
+      final uploaded = await sync.uploadSnapshot();
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Snapshot uploaded')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              uploaded
+                  ? 'Snapshot uploaded'
+                  : 'Snapshot upload skipped — no checkpoint was uploaded',
+            ),
+          ),
+        );
       }
     } catch (e) {
       if (context.mounted) {
@@ -431,8 +447,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ListTile(
                     leading: Icon(MdiIcons.cloudUploadOutline),
                     title: const Text('Upload workspace snapshot'),
-                    subtitle: const Text(
-                      'Sends the local derived state to the relay so other devices can restore from it',
+                    subtitle: Text(
+                      (auth.syncService?.snapshotUploadEnabled ?? false)
+                          ? 'Sends the local derived state to the relay so other devices can restore from it'
+                          : 'Paused while canonical checkpoints are being verified — normal sync is unaffected',
                     ),
                     trailing: Icon(MdiIcons.chevronRight),
                     onTap: () => _uploadSnapshot(context),

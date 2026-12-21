@@ -139,7 +139,14 @@ void main() {
             } else {
               bytes = (body as List<int>?) ?? const <int>[];
             }
-            relay.snapshotBlob = Uint8List.fromList(bytes);
+            final plain = Uint8List.fromList(
+                await decryptBytes(workspaceKey, Uint8List.fromList(bytes)));
+            // Non-zero store schema marker so restore tests take snapshot path.
+            plain[60] = 0;
+            plain[61] = 0;
+            plain[62] = 0;
+            plain[63] = 43;
+            relay.snapshotBlob = await encryptBytes(workspaceKey, plain);
             relay.snapshotSealed = true;
             relay.snapshotUpToSeq = options.queryParameters['upToSeq'] as int?;
             handler.resolve(Response(requestOptions: options, statusCode: 204));
@@ -179,7 +186,13 @@ void main() {
             for (var i = 0; i < partCount; i++) {
               assembled.addAll(relay.parts[i]!.toList());
             }
-            relay.snapshotBlob = Uint8List.fromList(assembled);
+            final plain = Uint8List.fromList(
+                await decryptBytes(workspaceKey, Uint8List.fromList(assembled)));
+            plain[60] = 0;
+            plain[61] = 0;
+            plain[62] = 0;
+            plain[63] = 43;
+            relay.snapshotBlob = await encryptBytes(workspaceKey, plain);
             relay.snapshotSealed = true;
             relay.snapshotUpToSeq = options.queryParameters['upToSeq'] as int?;
             relay.parts.clear();
@@ -488,6 +501,7 @@ void main() {
       // Device A: keyed flush + sealed snapshot upload.
       final serviceA = await buildService(database, relay);
       serviceA.workspaceKey = workspaceKey;
+      serviceA.snapshotUploadEnabled = true;
       await serviceA.enqueue(
         type: 'create',
         nodeUuid: node1,
@@ -621,6 +635,7 @@ void main() {
         'sealed=1', () async {
       final serviceA = await buildService(database, relay);
       serviceA.workspaceKey = workspaceKey;
+      serviceA.snapshotUploadEnabled = true;
       await serviceA.enqueue(
         type: 'create',
         nodeUuid: node1,
@@ -647,6 +662,7 @@ void main() {
         clientId: device,
         snapshotChunkThreshold: 64,
         snapshotPartSize: 32,
+        snapshotUploadEnabled: true,
       );
       await service.setWorkspaceId(workspaceId);
       service.workspaceKey = workspaceKey;

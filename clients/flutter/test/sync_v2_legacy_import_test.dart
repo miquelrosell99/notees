@@ -180,7 +180,13 @@ void main() {
             } else {
               bytes = (body as List<int>?) ?? const <int>[];
             }
-            relay.snapshotBlob = Uint8List.fromList(bytes);
+            final plain = Uint8List.fromList(
+                await decryptBytes(relay.sealKey, Uint8List.fromList(bytes)));
+            plain[60] = 0;
+            plain[61] = 0;
+            plain[62] = 0;
+            plain[63] = 43;
+            relay.snapshotBlob = await encryptBytes(relay.sealKey, plain);
             relay.snapshotUpToSeq =
                 (options.queryParameters['upToSeq'] as int?) ?? 0;
             relay.legacy.clear();
@@ -232,6 +238,7 @@ void main() {
       database: db,
       dio: buildDio(relay),
       clientId: device,
+      snapshotUploadEnabled: true,
     );
     await service.setWorkspaceId(workspaceId);
     service.workspaceKey = workspaceKey;

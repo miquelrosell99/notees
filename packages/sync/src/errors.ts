@@ -33,3 +33,27 @@ export class PrunedRebuildSkippedError extends Error {
     this.name = "PrunedRebuildSkippedError";
   }
 }
+
+export type SnapshotCheckpointErrorCode =
+  | "checkpoint_invalid_image"
+  | "checkpoint_unsupported_schema"
+  | "checkpoint_incompatible_pruned_log";
+
+/**
+ * A relay checkpoint or epoch target cannot be adopted without breaking
+ * checkpoint purity, and falling back to log catch-up could skip envelopes.
+ * Thrown BEFORE wiping local state or advancing the seq cursor.
+ */
+export class SnapshotCheckpointError extends Error {
+  readonly detail: Record<string, unknown> | undefined;
+
+  constructor(
+    readonly code: SnapshotCheckpointErrorCode,
+    message: string,
+    detail?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = "SnapshotCheckpointError";
+    this.detail = detail;
+  }
+}

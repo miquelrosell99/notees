@@ -24,11 +24,16 @@ import {
   type PresenceClientFrame,
   type WireEnvelope,
 } from "@notees/protocol";
-import { validateEnvelope, type ChangeSummary, type Store } from "@notees/store";
+import { SCHEMA_VERSION, validateEnvelope, type ChangeSummary, type Store } from "@notees/store";
 
 import { detectConflicts, type SyncConflict } from "./conflicts.js";
 import { summarizeAppliedChanges, summarizeEnvelopes, mergeChangeInfo, type BatchChangeInfo } from "./change-info.js";
-import { PrunedRebuildSkippedError, TransportError } from "./errors.js";
+import {
+  PrunedRebuildSkippedError,
+  SnapshotCheckpointError,
+  TransportError,
+  type SnapshotCheckpointErrorCode,
+} from "./errors.js";
 import { SyncMeta } from "./meta.js";
 import { Outbox, type OutboxEntry } from "./outbox.js";
 import type {
@@ -55,6 +60,47 @@ export function hasSqliteMagic(bytes: Uint8Array): boolean {
     if (bytes[i] !== SQLITE_MAGIC[i]) return false;
   }
   return true;
+}
+
+/** SQLite database header byte offset of PRAGMA user_version (4-byte big-endian). */
+const SQLITE_USER_VERSION_OFFSET = 60;
+
+/**
+ * Preflight a decrypted snapshot image before any local store swap. Images
+ * with user_version = 0 (unversioned partial table exports) or a schema newer
+ * than this build are refused explicitly — never partially migrated into a
+ * clean-looking projection.
+ */
+export function inspectSnapshotImageHeader(
+  bytes: Uint8Array,
+  maxSchemaVersion: number = SCHEMA_VERSION,
+): { ok: true; userVersion: number } | { ok: false; code: SnapshotCheckpointErrorCode; reason: string } {
+  if (bytes.byteLength < 100 || !hasSqliteMagic(bytes)) {
+    return {
+      ok: false,
+      code: "checkpoint_invalid_image",
+      reason: "decrypted snapshot blob is not a complete SQLite database image",
+    };
+  }
+  const userVersion = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(
+    SQLITE_USER_VERSION_OFFSET,
+    false,
+  );
+  if (userVersion === 0) {
+    return {
+      ok: false,
+      code: "checkpoint_unsupported_schema",
+      reason: "snapshot image carries no declared store schema version (user_version = 0)",
+    };
+  }
+  if (userVersion > maxSchemaVersion) {
+    return {
+      ok: false,
+      code: "checkpoint_unsupported_schema",
+      reason: `snapshot store schema v${userVersion} is newer than this client supports (v${maxSchemaVersion})`,
+    };
+  }
+  return { ok: true, userVersion };
 }
 
 /**
@@ -397,6 +443,10 @@ export class SyncEngine {
    * per session; reset when an upload succeeds.
    */
   private snapshotUnverifiedReported = false;
+  /** Once-per-session latch for skipping checkpoint upload over unacknowledged local intent. */
+  private snapshotLocalIntentReported = false;
+  /** Highest relay latestSeq observed from snapshot probes or WS hello frames. */
+  private lastObservedHeadSeq: number | null = null;
   /**
    * Verified-rebuild (self-heal) state. `rebuildPending` is durable: a heal
    * (local wipe + full replay) is mid-flight, so pulls ignore the server
@@ -485,6 +535,11 @@ export class SyncEngine {
 
   getCursorSeq(): number {
     return this.cursorSeq;
+  }
+
+  /** Highest relay latestSeq seen in snapshot meta or WS hello (null before any observation). */
+  getLastObservedHeadSeq(): number | null {
+    return this.lastObservedHeadSeq;
   }
 
   getRestoreEpoch(): number {
@@ -601,9 +656,80 @@ export class SyncEngine {
   enqueue(envelope: Envelope): ChangeSummary {
     const summary = this.store.apply(envelope);
     this.outbox.add(envelope);
+    this.store.recordLocalEnvelope(envelope);
     this.callbacks.onEnqueued?.(envelope);
     if (!summary.ignored) this.maybeNotifyKeyRotate(envelope);
     return summary;
+  }
+
+  /**
+   * Rehydrate an unacknowledged durable backlog envelope at session open:
+   * outbox tracking and durable recording happen FIRST so the write cannot be
+   * lost, and a local guard failure on an unapplied echo defers retry instead
+   * of throwing and bricking session open. Already-applied ids skip re-apply.
+   */
+  enqueueUnpushed(envelope: Envelope): void {
+    this.outbox.add(envelope);
+    this.store.recordLocalEnvelope(envelope);
+    this.callbacks.onEnqueued?.(envelope);
+    if (this.store.hasApplied(envelope.id)) return;
+    try {
+      const summary = this.store.apply(envelope);
+      if (!summary.ignored) this.maybeNotifyKeyRotate(envelope);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.outbox.scheduleRetry([envelope.id], message, this.now() + 5_000);
+      this.reportOutboxCounts();
+      console.error(`[sync] unpushed backlog envelope ${envelope.id} deferred local re-apply: ${message}`);
+    }
+  }
+
+  /** Union of on-disk unpushed local_op_log rows and in-memory unacknowledged outbox entries, by id. */
+  private captureUnpushedIntent(): Envelope[] {
+    const byId = new Map<string, Envelope>();
+    for (const raw of this.store.unpushedEnvelopes()) {
+      const env = raw as Envelope;
+      if (env !== null && typeof env === "object" && env.workspaceId === this.workspaceId && typeof env.id === "string") {
+        byId.set(env.id, env);
+      }
+    }
+    for (const env of this.outbox.unacknowledgedEnvelopes()) {
+      if (env.workspaceId === this.workspaceId) byId.set(env.id, env);
+    }
+    return [...byId.values()];
+  }
+
+  /**
+   * Re-persist captured unacknowledged intent into local_op_log and the outbox
+   * (committed BEFORE local echo re-application and before any network push),
+   * then re-apply local echoes that the wipe/restore removed. Producer outbox
+   * rows carried inside a snapshot image are purged first when requested.
+   */
+  private persistUnpushedIntent(envelopes: readonly Envelope[], clearExistingLog: boolean): void {
+    if (envelopes.length === 0 && !clearExistingLog) return;
+    const run = this.store.database.transaction(() => {
+      if (clearExistingLog) {
+        this.store.database.prepare("DELETE FROM local_op_log").run();
+      }
+      for (const env of envelopes) {
+        this.store.recordLocalEnvelope(env);
+      }
+    });
+    run();
+    for (const env of envelopes) {
+      this.outbox.add(env);
+    }
+    for (const env of envelopes) {
+      if (this.store.hasApplied(env.id)) continue;
+      try {
+        this.store.apply(env);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.outbox.scheduleRetry([env.id], message, this.now() + 5_000);
+        console.error(`[sync] unpushed envelope ${env.id} could not be re-applied after store swap: ${message} — kept in durable outbox`);
+      }
+    }
+    this.reportOutboxCounts();
   }
 
   /**
@@ -616,6 +742,7 @@ export class SyncEngine {
     this.store.applyMany(envelopes);
     for (const envelope of envelopes) {
       this.outbox.add(envelope);
+      this.store.recordLocalEnvelope(envelope);
       this.callbacks.onEnqueued?.(envelope);
       this.maybeNotifyKeyRotate(envelope);
     }
@@ -697,6 +824,8 @@ export class SyncEngine {
         // server-side — the server omits duplicate ids from savedIds, but
         // duplicate-only chunks still leave the outbox.
         this.outbox.markAcknowledged(ids);
+        this.store.markLocalEnvelopesPushed(ids);
+        this.store.prunePushedLocalEnvelopes();
         this.callbacks.onAcknowledged?.(ids);
         changeInfo = mergeChangeInfo(changeInfo, summarizeEnvelopes(chunk.map((entry) => entry.envelope)));
         sent += chunk.length;
@@ -771,9 +900,27 @@ export class SyncEngine {
   }): Promise<void> {
     this.reportPhase("fetching-snapshot", "Fetching latest snapshot…");
     const meta = await this.transport.getSnapshotMeta();
+    if (meta.latestSeq !== undefined && meta.latestSeq !== null && Number.isFinite(meta.latestSeq)) {
+      this.lastObservedHeadSeq = Math.max(this.lastObservedHeadSeq ?? 0, meta.latestSeq);
+    }
+
+    // Refuse plaintext snapshots BEFORE any epoch-change wipe or restore.
+    if (meta.hasSnapshot && meta.sealed !== true) {
+      throw new Error("relay served a plaintext (sealed=false) snapshot on an E2EE workspace — refusing to restore or skip");
+    }
 
     // Server restored/rebuilt: park un-synced ops, wipe, and resync from seq 0.
+    // On a pruned new-epoch log without a sealed checkpoint a from-0 pull would
+    // produce a tail-only store — refuse BEFORE wiping the local store.
     if (meta.restoreEpoch !== this.restoreEpoch) {
+      if (!isServerLogComplete(meta) && !(meta.hasSnapshot && (meta.upToSeq ?? 0) > 0)) {
+        throw new SnapshotCheckpointError(
+          "checkpoint_incompatible_pruned_log",
+          `relay restoreEpoch changed to ${meta.restoreEpoch} on a pruned log without a sealed checkpoint ` +
+            "— refusing to wipe local projection; local store and outbox left intact",
+          { restoreEpoch: meta.restoreEpoch, cursorSeq: this.cursorSeq },
+        );
+      }
       await this.resyncFromEpochChange(meta.restoreEpoch);
       return;
     }
@@ -783,9 +930,6 @@ export class SyncEngine {
           `with restoreEpoch ${this.restoreEpoch} unchanged — the relay log was rewound without bumping restore_epoch. ` +
           "Refusing to report a false sync; bump restore_epoch on the relay so clients wipe and resync.",
       );
-    }
-    if (meta.hasSnapshot && meta.sealed !== true) {
-      throw new Error("relay served a plaintext (sealed=false) snapshot on an E2EE workspace — refusing to restore or skip");
     }
 
     // A pending verified rebuild normally skips the server snapshot so a
@@ -811,17 +955,38 @@ export class SyncEngine {
       meta.hasSnapshot &&
       (meta.upToSeq ?? 0) > this.cursorSeq;
     if (snapshotIsNewer) {
+      const upToSeq = meta.upToSeq ?? 0;
       const data = await this.transport.getSnapshotData();
       const bytes = await this.decryptSnapshotOrThrow(data, meta.keyEpoch);
-      await this.store.restoreAsync(bytes);
-      this.cursorSeq = meta.upToSeq ?? 0;
-      // The restored image is UPSTREAM TRUST: its bytes may lag the
-      // watermark they claim (a poisoned checkpoint restores stale content
-      // with a current seq). Content stays unverified until the log is
-      // replayed locally (an epoch wipe, a fresh store) — the upload gate
-      // in maybeUploadSnapshot reads this.
-      this.verifiedSeq = 0;
-      this.persistState();
+      const header = inspectSnapshotImageHeader(bytes);
+      if (!header.ok) {
+        // No silent catch-up fallback: a migrated workspace's pre-v4 history
+        // may live only in this checkpoint once legacy archive rows cleared.
+        // Fail loud with local store, cursor, and outbox untouched; explicit
+        // recovery is rebuildFromServer() on an unpruned log (or a canonical
+        // checkpoint).
+        throw new SnapshotCheckpointError(
+          header.code,
+          `relay snapshot up to seq ${upToSeq} refused: ${header.reason} — ` +
+            "local store, cursor, and outbox left unchanged",
+          { upToSeq, cursorSeq: this.cursorSeq, restoreEpoch: meta.restoreEpoch },
+        );
+      } else {
+        const unpushedBefore = this.captureUnpushedIntent();
+        await this.store.restoreAsync(bytes);
+        // Snapshot images may carry the producer's local_op_log rows and omit
+        // our unacknowledged local echoes: drop producer rows and re-persist
+        // OUR unpushed intent + local echoes in their place.
+        this.persistUnpushedIntent(unpushedBefore, true);
+        this.cursorSeq = upToSeq;
+        // The restored image is UPSTREAM TRUST: its bytes may lag the
+        // watermark they claim (a poisoned checkpoint restores stale content
+        // with a current seq). Content stays unverified until the log is
+        // replayed locally (an epoch wipe, a fresh store) — the upload gate
+        // in maybeUploadSnapshot reads this.
+        this.verifiedSeq = 0;
+        this.persistState();
+      }
     }
 
     // Pre-v4 relay migration archive: any member client (existing or brand
@@ -959,13 +1124,14 @@ export class SyncEngine {
     // open-window marker. The outer pull's finally remains the error path.
     if (options.endBulkBeforeSnapshotUpload === true) this.store.endBulk();
     this.callbacks.onPull?.(totalEnvelopes, recovered > 0 ? undefined : (changeInfo ?? { affectedNodeIds: [], structural: false }));
-    await this.maybeUploadSnapshot(meta, options.skipSnapshotUpload === true);
+    await this.maybeUploadSnapshot(meta, options.skipSnapshotUpload === true || recovered > 0);
     this.reportPhase("synced", "Synced");
     this.reportOutboxCounts();
   }
 
   /** Server restoreEpoch changed: park unsent ops, wipe, full pull, requeue. */
   private async resyncFromEpochChange(newEpoch: number): Promise<void> {
+    const unpushedBefore = this.captureUnpushedIntent();
     const parked = this.outbox.parkUnsent();
     if (parked > 0) this.callbacks.onParkedChanges?.(parked);
     this.store.reset();
@@ -999,6 +1165,10 @@ export class SyncEngine {
     }
     const requeued = this.outbox.requeueParked();
     if (requeued > 0) this.callbacks.onParkedChanges?.(this.outbox.parkedCount());
+    // Re-persist wiped local_op_log rows and local echoes BEFORE any push that
+    // could fail and leave a post-wipe store behind.
+    this.persistUnpushedIntent(unpushedBefore, false);
+    this.persistState();
     if (requeued > 0 || this.outbox.counts().pending > 0) {
       await this.push();
       await this.pullInternal({});
@@ -1034,6 +1204,23 @@ export class SyncEngine {
           "[sync] snapshot upload skipped: the local projection carries quarantined " +
             "envelopes — uploading would spread the divergence. Wipe the local store to " +
             "rehydrate cleanly; the upload resumes once the quarantine table is empty.",
+        );
+      }
+      return;
+    }
+    // Checkpoint purity over local intent: a checkpoint at upToSeq must be a
+    // pure function of relay envelopes with seq <= upToSeq. Unacknowledged
+    // local writes (in memory outbox OR on-disk local_op_log) are not in the
+    // relay log at upToSeq — publishing them would inject state into other
+    // replicas' snapshots that from-0 replay can never reproduce.
+    const unackedOutbox = this.outbox.unacknowledgedEnvelopes().length;
+    const unpushedLocal = this.store.unpushedEnvelopeCount();
+    if (unackedOutbox > 0 || unpushedLocal > 0) {
+      if (!this.snapshotLocalIntentReported) {
+        this.snapshotLocalIntentReported = true;
+        console.error(
+          `[sync] snapshot upload skipped: local projection carries ${unackedOutbox} unacknowledged outbox envelope(s) ` +
+            `and ${unpushedLocal} unpushed local log row(s) — checkpoints must reflect only the relay log.`,
         );
       }
       return;
@@ -1081,6 +1268,9 @@ export class SyncEngine {
     // it runs inline, exactly as before.
     if (this.waitForIdle !== undefined) await this.waitForIdle();
     try {
+      // With zero unpushed rows above, pruning acknowledged leftovers leaves
+      // local_op_log completely empty in the exported image.
+      this.store.prunePushedLocalEnvelopes();
       // OPFS can report the raw image size without exporting it. Sealing adds
       // overhead, so an image already at the cap is certainly unuploadable;
       // skip before a whole-image allocation drops the worker.
@@ -1138,6 +1328,7 @@ export class SyncEngine {
       this.lastSnapshotUploadAt = this.now();
       this.snapshotOversizeReported = false;
       this.snapshotQuarantineReported = false;
+      this.snapshotLocalIntentReported = false;
       this.snapshotUnverifiedReported = false;
       this.reportSnapshotUpload(null);
       // Auto-prune rides a SUCCESSFUL upload only: the snapshot that now
@@ -1269,7 +1460,8 @@ export class SyncEngine {
    * pull's own maybeUploadSnapshot refresh the relay checkpoint now that the
    * gate is open. Mirrors resyncFromEpochChange — minus the epoch bump — and
    * like it never loses local work: the outbox parks and requeues around the
-   * wipe, and the durable backlog re-records through onEnqueued. The
+   * wipe, and `persistUnpushedIntent` re-persists `local_op_log` rows and
+   * local echoes before any post-rebuild push. The
    * pullInFlight latch buffers realtime frames for the whole replay so they
    * drain as a contiguous extension of the verified head instead of jumping
    * the cursor mid-replay. rebuildPending persists from the wipe until the
@@ -1298,6 +1490,7 @@ export class SyncEngine {
     }
     this.rebuildAttempts += 1;
     this.reportPhase("rebuilding", "Rebuilding the local store to refresh the server snapshot…");
+    const unpushedBefore = this.captureUnpushedIntent();
     const parked = this.outbox.parkUnsent();
     if (parked > 0) this.callbacks.onParkedChanges?.(parked);
     this.store.reset();
@@ -1321,9 +1514,11 @@ export class SyncEngine {
     }
     const requeued = this.outbox.requeueParked();
     if (requeued > 0) this.callbacks.onParkedChanges?.(this.outbox.parkedCount());
+    this.persistUnpushedIntent(unpushedBefore, false);
+    this.persistState();
     if (requeued > 0 || this.outbox.counts().pending > 0) {
       await this.push();
-      await this.pull({ skipSnapshotUpload: true });
+      await this.pull({ skipSnapshotUpload: unpushedBefore.length === 0 });
     }
     // The replay ran through pullInternal directly (outside pull()'s
     // finally), so the progress clearing signal fires here.
@@ -1506,6 +1701,9 @@ const summaries = this.store.applyMany(ordered, {
     this.unsubscribeRealtime = this.transport.subscribe({
       onOps: (envelopes, seqs) => this.onRemoteBatch(envelopes, seqs),
       onHello: (hello) => {
+        if (Number.isFinite(hello.latestSeq)) {
+          this.lastObservedHeadSeq = Math.max(this.lastObservedHeadSeq ?? 0, hello.latestSeq);
+        }
         if (
           hello.latestSeq > this.cursorSeq ||
           hello.restoreEpoch !== this.restoreEpoch
@@ -1519,6 +1717,8 @@ const summaries = this.store.applyMany(ordered, {
       },
       onAck: (savedIds) => {
         this.outbox.markAcknowledged(savedIds);
+        this.store.markLocalEnvelopesPushed(savedIds);
+        this.store.prunePushedLocalEnvelopes();
         this.reportOutboxCounts();
       },
       onError: (error) => {

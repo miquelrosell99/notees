@@ -29,11 +29,13 @@ apply chokepoint before store validation. Snapshot blobs follow the probe's
 ``sealed `` declaration: clients decrypt and restore ONLY sealed images; a
 plaintext server image is skipped with a counted warning (catch-up replays
 the log — restoring the content-empty image would blank the workspace).
-Engines also PUBLISH the local derived image when the server snapshot lags
-it: buffer, compact, seal, declare ``sealed=1 `` — chunked part+commit above
-the comfort threshold, single PUT below. A workspace whose key the client
-cannot resolve never gets an engine (the UI shows the locked banner) —
-there is no plaintext fallback.
+Checkpoint publishing (``snapshot_upload_enabled=True``) seals and uploads
+the local derived image when the server snapshot lags it (chunked part+commit
+above the comfort threshold, single PUT below); it is opt-in by default while
+non-canonical exporters are contained, and normal push/pull/realtime sync is
+identical either way. A workspace whose key the client cannot resolve never
+gets an engine (the UI shows the locked banner) — there is no plaintext
+fallback.
 """
 
 from __future__ import annotations
@@ -62,7 +64,7 @@ from notees_gtk.core.protocol.crypto import EpochSealedAsset
 from notees_gtk.core.protocol.ids import new_uuid7
 from notees_gtk.core.protocol.models import RelayEnvelope, WireEnvelope
 from notees_gtk.core.protocol.presence import RemotePresence
-from notees_gtk.data.errors import StoreError
+from notees_gtk.data.errors import EnvelopeValidationError, StoreError
 from notees_gtk.data.store import LocalStore
 
 __all__ = [
@@ -77,8 +79,10 @@ __all__ = [
     "PrunedRebuildSkippedError",
     "PullResult",
     "PushResult",
+    "SnapshotRestoreRefusedError",
     "SyncEngine",
     "is_server_log_complete",
+    "snapshot_image_preflight_reason",
 ]
 
 _log = logging.getLogger(__name__)
@@ -125,6 +129,35 @@ def is_server_log_complete(meta: SnapshotMeta) -> bool:
 
 class PrunedRebuildSkippedError(RuntimeError):
     """A destructive from-0 rebuild was refused because the relay log is pruned."""
+
+
+class SnapshotRestoreRefusedError(RuntimeError):
+    """A snapshot or epoch target was refused BEFORE local state or cursor changed."""
+
+    def __init__(self, message: str, *, up_to_seq: int | None = None) -> None:
+        self.up_to_seq = up_to_seq
+        super().__init__(message)
+
+
+SQLITE_MAGIC = b"SQLite format 3\x00"
+SQLITE_USER_VERSION_OFFSET = 60
+
+
+def snapshot_image_preflight_reason(blob: bytes) -> str | None:
+    """Return a refusal reason for a decrypted snapshot SQLite image, or None when accepted.
+
+    Rejects non-SQLite blobs and ``PRAGMA user_version = 0`` partial exports
+    before any local wipe/adopt; the declared storeSchemaVersion format gate
+    layers on top of this container check.
+    """
+    if len(blob) < 100 or not blob.startswith(SQLITE_MAGIC):
+        return "decrypted snapshot blob is not a complete SQLite database image"
+    user_version = int.from_bytes(
+        blob[SQLITE_USER_VERSION_OFFSET : SQLITE_USER_VERSION_OFFSET + 4], "big"
+    )
+    if user_version == 0:
+        return "snapshot image carries PRAGMA user_version = 0 (no declared canonical store schema)"
+    return None
 
 
 class EnvelopeCrypto(Protocol):
@@ -220,6 +253,7 @@ class SyncEngine:
         snapshot_chunk_threshold: int = SNAPSHOT_CHUNK_THRESHOLD,
         snapshot_part_size: int = SNAPSHOT_PART_SIZE,
         snapshot_self_heal_behind_ops: int = SNAPSHOT_SELF_HEAL_BEHIND_OPS,
+        snapshot_upload_enabled: bool = False,
         on_key_epoch_rotate: Callable[[int, str], None] | None = None,
         on_diagnostic: Callable[[Exception], None] | None = None,
         on_presence: Callable[[RemotePresence], None] | None = None,
@@ -244,6 +278,9 @@ class SyncEngine:
                 single-PUT path; above it the multipart part+commit flow
                 rides (the transport always falls back to the single PUT).
             snapshot_part_size: Chunk size for the multipart flow.
+            snapshot_upload_enabled: Checkpoint publishing gate. Defaults to
+                False until local checkpoint export is canonical; normal push,
+                catch-up pull, and realtime sync are unaffected either way.
         """
         self._client = client
         self._store = store
@@ -259,6 +296,7 @@ class SyncEngine:
         self._snapshot_chunk_threshold = snapshot_chunk_threshold
         self._snapshot_part_size = snapshot_part_size
         self._snapshot_self_heal_behind_ops = snapshot_self_heal_behind_ops
+        self._snapshot_upload_enabled = snapshot_upload_enabled
         self._on_key_epoch_rotate = on_key_epoch_rotate
         self._on_diagnostic = on_diagnostic
         self._on_presence = on_presence
@@ -275,9 +313,13 @@ class SyncEngine:
         # snapshot; reset when a provider is swapped so a later cycle
         # re-warns).
         self._declined_snapshot_seq: int | None = None
-        # Count of snapshot restores declined (the plaintext-while-keyed
-        # empty-store trap).
+        # Count of snapshot restores declined this session (plaintext or
+        # refused partial/corrupt images).
         self.skipped_snapshots = 0
+        # Hard preflight refusals by snapshot_id (a fresh upload at the same
+        # up_to_seq has a new snapshot_id and is re-evaluated): re-raised
+        # without re-downloading so callers never fall through to catch-up.
+        self._refused_checkpoints: dict[str, SnapshotRestoreRefusedError] = {}
         # Snapshot-upload watermarks and report latches (the TS
         # maybeUploadSnapshot parity): the cursor seq of the last published
         # checkpoint, the max remote HLC seen this session (the coverage
@@ -298,6 +340,11 @@ class SyncEngine:
     # -------------------------------------------------------------------- E2EE
 
     @property
+    def snapshot_upload_enabled(self) -> bool:
+        """Whether this engine publishes local checkpoints (normal sync never depends on it)."""
+        return self._snapshot_upload_enabled
+
+    @property
     def crypto(self) -> EnvelopeCrypto:
         """The current E2EE provider (follows key-rotation swaps via ``set_crypto``)."""
         return self._crypto
@@ -313,6 +360,7 @@ class SyncEngine:
         self._crypto = crypto
         self._store.set_available_subtree_keys(getattr(getattr(crypto, "keyring", None), "subtree_keys", {}))
         self._declined_snapshot_seq = None
+        self._refused_checkpoints.clear()
 
     def _seal_for_wire(self, chunk: list[RelayEnvelope]) -> list[WireEnvelope]:
         """Encrypt a COPY of the chunk for the wire; the outbox rows and the
@@ -544,7 +592,10 @@ class SyncEngine:
         return self._crypto.decrypt_envelope(env) if isinstance(env, WireEnvelope) else env
 
     def _apply_guarded(self, env: WireEnvelope | RelayEnvelope) -> int:
-        """Apply one envelope, quarantine-and-continue on store guard violations.
+        """Apply one envelope; halt fail-loud on envelope validation errors.
+
+        Unknown op types and strict payload schema failures raise rather than
+        skip past them; other semantic guard violations are logged and skipped.
 
         The single remote-apply chokepoint (catch-up pages, live frames, the
         realtime buffer all route here): a wire envelope decrypts BEFORE
@@ -557,6 +608,10 @@ class SyncEngine:
                 self._on_key_epoch_rotate(new_epoch, str(env.payload["reason"]))
         try:
             return 1 if self._store.apply_remote(env) else 0
+        except EnvelopeValidationError:
+            # Invalid payload schema or unknown op type: halt pull fail-loud
+            # before the page cursor advances over the envelope.
+            raise
         except StoreError as exc:
             _log.warning("Skipping envelope %s (%s): %s", env.id, env.op_type, exc)
             return 0
@@ -696,40 +751,39 @@ class SyncEngine:
     # --------------------------------------------------------------- snapshot
 
     def maybe_restore_snapshot(self) -> bool:
-        """Probe the server and restore a newer snapshot when worthwhile.
+        """Probe the server and restore a newer sealed snapshot when worthwhile.
 
-        A ``restore_epoch `` change means the server was restored from backup:
-        the local cache and watermarks are wiped and the epoch re-persisted.
-        When a snapshot exists whose ``up_to_seq `` beats the local cursor, the
-        blob is downloaded and its ``nodes `` table copied over (column
-        intersection) with the cursor set to ``up_to_seq ``.
-
-        The restore contract (WIRE.md — keyed off the probe's ``sealed `` flag,
-        the wire's declaration of what the blob IS; every client is keyed,
-        E2EE is the only mode):
-
-        - ``sealed=True ``: decrypt, then restore; a sealed blob the key
-          cannot open throws (real corruption).
-        - ``sealed=False `` — a keyless-era upload or the server's own
-          self-heal image (built from a derived store that SKIPS sealed
-          envelopes, so the image is content-empty while claiming
-          ``up_to_seq `` = latest): SKIP with a counted warning, cursor stays
-          put, and seq catch-up replays the log from the durable cursor.
-          Restoring it and jumping the cursor would blank the workspace (the
-          empty-store trap).
-
-        Returns ``True `` only when a snapshot blob was restored. Snapshots with
-        ``up_to_seq=None `` (pre-cursor era) are skipped: this store tracks no
-        HLC watermark to compare, and catch-up from 0 converges via op-id
-        dedupe.
+        Fail-closed rules:
+        - A ``restore_epoch`` change never wipes local state before the new
+          epoch's checkpoint blob is downloaded, decrypted, preflighted, and
+          transactionally restored — or, when no sealed checkpoint exists, the
+          log is complete (otherwise raises without wiping).
+        - Decrypted images failing SQLite magic or ``user_version = 0``
+          preflight raise ``SnapshotRestoreRefusedError`` without touching
+          local store, cursor, or outbox — and never fall through to catch-up.
+        - ``sealed=False`` on an encrypted workspace is declined with a counted
+          warning and cursor left put when the log is complete (catch-up from
+          the durable cursor covers the prefix); on a pruned log it refuses
+          loudly rather than risk skipping pruned envelopes.
         """
         meta = self._client.snapshot_probe(self._workspace_id)
         stored_epoch = self._store.stored_restore_epoch(self._workspace_id)
-        if meta.restore_epoch != stored_epoch:
-            _log.warning("Server restore_epoch changed %s → %s; wiping local state", stored_epoch, meta.restore_epoch)
-            self._store.wipe_derived(self._workspace_id, keep_outbox=True)
-            self._store.set_restore_epoch(self._workspace_id, meta.restore_epoch)
-        if self._store.rebuild_pending(self._workspace_id):
+        epoch_changed = meta.restore_epoch != stored_epoch
+
+        if epoch_changed:
+            has_usable_sealed = meta.has_snapshot and meta.sealed and (meta.up_to_seq or 0) > 0
+            if not is_server_log_complete(meta) and not has_usable_sealed:
+                raise SnapshotRestoreRefusedError(
+                    f"relay restore_epoch changed to {meta.restore_epoch} on a pruned log "
+                    "without a sealed checkpoint — refusing to wipe local store; "
+                    "local store and outbox left intact"
+                )
+            if not meta.has_snapshot:
+                _log.warning("Server restore_epoch changed %s → %s; wiping derived state (outbox preserved)", stored_epoch, meta.restore_epoch)
+                self._store.wipe_derived(self._workspace_id, keep_outbox=True)
+                self._store.set_restore_epoch(self._workspace_id, meta.restore_epoch)
+                return False
+        elif self._store.rebuild_pending(self._workspace_id):
             if not is_server_log_complete(meta):
                 self._store.set_rebuild_pending(self._workspace_id, False)
                 self._rebuild_requested = False
@@ -739,18 +793,36 @@ class SyncEngine:
                 # checkpoint here would discard the partial replay and re-pin
                 # verified_seq at 0.
                 return False
+
         if not meta.has_snapshot:
             return False
         up_to_seq = meta.up_to_seq if meta.up_to_seq is not None else 0
-        if up_to_seq <= self._store.cursor(self._workspace_id):
+        current_cursor = 0 if epoch_changed else self._store.cursor(self._workspace_id)
+        if not epoch_changed and up_to_seq <= current_cursor:
             return False
-        if self._declined_snapshot_seq == up_to_seq:
-            return False  # this snapshot was already declined — no re-download
+        if epoch_changed and not meta.sealed:
+            # Guarded above on pruned logs: log is complete, so a from-seq-0
+            # wipe + pull after returning False rebuilds every envelope.
+            self._store.wipe_derived(self._workspace_id, keep_outbox=True)
+            self._store.set_restore_epoch(self._workspace_id, meta.restore_epoch)
+            return False
+        refusal_key = meta.snapshot_id or f"seq:{up_to_seq}"
+        if refusal_key in self._refused_checkpoints:
+            raise self._refused_checkpoints[refusal_key]
+        if not epoch_changed and self._declined_snapshot_seq == up_to_seq:
+            return False  # plaintext snapshot already declined — no re-download
+
         blob = self._client.snapshot_data(self._workspace_id)
         if not meta.sealed:
-            # PLAINTEXT snapshot (the empty-store trap): skip with a counted
-            # warning; the cursor stays put so the seq catch-up below replays
-            # the log (never the image).
+            if not is_server_log_complete(meta):
+                error = SnapshotRestoreRefusedError(
+                    f"relay snapshot up to seq {up_to_seq} is plaintext (sealed=false) on a pruned relay log "
+                    "— refusing to skip into a partial catch-up; local store and cursor left unchanged",
+                    up_to_seq=up_to_seq,
+                )
+                self._refused_checkpoints[refusal_key] = error
+                self.skipped_snapshots += 1
+                raise error
             self.skipped_snapshots += 1
             self._declined_snapshot_seq = up_to_seq
             _log.warning(
@@ -759,21 +831,38 @@ class SyncEngine:
                 up_to_seq,
             )
             return False
-        blob = self._crypto.decrypt_bytes(blob, meta.key_epoch)
-        if not self._store.restore_snapshot(blob, workspace_id=self._workspace_id):
-            return False
-        self._store.set_cursor(self._workspace_id, up_to_seq)
-        # The restored image is upstream trust: content stays unverified until
-        # the log is replayed locally (the upload gate in _maybe_upload_snapshot).
-        self._store.set_verified_seq(self._workspace_id, 0)
-        _log.info("Restored snapshot up to seq %d", up_to_seq)
-        return True
+        plain = self._crypto.decrypt_bytes(blob, meta.key_epoch)
+        refusal = snapshot_image_preflight_reason(plain)
+        if refusal is None:
+            if self._store.restore_snapshot(plain, workspace_id=self._workspace_id):
+                if epoch_changed:
+                    self._store.reset_sync_bookkeeping(self._workspace_id)
+                    self._store.set_restore_epoch(self._workspace_id, meta.restore_epoch)
+                self._store.set_cursor(self._workspace_id, up_to_seq)
+                # The restored image is upstream trust: content stays unverified until
+                # the log is replayed locally (the upload gate in _maybe_upload_snapshot).
+                self._store.set_verified_seq(self._workspace_id, 0)
+                _log.info("Restored snapshot up to seq %d", up_to_seq)
+                return True
+            refusal = "snapshot image failed schema or workspace mapping validation"
+
+        error = SnapshotRestoreRefusedError(
+            f"relay snapshot up to seq {up_to_seq} refused: {refusal} — "
+            "local store, cursor, and outbox left unchanged",
+            up_to_seq=up_to_seq,
+        )
+        self._refused_checkpoints[refusal_key] = error
+        self.skipped_snapshots += 1
+        raise error
 
 
     # ---------------------------------------------------------- snapshot upload
 
     def _maybe_upload_snapshot(self, meta: SnapshotMeta | None = None) -> None:
-        """Publish the local derived image when the server snapshot lags it
+        """Publish the local derived image when enabled and when the server snapshot lags it.
+
+        No-op by default while ``snapshot_upload_enabled`` is False — normal
+        pull/catch-up/watermarks run identically with publishing disabled.
         (the TS ``maybeUploadSnapshot `` port — best-effort, runs at the end
         of every pull).
 
@@ -789,6 +878,8 @@ class SyncEngine:
         would draw never heals, so it is reported ONCE per session. No
         failure here ever fails the sync round.
         """
+        if not self._snapshot_upload_enabled:
+            return
         if self._store.quarantined_outbox_count() > 0:
             if not self._snapshot_quarantine_reported:
                 self._snapshot_quarantine_reported = True

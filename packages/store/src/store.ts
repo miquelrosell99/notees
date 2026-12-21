@@ -454,6 +454,22 @@ export class Store {
     return rows.map((row) => JSON.parse(row.envelope) as unknown);
   }
 
+  /** Count of locally-authored envelopes not yet acknowledged by the server. */
+  unpushedEnvelopeCount(): number {
+    const row = this.db
+      .prepare("SELECT COUNT(*) AS n FROM local_op_log WHERE pushed_at IS NULL")
+      .get() as { n: number };
+    return row.n;
+  }
+
+  /** Count of remote envelopes currently held in the quarantine table. */
+  quarantinedEnvelopeCount(): number {
+    const row = this.db
+      .prepare("SELECT COUNT(*) AS n FROM quarantined_envelope")
+      .get() as { n: number };
+    return row.n;
+  }
+
   /** Retention: drop acknowledged rows (called after catch-up converges). */
   prunePushedLocalEnvelopes(): void {
     this.db.prepare("DELETE FROM local_op_log WHERE pushed_at IS NOT NULL").run();
@@ -1490,24 +1506,90 @@ export class Store {
     // file-backed backends (the CLI's durable store) replace the database
     // file in place, and an OS that refuses to unlink an open file (Windows
     // EBUSY) otherwise fails the restore with the old connection still held.
+    // A failed swap rolls back to the pre-swap image so the store and its
+    // durable local_op_log never stay closed or half-adopted.
+    const previous = this.db.serialize?.();
     this.db.close?.();
-    this.adopt(this.backend.restore(bytes));
+    let candidate: SqliteDB | undefined;
+    try {
+      candidate = this.backend.restore(bytes);
+      this.adopt(candidate);
+    } catch (error) {
+      try {
+        candidate?.close?.();
+      } catch {
+        // Candidate already closed or never opened cleanly.
+      }
+      this.recoverAfterFailedSwap(previous);
+      throw error;
+    }
   }
 
   /**
    * Async restore: awaits the backend's staged restore when it has one (the
    * sqlite-wasm OPFS backend — the bytes land in OPFS, the connection opens
    * by name), else falls back to the synchronous restore. Both paths then
-   * take the identical adopt tail.
+   * take the identical adopt tail and roll back to the pre-restore image on
+   * failure.
    */
   async restoreAsync(bytes: Uint8Array): Promise<void> {
     // Same close-first contract as restore() — see there.
+    const previous = this.db.serialize?.();
     this.db.close?.();
-    const next =
-      this.backend.restoreAsync !== undefined
-        ? await this.backend.restoreAsync(bytes)
-        : this.backend.restore(bytes);
-    this.adopt(next);
+    let candidate: SqliteDB | undefined;
+    try {
+      candidate =
+        this.backend.restoreAsync !== undefined
+          ? await this.backend.restoreAsync(bytes)
+          : this.backend.restore(bytes);
+      this.adopt(candidate);
+    } catch (error) {
+      try {
+        candidate?.close?.();
+      } catch {
+        // Candidate already closed or never opened cleanly.
+      }
+      await this.recoverAfterFailedSwapAsync(previous);
+      throw error;
+    }
+  }
+
+  private recoverAfterFailedSwap(previous: Uint8Array | undefined): void {
+    try {
+      this.db.close?.();
+    } catch {
+      // Outgoing connection already closed.
+    }
+    if (previous !== undefined) {
+      try {
+        this.adopt(this.backend.restore(previous));
+        return;
+      } catch {
+        // Fall through to a fresh backend open below.
+      }
+    }
+    this.adopt(this.backend.open());
+  }
+
+  private async recoverAfterFailedSwapAsync(previous: Uint8Array | undefined): Promise<void> {
+    try {
+      this.db.close?.();
+    } catch {
+      // Outgoing connection already closed.
+    }
+    if (previous !== undefined) {
+      try {
+        const next =
+          this.backend.restoreAsync !== undefined
+            ? await this.backend.restoreAsync(previous)
+            : this.backend.restore(previous);
+        this.adopt(next);
+        return;
+      } catch {
+        // Fall through to a fresh backend open below.
+      }
+    }
+    this.adopt(this.backend.open());
   }
 
   /** Drop an in-flight bulk window without maintenance (connection swaps,
@@ -1570,14 +1652,20 @@ export class Store {
       .run();
   }
 
-  /** Drop all derived state (schema is recreated empty). */
+  /** Drop all derived state (schema is recreated empty). A failed reset rolls back to the pre-reset image. */
   reset(): void {
     this.abandonBulk();
     this.appliedSeqCache = null;
+    const previous = this.db.serialize?.();
     this.db.close?.();
-    this.db = this.backend.reset();
-    migrate(this.db, this.backend.ftsModule);
-    scrubTrashTombstones(this.db);
+    try {
+      this.db = this.backend.reset();
+      migrate(this.db, this.backend.ftsModule);
+      scrubTrashTombstones(this.db);
+    } catch (error) {
+      this.recoverAfterFailedSwap(previous);
+      throw error;
+    }
   }
 
   close(): void {

@@ -1703,12 +1703,22 @@ class LocalStore:
     def wipe_derived(self, workspace_id: str, *, keep_outbox: bool = False) -> None:
         """Wipe the derived projection (packages/store ``store.reset()`` parity).
 
-        With ``keep_outbox=True`` (the verified-rebuild path, the TS
-        ``outbox.parkUnsent()`` + ``requeueParked()`` equivalent), unsent
-        ``pending`` outbox envelopes survive the wipe so the post-replay push
-        re-authors them; stale quarantined rows do not survive.
+        With ``keep_outbox=True`` (the verified-rebuild path), EVERY outbox row
+        for the workspace survives regardless of state — both ``pending`` and
+        ``quarantined`` unacknowledged local intent survives a projection wipe.
         """
         self._wipe_tables(workspace_id, keep_outbox=keep_outbox)
+
+    @_synchronized
+    def reset_sync_bookkeeping(self, workspace_id: str) -> None:
+        """Drop dedupe log and sync watermark rows without touching derived nodes or outbox.
+
+        Called after a validated snapshot restore on a restore_epoch change so
+        old-epoch dedupe ids and cursors cannot suppress new-epoch catch-up.
+        """
+        with self._conn:
+            self._conn.execute("DELETE FROM relay_operations WHERE workspace_id = ?", (workspace_id,))
+            self._conn.execute("DELETE FROM sync_watermark WHERE workspace_id = ?", (workspace_id,))
 
     def _wipe_tables(self, workspace_id: str, *, keep_outbox: bool) -> None:
         node_ids = [
@@ -1739,11 +1749,7 @@ class LocalStore:
                 self._conn.execute(f"DELETE FROM class_property WHERE class_id IN ({placeholders})", node_ids)
                 self._conn.execute(f"DELETE FROM node_stats WHERE node_id IN ({placeholders})", node_ids)
             self._conn.execute("DELETE FROM nodes WHERE workspace_id = ?", (workspace_id,))
-            if keep_outbox:
-                self._conn.execute(
-                    "DELETE FROM relay_outbox WHERE workspace_id = ? AND state != 'pending'", (workspace_id,)
-                )
-            else:
+            if not keep_outbox:
                 self._conn.execute("DELETE FROM relay_outbox WHERE workspace_id = ?", (workspace_id,))
             self._conn.execute("DELETE FROM relay_operations WHERE workspace_id = ?", (workspace_id,))
             self._conn.execute("DELETE FROM sync_watermark WHERE workspace_id = ?", (workspace_id,))
@@ -1759,22 +1765,21 @@ class LocalStore:
         """Apply one remote envelope to the local cache.
 
         The envelope id is recorded in ``relay_operations `` first, making the
-        apply idempotent across catch-up/live overlap. Known op payloads are
-        validated against the strict wire schemas before anything is recorded
-        (the web store's ``validateEnvelope ``): a deviation raises
-        :class:`~notees_gtk.data.errors.EnvelopeValidationError` and nothing
-        is written. A guard violation (cycle close, move guard, placement)
-        raises the corresponding typed error and rolls the whole apply back —
-        including the dedupe record, so the envelope can be retried after a
-        wipe/resync. Returns ``True `` when an applier mutated state, ``False ``
-        for dedupe hits, unknown op types (logged and skipped), and
-        LWW/re-create drops. A mutating apply notifies ``subscribe `` listeners
-        after its transaction commits.
+        apply idempotent across catch-up/live overlap. Op types must be in the
+        registered applier table and payloads must pass strict wire schemas
+        before anything is recorded — an unknown op type or schema deviation
+        raises :class:`~notees_gtk.data.errors.EnvelopeValidationError` and
+        nothing is written (never skipped past). A guard violation (cycle
+        close, move guard, placement) raises the corresponding typed error and
+        rolls the whole apply back — including the dedupe record, so the
+        envelope can be retried after a wipe/resync. Returns ``True `` when an
+        applier mutated state, ``False `` for dedupe hits and LWW/re-create
+        drops. A mutating apply notifies ``subscribe `` listeners after its
+        transaction commits.
         """
         applier = self._appliers.get(env.op_type)
         if applier is None:
-            _log.warning("Skipping unknown op type %s (envelope %s)", env.op_type, env.id)
-            return False
+            raise EnvelopeValidationError(f"unknown op type {env.op_type}", env.op_type)
         if "$e" in env.payload:
             raise EnvelopeValidationError(
                 "encrypted payload slot ($e) is reserved for E2EE and cannot be applied yet",

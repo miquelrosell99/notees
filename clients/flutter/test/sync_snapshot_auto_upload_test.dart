@@ -282,6 +282,7 @@ void main() {
         database: database,
         dio: buildDio(relay),
         clientId: device,
+        snapshotUploadEnabled: true,
         autoUploadGate: autoUploadGate,
         snapshotChunkThreshold: snapshotChunkThreshold,
         snapshotPartSize: snapshotPartSize,

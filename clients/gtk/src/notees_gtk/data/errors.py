@@ -31,11 +31,10 @@ class StoreError(Exception):
 
 
 class EnvelopeValidationError(StoreError):
-    """An envelope payload deviates from the op's strict wire schema.
+    """An envelope payload deviates from strict wire schema, or its op type is unknown.
 
-    The apply-time half of the 422 ``validation_failed`` gate (the web
-    store's ``validateEnvelope``): the sync engine treats it like any other
-    guard violation — log, skip, keep pulling."""
+    Remote catch-up treats this as a cursor-halting failure: pull aborts
+    fail-loud and never advances the seq cursor past the offending envelope."""
 
 
 class CycleError(StoreError):

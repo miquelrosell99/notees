@@ -55,15 +55,18 @@ CREATE TABLE IF NOT EXISTS node (
 """
 
 
-def make_server_snapshot(rows: list[dict[str, Any]]) -> bytes:
+def make_server_snapshot(rows: list[dict[str, Any]], *, user_version: int = 1) -> bytes:
     """Serialize a fake server snapshot DB built from the real derived DDL.
 
     Args:
         rows: ``node`` rows as column→value dicts; omitted columns take the
             server defaults (the placement CHECK still applies: a class row
             must be parentless).
+        user_version: Non-zero store schema marker for valid fixtures; pass 0
+            to exercise snapshot preflight refusal of unversioned images.
     """
     conn = sqlite3.connect(":memory:")
+    conn.execute(f"PRAGMA user_version = {int(user_version)}")
     conn.execute(SERVER_NODE_DDL)
     for row in rows:
         cols = ", ".join(row)

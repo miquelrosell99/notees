@@ -136,6 +136,30 @@ above the current log tip, bind multipart uploads to workspace/principal/waterma
 validate the declared snapshot epoch against both its sealed header and the workspace's
 current epoch. Snapshot bytes remain opaque throughout.
 
+**Checkpoint purity & preflight (client contract).** A checkpoint at `upToSeq` must be a
+pure function of relay envelopes with `seq <= upToSeq` — never a container for local
+unacknowledged intent or device bookkeeping. `SyncEngine.maybeUploadSnapshot` therefore
+publishes only when `verifiedSeq >= cursorSeq`, `quarantined_envelope` is empty, the
+in-memory outbox has zero unacknowledged entries (including parked, failed, and
+quarantined entries), `local_op_log` has zero unpushed rows, and the pull generation did
+not just recover cross-batch quarantined ops out of seq order; `prunePushedLocalEnvelopes()`
+runs before serialization so `local_op_log` is empty in the exported image. On restore,
+`SyncEngine` drops any `local_op_log` rows carried by the producer's image and re-persists
+the restoring device's own unpushed intent and local echoes before any post-wipe push
+(`enqueue`/`enqueueMany` record `local_op_log` inside the engine; HTTP chunk acks and WS
+`ack` frames mark pushed and prune inside the engine as well). Decrypted snapshot bytes
+pass `inspectSnapshotImageHeader` before any store swap: SQLite header magic required and
+`PRAGMA user_version` (header bytes 60–63, big-endian) must be `> 0` and `<= SCHEMA_VERSION`
+(`1..SCHEMA_VERSION`; Flutter and GTK enforce the non-zero/magic check). A refused newer
+snapshot raises `SnapshotCheckpointError` with local store, cursor, and outbox untouched —
+never an automatic catch-up fallback, because pre-v4 history may live only in the
+checkpoint once `legacy_envelope_v3` rows have been cleared. Explicit recovery on an
+unpruned log is `rebuildFromServer()` (`ignoreSnapshot: true`, which itself refuses on
+pruned logs). `Store.restore`/`restoreAsync`/`reset` close the outgoing connection first
+and roll back to the pre-swap serialized image on any backend/migrate/adopt failure; the
+CLI's `durableFileBackend` stages a sibling temp file, fsyncs, and atomically renames over
+the closed target so a failed stage never unlinks the main DB file.
+
 **The bulk replay window** (`Store.beginBulk()`/`endBulk()`, `store.ts`): a full
 wipe-rebuild or cold replay (server hydration, the sync engine's cold/epoch resync)
 wraps its replay in an explicit window. Inside it, the two derived-only maintenance families defer
@@ -392,10 +416,16 @@ with `attemptCount`/`nextRetryAt` driving the backoff schedule
 (5s, 15s, 1m, 5m, 30m; exhausted → quarantined; `requeueQuarantined` for recovery). Push
 chunks batches of 100 (WIRE cap is 1000) and acks whole-chunk: a 200 means every envelope
 is persisted; duplicate-only chunks leave the outbox because the server omits duplicate
-ids from `savedIds`. Durability note: the outbox is a **session** in-memory structure —
-an embedding client rehydrates by re-`enqueue`-ing from its durable op log
-(`outbox.ts` header); the web client holds its store in memory, so a reload re-syncs
-from the server rather than from local durable state (see the Clients section).
+ids from `savedIds`. Durability: the retry state machine is session-memory, backed by the
+durable `local_op_log` table in `@notees/store`, which `SyncEngine` writes on local
+enqueue and clears on HTTP/WS acknowledgement. At session open, hosts (web
+`prepareEngine`, CLI `LocalWorkspace.bootstrap`) rehydrate unacknowledged rows through
+`engine.enqueueUnpushed`: outbox + durable row land first, already-applied ids skip
+re-apply, and a local guard failure on an unapplied echo defers retry
+(`Outbox.scheduleRetry`) instead of throwing and bricking session open. Snapshot restores,
+`requeueParked`, epoch resyncs, and verified rebuilds re-persist the union of disk
+unpushed rows and in-memory unacknowledged envelopes into `local_op_log` and re-apply
+their local echoes before any post-wipe `push()` call.
 
 **Seq cursor pull.** Catch-up pages (default 1000, server clamps [1, 10000]); each page is
 validated (`validateEnvelope` fails loud on unknown opTypes/newer protocol versions
@@ -539,11 +569,15 @@ every write transaction; the replica needs no COOP/COEP, no SharedArrayBuffer, a
 VFS caveats, and runs on either writer backend. Costs: ~2× memory (the replica holds
 the projection in the WASM heap), double apply CPU, one bootstrap fetch per session.
 
-**Snapshot shortcut.** If the server's snapshot HLC is newer than the received watermark,
-the client restores the snapshot bytes (a serialized derived-state SQLite database,
-WIRE.md `GET /snapshot/data`), jumps its cursor to `upToSeq`, then catches up from there;
-envelope-id dedupe makes the overlap harmless. Clients may also *upload* a snapshot when
-theirs is newer (best-effort; failure never fails sync).
+**Snapshot shortcut.** When the relay's sealed checkpoint covers a higher seq than the
+local cursor (`upToSeq > cursorSeq`), the client downloads and decrypts the SQLite image,
+preflights its header (`inspectSnapshotImageHeader`: SQLite magic, `0 < user_version <=
+SCHEMA_VERSION`), restores it while preserving local unpushed intent and echoes, sets
+cursor to `upToSeq` and `verifiedSeq` to 0 (upstream trust), then catches up from there;
+envelope-id dedupe makes the overlap harmless. A refused checkpoint aborts the pull
+fail-loud with local state and cursor untouched. Clients may also *upload* a snapshot
+when theirs is newer and passes the checkpoint-purity gate (best-effort; failure never
+fails sync).
 
 **Checkpoint upload coverage and binding.** Single PUT, multipart part, and
 multipart commit all require the producer-covered `upToSeq`. The relay validates
@@ -565,19 +599,35 @@ checkpoint. That wipe is ONLY safe when the relay log is complete from the works
 beginning: `GET /snapshot` meta carries `oldestSeq` and `prunedEnvelopeCount`, and
 `isServerLogComplete(meta)` (`prunedEnvelopeCount === 0`, falling back to
 `oldestSeq <= 1`, or `true` on legacy relays omitting both) gates every rebuild BEFORE
-`store.reset()`. On a pruned log the automatic heal skips with a once-per-session
-`console.warn` + `onError` diagnostic, manual `rebuildFromServer()` rejects without
-touching the store, and a persisted `rebuildPending` flag clears so the pull restores
-the sealed checkpoint + tail instead of replaying only the post-prune tail. All three
-clients implement the same contract: `@notees/sync`, GTK `SyncEngine` (store v35:
+`store.reset()`. On a pruned log the automatic heal skips with a once-per-session `PrunedRebuildSkippedError`
+routed to `onDiagnostic` (console warning fallback), manual `rebuildFromServer()` rejects
+without touching the store, and a persisted `rebuildPending` flag clears so the pull restores
+the sealed checkpoint + tail instead of replaying only the post-prune tail. Unpushed local
+intent and its local echoes are re-persisted into `local_op_log` immediately after
+`requeueParked` and before the post-rebuild push, so a failed or interrupted push never
+loses local work. Flutter and GTK additionally gate checkpoint **publishing** off by
+default (`SyncV2Service.snapshotUploadEnabled`, GTK `SyncEngine(snapshot_upload_enabled=...)`)
+while their checkpoint exporters are non-canonical — outbox push, catch-up pull, realtime
+apply, and manual local rebuilds run identically either way, and Flutter's Settings snapshot
+row reports the paused state honestly instead of claiming an upload. All three
+clients implement the rebuild contract: `@notees/sync`, GTK `SyncEngine` (store v35:
 `verified_seq` / `rebuild_pending` on `sync_watermark`, `is_server_log_complete`,
 `PrunedRebuildSkippedError`), and Flutter `SyncV2Service` (DB v49:
 `LatestSnapshotResponse.isServerLogComplete`, `PrunedRebuildSkippedException`).
 
 **restoreEpoch.** A per-workspace server counter; a change tells clients the server was
 restored/rebuilt: park un-synced ops, wipe local state, resync from seq 0, requeue parked,
-push+pull (`resyncFromEpochChange`). The epoch stays at 0 by contract, but the full
-client mechanism is implemented and tested.
+push+pull (`resyncFromEpochChange`). Before wiping on an epoch change, clients fail
+closed: plaintext (`sealed=false`) snapshot metadata refuses before any wipe, and a
+pruned new-epoch log with no sealed checkpoint refuses (`SnapshotCheckpointError` in TS;
+`SnapshotRestoreRefusedError` in GTK) with the local store and outbox intact. GTK's
+`maybe_restore_snapshot` downloads, decrypts, preflights, and transactionally restores a
+new-epoch sealed snapshot *before* clearing old-epoch dedupe/watermark bookkeeping
+(`reset_sync_bookkeeping`), and every `wipe_derived(keep_outbox=True)` preserves all
+outbox rows including quarantined ones. GTK remote replay also halts fail-loud on unknown
+op types and strict payload-schema errors (`EnvelopeValidationError`) before advancing
+the page cursor. The epoch stays at 0 by contract, but the full client mechanism is
+implemented and tested.
 
 **Conflicts — reported, never blocking.** `detectConflicts` (`conflicts.ts`) maps the
 op registry to four kinds: `move_move` (concurrent `object.create` with differing

@@ -76,6 +76,7 @@ class SyncV2Service {
     int? snapshotCompactThreshold,
     int? snapshotSelfHealBehindOps,
     bool Function()? autoUploadGate,
+    this.snapshotUploadEnabled = false,
     this.onKeyEpochRotate,
     this.onDiagnostic,
   }) : _database = database,
@@ -186,6 +187,12 @@ class SyncV2Service {
 
   /// Optional listener fired with [lastRealtimeError] on every WS error.
   void Function(String error)? onRealtimeError;
+
+  /// Checkpoint upload gate. Defaults to false while the local snapshot
+  /// exporter is not a canonical full-schema image. Only affects snapshot
+  /// publishing — normal outbox flush, catch-up pull, and realtime apply run
+  /// identically regardless of this flag.
+  bool snapshotUploadEnabled;
 
   /// Offline (local-only) mode: the service never talks to the network.
   /// [pull] is a no-op and [flush] applies pending outbox envelopes to the
@@ -941,20 +948,28 @@ class SyncV2Service {
             // Best-effort; the finally cleanup retries.
           }
 
-          await _cache.restoreFromSnapshotFile(plainPath, workspaceId);
-          _notifyStoreChanged();
-          cursorSeq = snapshot.upToSeq ?? 0;
-          // The restored image is upstream trust: its bytes may lag the
-          // watermark they claim, so content stays unverified until a full
-          // local replay (the upload gate in _maybeAutoUploadSnapshot).
-          verifiedSeq = 0;
-          await _watermarks.setVerifiedSeq(workspaceId, 0);
-          await _watermarks.setReceived(
-            workspaceId,
-            lastReceived,
-            restoreEpoch: snapshot.restoreEpoch,
-            cursorSeq: cursorSeq,
-          );
+          final rejection = await _snapshotImageRejectionReason(plainPath);
+          if (rejection != null) {
+            throw SyncV2Exception(
+              'relay snapshot up to seq ${snapshot.upToSeq} refused: $rejection — '
+              'local store, cursor, and outbox left unchanged',
+            );
+          } else {
+            await _cache.restoreFromSnapshotFile(plainPath, workspaceId);
+            _notifyStoreChanged();
+            cursorSeq = snapshot.upToSeq ?? 0;
+            // The restored image is upstream trust: its bytes may lag the
+            // watermark they claim, so content stays unverified until a full
+            // local replay (the upload gate in _maybeAutoUploadSnapshot).
+            verifiedSeq = 0;
+            await _watermarks.setVerifiedSeq(workspaceId, 0);
+            await _watermarks.setReceived(
+              workspaceId,
+              lastReceived,
+              restoreEpoch: snapshot.restoreEpoch,
+              cursorSeq: cursorSeq,
+            );
+          }
         }
       } finally {
         for (final path in [sealedPath, plainPath]) {
@@ -1116,6 +1131,33 @@ class SyncV2Service {
   ) async {
     final batch = await _decryptWireForApply(envelopes);
     return _applyOpenedEnvelopes(appliers, batch);
+  }
+
+  /// Preflight a decrypted snapshot SQLite image before restoring: rejects
+  /// non-SQLite blobs and unversioned (PRAGMA user_version = 0) partial images
+  /// so omitted tables can never silently wipe local semantic rows.
+  Future<String?> _snapshotImageRejectionReason(String plainPath) async {
+    const magic = 'SQLite format 3';
+    final raf = await File(plainPath).open();
+    try {
+      final header = await raf.read(100);
+      if (header.length < 100) {
+        return 'decrypted snapshot is shorter than a SQLite header';
+      }
+      for (var i = 0; i < magic.length; i++) {
+        if (header[i] != magic.codeUnitAt(i)) {
+          return 'decrypted snapshot lacks the SQLite database header magic';
+        }
+      }
+      final userVersion =
+          (header[60] << 24) | (header[61] << 16) | (header[62] << 8) | header[63];
+      if (userVersion == 0) {
+        return 'snapshot image declares user_version = 0 (no canonical store schema version)';
+      }
+      return null;
+    } finally {
+      await raf.close();
+    }
   }
 
   Future<_ApplyStats> _applyOpenedEnvelopes(
@@ -1642,20 +1684,35 @@ class SyncV2Service {
   }
 
   /// Builds a derived-state snapshot from the local cache and uploads it
-  /// to the relay (`PUT /snapshot/data`) — the explicit Settings trigger.
-  /// Bypasses the watermark/network gates (an explicit user action) but
-  /// rides the same file-based pipeline and size rules as the auto-upload;
-  /// the covering HLC is the RECEIVED watermark (web `receivedHlc`
-  /// semantics), not the pushed one. On success the durable
-  /// uploaded-snapshot watermark advances so the next pull does not
-  /// immediately re-upload.
-  Future<void> uploadSnapshot() async {
-    if (serverless) return;
+  /// to the relay (`PUT /snapshot/data`) when [snapshotUploadEnabled].
+  /// Returns true only when an image was actually uploaded and the durable
+  /// uploaded-snapshot watermark was advanced; returns false when uploads
+  /// are disabled, serverless, no workspace is configured, or the pipeline
+  /// skipped/failed (a skipped pipeline never advances the watermark).
+  Future<bool> uploadSnapshot() async {
+    if (!snapshotUploadEnabled) {
+      _reportSnapshotUploadDisabledOnce();
+      return false;
+    }
+    if (serverless) return false;
     final workspaceId = await getWorkspaceId();
-    if (workspaceId == null) return;
+    if (workspaceId == null) return false;
     final upToSeq = await _watermarks.getCursorSeq(workspaceId);
-    await _uploadSnapshotPipeline(workspaceId, upToSeq);
+    final uploaded = await _uploadSnapshotPipeline(workspaceId, upToSeq);
+    if (!uploaded) return false;
     await _watermarks.setUploadedSnapshotSeq(workspaceId, upToSeq);
+    return true;
+  }
+
+  bool _snapshotUploadDisabledReported = false;
+
+  void _reportSnapshotUploadDisabledOnce() {
+    if (_snapshotUploadDisabledReported) return;
+    _snapshotUploadDisabledReported = true;
+    debugPrint(
+      'SyncV2Service: checkpoint uploads are disabled '
+      '(snapshotUploadEnabled=false); outbox push and catch-up pull are unaffected.',
+    );
   }
 
   /// Best-effort snapshot upload at the end of a successful pull, the
@@ -1666,6 +1723,10 @@ class SyncV2Service {
     LatestSnapshotResponse meta,
     Hlc receivedHlc,
   ) async {
+    if (!snapshotUploadEnabled) {
+      _reportSnapshotUploadDisabledOnce();
+      return;
+    }
     if (serverless) return;
     final workspaceId = await getWorkspaceId();
     if (workspaceId == null) return;

@@ -27,7 +27,7 @@
  * returned, so the command layer and `--json` contract are unchanged.
  */
 
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -206,19 +206,33 @@ function contentAstOf(row: Pick<NodeRow, "content">): ContentAst {
  * invocation — the durable store file would never advance, every command
  * would re-restore, and the durable local op log would live on the discarded
  * temp image). This backend writes the serialized image into the REAL file
- * instead, so the store on disk always carries the restored state and the
- * engine's watermark persists where the next invocation reads it.
+ * via a staged sibling temp file + fsync + atomic rename, so the store on
+ * disk always carries the restored state and a failed stage leaves the prior
+ * database file untouched (never an unlinked/missing main-file window).
  */
-function durableFileBackend(path: string): StoreBackend {
+export function durableFileBackend(path: string): StoreBackend {
   const base = betterSqlite3Backend(path);
   return {
     ftsModule: base.ftsModule,
     open: () => base.open(),
     restore(bytes: Uint8Array): SqliteDB {
-      for (const suffix of ["", "-wal", "-shm"]) {
-        rmSync(path + suffix, { force: true });
+      const tmpPath = `${path}.restore-${process.pid}-${Date.now()}.tmp`;
+      try {
+        writeFileSync(tmpPath, bytes);
+        const fd = openSync(tmpPath, "r");
+        try {
+          fsyncSync(fd);
+        } finally {
+          closeSync(fd);
+        }
+        for (const suffix of ["-wal", "-shm"]) {
+          rmSync(path + suffix, { force: true });
+        }
+        renameSync(tmpPath, path);
+      } catch (error) {
+        rmSync(tmpPath, { force: true });
+        throw error;
       }
-      writeFileSync(path, bytes);
       return base.open();
     },
     reset: () => base.reset(),
@@ -855,12 +869,23 @@ export class LocalWorkspace {
   /** Engine bootstrap + one sync cycle (mirrors the web client's bootstrap). */
   async bootstrap(): Promise<void> {
     const engine = this.engine;
+    // Seed cached offline fallback watermarks from disk before the cycle so a
+    // failed first sync that falls back to bestEffortSync still reports the
+    // store's real persisted cursor rather than 0.
+    const persisted = this.store.database
+      .prepare("SELECT value FROM app_meta WHERE key = ?")
+      .get(`sync:${this.options.workspaceId}:state`) as { value: string } | undefined;
+    if (persisted !== undefined) {
+      const parsed = JSON.parse(persisted.value) as { cursorSeq?: number; restoreEpoch?: number };
+      this.cursorSeq = parsed.cursorSeq ?? 0;
+      this.restoreEpoch = parsed.restoreEpoch ?? 0;
+    }
     // Durable unpushed backlog (offline work from a previous run): apply is
     // idempotent by envelope id, so already-applied ops no-op and the rest
-    // re-enter the outbox for this run's push.
+    // re-enter the outbox for this run's push (non-bricking rehydrate).
     for (const env of this.store.unpushedEnvelopes()) {
       if ((env as Envelope).workspaceId === this.options.workspaceId) {
-        engine.enqueue(env as Envelope);
+        engine.enqueueUnpushed(env as Envelope);
       }
     }
     await engine.sync();
@@ -889,13 +914,13 @@ export class LocalWorkspace {
       }
       await engine.push();
     }
-    const persisted = this.store.database
-      .prepare("SELECT value FROM app_meta WHERE key = ?")
-      .get(`sync:${this.options.workspaceId}:state`) as { value: string } | undefined;
-    if (persisted !== undefined) {
-      const parsed = JSON.parse(persisted.value) as { cursorSeq?: number; restoreEpoch?: number };
-      this.cursorSeq = parsed.cursorSeq ?? 0;
-      this.restoreEpoch = parsed.restoreEpoch ?? 0;
+    this.cursorSeq = engine.getCursorSeq();
+    this.restoreEpoch = engine.getRestoreEpoch();
+    const observedHead = engine.getLastObservedHeadSeq();
+    if (observedHead !== null && this.cursorSeq < observedHead) {
+      this.options.onWarning?.(
+        `local projection cursor ${this.cursorSeq} lags relay latestSeq ${observedHead} — results may be incomplete`,
+      );
     }
   }
 
@@ -919,18 +944,13 @@ export class LocalWorkspace {
         crypto,
         callbacks: {
           onSyncPhase: (phase, message) => this.options.onSyncPhase?.(phase, message),
-          // Durable local op log: locally-authored envelopes survive the
-          // process exit; acknowledged ones clear.
+          // Durable local op log recording/clearing is owned by SyncEngine;
+          // this callback fans out local envelopes to mirror listeners.
           onEnqueued: (envelope) => {
-            this.store.recordLocalEnvelope(envelope);
             for (const listener of this.mirrorEnvelopeListeners) listener(envelope as Envelope);
             this.notifyMirrorChange();
           },
           onBatchApplied: () => this.notifyMirrorChange(),
-          onAcknowledged: (ids) => {
-            this.store.markLocalEnvelopesPushed(ids);
-            this.store.prunePushedLocalEnvelopes();
-          },
           onError: (error) => {
             if (error instanceof PrunedRebuildSkippedError || (error as { benign?: boolean }).benign === true) {
               this.reportDiagnostic(error);
@@ -1072,14 +1092,19 @@ export class LocalWorkspace {
   }
 
   localCursor(): { cursorSeq: number; restoreEpoch: number } {
+    if (this.engine_ !== null) {
+      return { cursorSeq: this.engine_.getCursorSeq(), restoreEpoch: this.engine_.getRestoreEpoch() };
+    }
     return { cursorSeq: this.cursorSeq, restoreEpoch: this.restoreEpoch };
   }
 
   unpushedCount(): number {
-    const row = this.store.database
-      .prepare("SELECT COUNT(*) AS n FROM local_op_log WHERE pushed_at IS NULL")
-      .get() as { n: number };
-    return row.n;
+    return this.store.unpushedEnvelopeCount();
+  }
+
+  /** Count of remote envelopes currently quarantined in the local projection. */
+  remoteQuarantinedCount(): number {
+    return this.store.quarantinedEnvelopeCount();
   }
 
   close(): void {
@@ -1205,7 +1230,7 @@ export class LocalWorkspace {
    */
   private objectNotFound(id: string): CliError {
     const nodes = (this.store.database.prepare("SELECT COUNT(*) AS n FROM node").get() as { n: number }).n;
-    const cursorSeq = this.cursorSeq;
+    const { cursorSeq } = this.localCursor();
     const qualifiers: string[] = [`local store: ${nodes} nodes, cursor seq ${cursorSeq}`];
     const details: Record<string, unknown> = { status: 404, localNodes: nodes, cursorSeq };
     if (this.bootstrapSyncError !== null) {

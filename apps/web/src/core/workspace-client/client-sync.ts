@@ -184,11 +184,9 @@ export class WorkspaceClientSync {
         // Realtime (WS) frames applied to the store refresh the UI exactly
         // like a pull does.
         onRemoteBatch: (_applied, info) => this.ctx.notifyFromInfo(info),
-        // Durable local op log: locally-authored envelopes survive reloads
-        // (the outbox is memory-only), and acknowledged envelopes are
-        // cleared so the log holds only the unpushed backlog.
+        // Durable local_op_log recording/clearing is owned by SyncEngine;
+        // this callback fans out local envelopes and captures done-feed data.
         onEnqueued: (envelope) => {
-          this.ctx.store.recordLocalEnvelope(envelope);
           this.ctx.sharedSpaceEnvelopeListener?.(envelope);
           // Stash the display summary for the ack handler — the outbox
           // deletes acknowledged entries, so this map is what names the
@@ -212,8 +210,6 @@ export class WorkspaceClientSync {
         },
         onAcknowledged: (ids) => {
           for (const listener of this.ctx.sharedSpaceAcknowledgementListeners) listener(ids);
-          this.ctx.store.markLocalEnvelopesPushed(ids);
-          this.ctx.store.prunePushedLocalEnvelopes();
           // Done-feed (OUT): the push landed. Summaries not in the map
           // (seeds, cross-session replays whose enqueue predates the map)
           // simply produce no row.
@@ -316,7 +312,7 @@ export class WorkspaceClientSync {
     // workspace never leaks across a workspace switch.
     for (const env of this.ctx.store.unpushedEnvelopes()) {
       if ((env as Envelope).workspaceId === workspaceId) {
-        this.ctx.engine.enqueue(env as Envelope);
+        this.ctx.engine.enqueueUnpushed(env as Envelope);
       }
     }
     return crypto;

@@ -58,6 +58,7 @@ from notees_gtk.core.sync import (
     EnvelopeCrypto,
     PrunedRebuildSkippedError,
     PushResult,
+    SnapshotRestoreRefusedError,
     SyncEngine,
 )
 from notees_gtk.data.store import LocalStore
@@ -306,8 +307,14 @@ def make_engine(
     snapshot_chunk_threshold: int = SNAPSHOT_CHUNK_THRESHOLD,
     snapshot_part_size: int = SNAPSHOT_PART_SIZE,
     snapshot_self_heal_behind_ops: int = 10_000,
+    snapshot_upload_enabled: bool = True,
     on_diagnostic: Any = None,
 ) -> SyncEngine:
+    """Build an engine for engine specs (upload pipeline opted in by default).
+
+    Production ``SyncEngine`` defaults ``snapshot_upload_enabled`` to False;
+    containment specs pass ``snapshot_upload_enabled=False`` explicitly.
+    """
     return SyncEngine(
         relay,
         store,
@@ -322,6 +329,7 @@ def make_engine(
         snapshot_chunk_threshold=snapshot_chunk_threshold,
         snapshot_part_size=snapshot_part_size,
         snapshot_self_heal_behind_ops=snapshot_self_heal_behind_ops,
+        snapshot_upload_enabled=snapshot_upload_enabled,
         on_diagnostic=on_diagnostic,
     )
 
@@ -603,7 +611,7 @@ class TestSnapshotRestore:
         assert store.cursor(WS) == 42
         assert store.stored_restore_epoch(WS) == 7
 
-    def test_corrupt_snapshot_blob_returns_false_and_keeps_state(self, store: LocalStore) -> None:
+    def test_corrupt_snapshot_blob_fails_loud_and_keeps_state(self, store: LocalStore) -> None:
         relay = FakeRelayClient(WS)
         relay.snapshot_blob = encrypt_bytes(TEST_WORKSPACE_KEY, b"this is not a sqlite database")
         relay.snapshot_sealed = True
@@ -611,10 +619,15 @@ class TestSnapshotRestore:
         store.apply_remote(create_env(uid("local"), content="kept", hlc=(2, 0)))
         store.set_cursor(WS, 5)
         engine = make_engine(relay, store)
-        assert engine.maybe_restore_snapshot() is False
+        with pytest.raises(SnapshotRestoreRefusedError, match="not a complete SQLite database image"):
+            engine.maybe_restore_snapshot()
         row = store.node(WS, uid("local"))
         assert row is not None and row.content_plain == "kept"
         assert store.cursor(WS) == 5
+        # Refused checkpoints re-raise without re-downloading or falling through.
+        with pytest.raises(SnapshotRestoreRefusedError):
+            engine.maybe_restore_snapshot()
+        assert relay.snapshot_data_calls == 1
 
     def test_snapshot_older_than_cursor_is_skipped(self, store: LocalStore) -> None:
         relay = FakeRelayClient(WS)

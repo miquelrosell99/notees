@@ -161,6 +161,9 @@ export class FakeRelay {
         upToSeq: null,
         keyEpoch: 0,
         sealed: false,
+        oldestSeq: this.log.length > 0 ? 1 : null,
+        latestSeq: this.log.length,
+        prunedEnvelopeCount: 0,
       });
     }
     if (method === "GET" && url.pathname === "/api/relay/v2/snapshot/data") {
@@ -172,9 +175,11 @@ export class FakeRelay {
       const limit = body.limit ?? 1000;
       const page = this.log.slice(afterSeq, afterSeq + limit);
       const nextAfterSeq = afterSeq + page.length;
+      // RelayStorage.catchUp contract: nextAfterSeq is the last row's seq on
+      // EVERY non-empty page (the final page included), null only on 0 rows.
       return this.json({
         envelopes: page,
-        nextAfterSeq: nextAfterSeq < this.log.length ? nextAfterSeq : null,
+        nextAfterSeq: page.length > 0 ? nextAfterSeq : null,
         hasMore: nextAfterSeq < this.log.length,
         restoreEpoch: 0,
         totalRemaining: this.log.length - afterSeq,

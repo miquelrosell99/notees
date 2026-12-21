@@ -12,8 +12,10 @@ from notees_gtk.core.sync.engine import (
     PrunedRebuildSkippedError,
     PullResult,
     PushResult,
+    SnapshotRestoreRefusedError,
     SyncEngine,
     is_server_log_complete,
+    snapshot_image_preflight_reason,
 )
 
 __all__ = [
@@ -28,6 +30,8 @@ __all__ = [
     "PrunedRebuildSkippedError",
     "PullResult",
     "PushResult",
+    "SnapshotRestoreRefusedError",
     "SyncEngine",
     "is_server_log_complete",
+    "snapshot_image_preflight_reason",
 ]

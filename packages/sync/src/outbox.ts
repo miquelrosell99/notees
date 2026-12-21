@@ -121,6 +121,17 @@ export class Outbox {
     return quarantined;
   }
 
+  /** Defer retry to a fixed time without consuming or exhausting the backoff budget. */
+  scheduleRetry(ids: string[], message: string, nextRetryAt: number): void {
+    for (const id of ids) {
+      const entry = this.entries.get(id);
+      if (!entry || entry.state === "acknowledged") continue;
+      entry.state = "failed";
+      entry.lastError = message;
+      entry.nextRetryAt = nextRetryAt;
+    }
+  }
+
   /** Move quarantined entries back to pending with a fresh backoff budget. */
   requeueQuarantined(): number {
     let count = 0;

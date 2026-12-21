@@ -2703,10 +2703,14 @@ class TestApplyRemote:
         assert store.apply_remote(env) is True
         assert store.apply_remote(env) is False
 
-    def test_unknown_op_type_is_logged_and_skipped(self, store: LocalStore, caplog: pytest.LogCaptureFixture) -> None:
+    def test_unknown_op_type_fails_loud_without_recording(self, store: LocalStore) -> None:
         env = make_env("plugin.op", {"plugin": "x"})
-        assert store.apply_remote(env) is False
-        assert any("plugin.op" in record.getMessage() for record in caplog.records)
+        with pytest.raises(EnvelopeValidationError, match="plugin.op"):
+            store.apply_remote(env)
+        row = store._conn.execute(  # noqa: SLF001
+            "SELECT COUNT(*) FROM relay_operations WHERE op_id = ?", (env.id,)
+        ).fetchone()
+        assert row[0] == 0
 
 
 class TestNodesQuery:

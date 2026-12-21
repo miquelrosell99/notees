@@ -52,6 +52,16 @@ and the monorepo root's `docs/developers/development.md`.
    `TypeError`). An `object get`/`object children` miss runs one confirmation
    sync before its 404; the error `details` carry `status: 404`, `localNodes`,
    `cursorSeq`, and `stale`/`syncError` when the store could not prove absence.
+   Sync reporting & stdout purity: `LocalWorkspace.localCursor()` and miss 404
+   `cursorSeq` read live `SyncEngine` watermarks; `sync status` bootstrap-syncs
+   and computes `behind = max(0, latestSeq - localCursorSeq)` (never
+   `envelopeCount`), and post-bootstrap lag warnings go to stderr via
+   `onWarning` only. Shared `@notees/store`/`@notees/sync` code must never
+   write to stdout (`console.warn`/`console.error` to stderr only). Durable
+   `local_op_log` recording/clearing and preservation across snapshot
+   restores/rebuilds is owned by `SyncEngine` — host callbacks must not
+   duplicate it, and `durableFileBackend.restore` stages temp + fsync + atomic
+   rename (never unlink-then-write the main DB file).
    Exit codes follow `src/exit-codes.ts` (0 ok, 1 domain, 2
    usage, 3 auth, 4 conflict, 5 network) — a changed exit code is a breaking
    change.
