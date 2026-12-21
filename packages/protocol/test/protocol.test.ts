@@ -1511,3 +1511,93 @@ describe("HLC clock", () => {
     expect(compareHlc(next, merged)).toBeGreaterThan(0);
   });
 });
+
+describe("semantic link and verb marks + RGA mark edit (Phase 1 wire grammar)", () => {
+  const mergeSchema = payloadSchemaFor("object.text.merge")!;
+  const targetId = [1, "0192a000-0000-7000-8000-000000000101", 0];
+
+  it("parses text runs carrying link and verb marks alongside boolean marks", () => {
+    const ast = contentAstSchema.parse([
+      {
+        type: "text",
+        text: "API docs",
+        marks: ["bold", { type: "link", href: "https://example.com/docs" }],
+      },
+      {
+        type: "text",
+        text: "contradicts",
+        marks: [
+          {
+            type: "verb",
+            verb: "cites",
+            metadata: { locator: "p. 42", candidateSpans: ["0192a000-0000-7000-8000-000000000011"] },
+          },
+        ],
+      },
+    ]);
+    expect(ast).toHaveLength(2);
+  });
+
+  it("rejects malformed link/verb marks and unknown mark objects", () => {
+    for (const marks of [
+      [{ type: "link", href: "" }],
+      [{ type: "link", href: "https://example.com", linkId: "0192a000-0000-7000-8000-000000000099" }],
+      [{ type: "verb", verb: "" }],
+      [{ type: "underline" }],
+      [{ type: "comment", text: "x" }],
+    ]) {
+      expect(contentAstSchema.safeParse([{ type: "text", text: "x", marks }]).success).toBe(false);
+    }
+  });
+
+  it("accepts RGA mark edits for boolean, link, and verb slots, including null clears", () => {
+    const parsed = mergeSchema.parse({
+      objectId: "0192a000-0000-7000-8000-000000000020",
+      lamport: 4,
+      edits: [
+        {
+          type: "mark",
+          targets: [targetId],
+          ops: [
+            { key: "bold", value: true },
+            { key: "link", value: { href: "https://example.com/docs" } },
+            { key: "link", value: null },
+            { key: "verb", value: { verb: { propertySchemaId: "0192a000-0000-7000-8000-000000000099" } } },
+            { key: "verb", value: null },
+          ],
+        },
+      ],
+    });
+    expect(parsed.edits[0]).toMatchObject({ type: "mark", targets: [targetId] });
+  });
+
+  it("validates link and verb marks inside insert atoms", () => {
+    const ok = mergeSchema.safeParse({
+      objectId: "0192a000-0000-7000-8000-000000000020",
+      lamport: 5,
+      edits: [
+        {
+          type: "insert",
+          after: null,
+          atoms: [{ kind: "text", char: "a", marks: [{ type: "link", href: "https://example.com" }] }],
+        },
+      ],
+    });
+    expect(ok.success).toBe(true);
+  });
+
+  it("rejects malformed mark edits (empty targets/ops, unknown keys, extra fields, >16 ops)", () => {
+    const base = { objectId: "0192a000-0000-7000-8000-000000000020", lamport: 6 };
+    for (const edit of [
+      { type: "mark", targets: [], ops: [{ key: "bold", value: true }] },
+      { type: "mark", targets: [targetId], ops: [] },
+      { type: "mark", targets: [targetId], ops: [{ key: "linkId", value: "x" }] },
+      { type: "mark", targets: [targetId], ops: [{ key: "link", value: { href: "https://example.com", extra: 1 } }] },
+      { type: "mark", targets: [targetId], ops: [{ key: "bold", value: "yes" }] },
+      { type: "mark", targets: [targetId], ops: [{ key: "bold", value: true }], unexpected: 1 },
+      { type: "mark", targets: [targetId], ops: Array.from({ length: 17 }, () => ({ key: "bold", value: true })) },
+    ]) {
+      expect(mergeSchema.safeParse({ ...base, edits: [edit] }).success, JSON.stringify(edit)).toBe(false);
+    }
+  });
+});

@@ -72,6 +72,7 @@
  */
 
 import { splitMarkdownLinks } from "@notees/domain";
+import type { TextMark } from "@notees/protocol";
 
 import type {
   ExportBlock,
@@ -310,7 +311,7 @@ body.layout-academic .content { columns: 2; column-gap: 2.5rem; }
 
 // --- IR → HTML ------------------------------------------------------------------
 
-function renderMarkedText(text: string, marks: readonly string[]): string {
+function renderMarkedText(text: string, marks: readonly TextMark[]): string {
   // Code is the innermost wrap and stays escaped (unlike markdown's literal
   // code spans, <code> content is parsed markup); the other marks keep the
   // fixed nesting order — innermost first: highlight, strike, italic, bold.

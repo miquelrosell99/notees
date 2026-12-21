@@ -17,7 +17,7 @@
  * `maxDepth` hit as `cut: "depth"`. There is no silent truncation.
  */
 
-import type { ContentAst, InlineToken } from "@notees/protocol";
+import type { ContentAst, InlineToken, TextMark } from "@notees/protocol";
 import {
   deriveDisplayName,
   parseDateNodeId,
@@ -165,7 +165,7 @@ export interface ExportContext {
 
 /** Inline-scale content, names resolved at build time. */
 export type ExportSpan =
-  | { kind: "text"; text: string; marks: readonly string[] }
+  | { kind: "text"; text: string; marks: readonly TextMark[] }
   | { kind: "hardBreak" }
   | {
       kind: "mention";

@@ -29,21 +29,58 @@ export const typedLinkVerbSchema = z.union([
   z.object({ propertySchemaId: uuid }).strict(),
 ]);
 
+export const typedLinkMetadataSchema = z
+  .object({
+    /** e.g. PDF page/section, auto-filled from the current selection. */
+    locator: z.string().max(1024).optional(),
+    /** Ordered nearest-first candidate node ids — RECORD, DON'T RESOLVE. */
+    candidateSpans: z.array(z.string().min(1)).max(64).optional(),
+  })
+  .strict();
+export type TypedLinkMetadata = z.infer<typeof typedLinkMetadataSchema>;
+
+export const linkMarkValueSchema = z
+  .object({
+    href: z.string().min(1).max(4096),
+  })
+  .strict();
+export type LinkMarkValue = z.infer<typeof linkMarkValueSchema>;
+
+export const verbMarkValueSchema = z
+  .object({
+    verb: typedLinkVerbSchema,
+    metadata: typedLinkMetadataSchema.optional(),
+  })
+  .strict();
+export type VerbMarkValue = z.infer<typeof verbMarkValueSchema>;
+
+/** External URL as a parameterized mark on a text run. */
+export const linkMarkSchema = linkMarkValueSchema
+  .extend({ type: z.literal("link") })
+  .strict();
+export type LinkMark = z.infer<typeof linkMarkSchema>;
+
+/** Typed relation verb as a parameterized mark on a text run. */
+export const verbMarkSchema = verbMarkValueSchema
+  .extend({ type: z.literal("verb") })
+  .strict();
+export type VerbMark = z.infer<typeof verbMarkSchema>;
+
+export const textMarkSchema = z.union([z.enum(MARKS), linkMarkSchema, verbMarkSchema]);
+export type TextMark = z.infer<typeof textMarkSchema>;
+
+/**
+ * Transitional atomic token form of a typed verb, superseded by the `verb`
+ * text mark. Retained until all clients apply verb marks and the keyed
+ * migration rewrites stored tokens; retired outright in the lockstep release.
+ */
 export const typedLinkMarkSchema = z
   .object({
     type: z.literal("typed_link"),
     verb: typedLinkVerbSchema,
     /** The marked word exactly as written. */
     text: z.string().min(1),
-    metadata: z
-      .object({
-        /** e.g. PDF page/section, auto-filled from the current selection. */
-        locator: z.string().max(1024).optional(),
-        /** Ordered nearest-first token IDs — RECORD, DON'T RESOLVE. */
-        candidateSpans: z.array(z.string().min(1)).max(64).optional(),
-      })
-      .strict()
-      .optional(),
+    metadata: typedLinkMetadataSchema.optional(),
   })
   .strict();
 
@@ -97,7 +134,7 @@ export const textTokenSchema = z
   .object({
     type: z.literal("text"),
     text: z.string(),
-    marks: z.array(z.enum(MARKS)).optional(),
+    marks: z.array(textMarkSchema).optional(),
   })
   .strict();
 

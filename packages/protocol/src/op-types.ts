@@ -12,7 +12,7 @@
 import { z } from "zod";
 
 import { colorValueSchema } from "./colors.js";
-import { contentTokenSchema, MARKS } from "./content-mark.js";
+import { contentTokenSchema, linkMarkValueSchema, MARKS, textMarkSchema, verbMarkValueSchema } from "./content-mark.js";
 
 const uuid = z.string().uuid();
 
@@ -95,7 +95,7 @@ export const textAtomSchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("text"),
       char: z.string().min(1).refine((s) => [...s].length === 1, { message: "text atom char must be one Unicode code point" }),
-      marks: z.array(z.enum(MARKS)).optional(),
+      marks: z.array(textMarkSchema).optional(),
     })
     .strict(),
   z.object({ kind: z.literal("token"), token: contentTokenSchema }).strict(),
@@ -111,7 +111,7 @@ export const textSpliceAtomSchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("text"),
       char: z.string().min(1).refine((s) => [...s].length === 1, { message: "text atom char must be one Unicode code point" }),
-      marks: z.array(z.enum(MARKS)).optional(),
+      marks: z.array(textMarkSchema).optional(),
     })
     .strict(),
   z.object({ kind: z.literal("token"), token: z.record(z.unknown()) }).strict(),
@@ -207,6 +207,13 @@ export const objectUpdatePayload = z
     message: "exactly one content carrier per update",
   });
 
+export const markEditOpSchema = z.discriminatedUnion("key", [
+  z.object({ key: z.enum(MARKS), value: z.boolean() }).strict(),
+  z.object({ key: z.literal("link"), value: linkMarkValueSchema.nullable() }).strict(),
+  z.object({ key: z.literal("verb"), value: verbMarkValueSchema.nullable() }).strict(),
+]);
+export type MarkEditOp = z.infer<typeof markEditOpSchema>;
+
 export const textEditSchema = z.discriminatedUnion("type", [
   z
     .object({
@@ -220,6 +227,15 @@ export const textEditSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("delete"),
       targets: z.array(textElementIdSchema).min(1).max(100_000),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("mark"),
+      /** Existing RGA element ids whose per-key mark registers are updated. */
+      targets: z.array(textElementIdSchema).min(1).max(100_000),
+      /** Mark-family updates; `null` clears the link or verb slot on each target. */
+      ops: z.array(markEditOpSchema).min(1).max(16),
     })
     .strict(),
 ]);

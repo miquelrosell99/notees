@@ -82,7 +82,7 @@
  * name, node, and child resolution are injected via ExportContext.
  */
 
-import type { ContentAst } from "@notees/protocol";
+import type { ContentAst, TextMark } from "@notees/protocol";
 import { splitMarkdownLinks } from "@notees/domain";
 
 import type {
@@ -294,7 +294,7 @@ function fenced(info: string, payload: string): string {
   return `${fence}${info}\n${payload}\n${fence}`;
 }
 
-function renderMarkedText(text: string, marks: readonly string[], atLineStart: boolean): string {
+function renderMarkedText(text: string, marks: readonly TextMark[], atLineStart: boolean): string {
   // Code spans are literal: no markdown escaping inside (backticks swapped).
   // Code is always the innermost wrap; the other marks keep the fixed
   // nesting order — innermost first: highlight, strike, italic, bold.

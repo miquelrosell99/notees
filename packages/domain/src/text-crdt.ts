@@ -19,7 +19,9 @@
  *   commute in either arrival order.
  */
 
-import type { ContentAst, ContentToken, Mark, OpPayload, TextAtom, TextEdit, TextElementId, TextSplice } from "@notees/protocol";
+import type { ContentAst, ContentToken, OpPayload, TextAtom, TextEdit, TextElementId, TextSplice } from "@notees/protocol";
+
+import { sameMarks } from "./rich-text/marks.js";
 
 export const TEXT_CRDT_STATE_VERSION = 1;
 /** Fixed seed replica id for elements derived from a pre-CRDT `contentAst` (sorts before any UUID). */
@@ -57,16 +59,6 @@ export function compareElementIds(a: TextElementId, b: TextElementId): number {
   if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
   if (a[2] !== b[2]) return a[2] < b[2] ? -1 : 1;
   return 0;
-}
-
-function sameMarks(a: readonly Mark[] | undefined, b: readonly Mark[] | undefined): boolean {
-  const left = a ?? [];
-  const right = b ?? [];
-  if (left.length !== right.length) return false;
-  for (let i = 0; i < left.length; i += 1) {
-    if (left[i] !== right[i]) return false;
-  }
-  return true;
 }
 
 function sameAtom(a: TextAtom, b: TextAtom): boolean {
@@ -215,6 +207,9 @@ export function applyTextMerge(
         if (el !== undefined) el.deleted = true;
       }
       continue;
+    }
+    if (edit.type === "mark") {
+      throw new Error("object.text.merge: mark edits require the mark-register CRDT projection");
     }
     let origin = edit.after;
     for (const [index, atom] of edit.atoms.entries()) {

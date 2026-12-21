@@ -67,6 +67,7 @@ import {
   WidthType,
 } from "docx";
 import type { IParagraphOptions, IRunOptions } from "docx";
+import type { TextMark } from "@notees/protocol";
 
 import type {
   ExportBlock,
@@ -142,7 +143,7 @@ function renderSpan(span: ExportSpan): TextRun[] {
 
 /** Marks → run properties: bold/italics/strike are native; highlight maps to
  * the word highlight color set; code switches the font to Courier New. */
-function markedRunOptions(text: string, marks: readonly string[]): ConstructorParameters<typeof TextRun>[0] {
+function markedRunOptions(text: string, marks: readonly TextMark[]): ConstructorParameters<typeof TextRun>[0] {
   return {
     text,
     ...(marks.includes("bold") ? { bold: true } : {}),

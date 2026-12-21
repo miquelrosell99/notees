@@ -117,6 +117,7 @@
  */
 
 import { SYSTEM_PROPERTY_UUIDS, splitMarkdownLinks } from "@notees/domain";
+import type { TextMark } from "@notees/protocol";
 
 import type { ExportBlock, ExportDocument, ExportDocumentChild, ExportDocumentProperty, ExportSpan } from "./document.js";
 import { isEmptyPropertyValue, qualifierTail, withoutLeadingTitle } from "./document.js";
@@ -178,7 +179,7 @@ function renderPreamble(options: ResolvedExportOptions): string {
 
 // --- spans → text ----------------------------------------------------------------
 
-function renderMarkedText(text: string, marks: readonly string[]): string {
+function renderMarkedText(text: string, marks: readonly TextMark[]): string {
   // Code is the innermost wrap and stays escaped (unlike markdown's literal
   // code spans, \texttt content is parsed); the other marks keep the fixed
   // nesting order — innermost first: highlight, strike, italic, bold.

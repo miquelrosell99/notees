@@ -15,6 +15,7 @@ import {
   elementKey,
   materializeOrderedElements,
   orderTextElements,
+  sameMarks,
   seedTextState,
   SPLICE_LAMPORT_BASE,
   type TextCrdtState,
@@ -22,6 +23,7 @@ import {
 } from "@notees/domain";
 import type { ContentAst, OpPayload, TextAtom, TextEdit, TextElementId, TextSplice } from "@notees/protocol";
 
+import { StoreError } from "./errors.js";
 import type { StoreDatabase } from "./types.js";
 
 interface HeaderRow {
@@ -182,6 +184,9 @@ export function applyTextMergeToStore(
       for (const target of edit.targets) tombstoneElement(db, nodeId, target);
       continue;
     }
+    if (edit.type === "mark") {
+      throw new StoreError("object.text.merge: mark edits require the mark-register CRDT projection", "object.text.merge");
+    }
     let origin = edit.after;
     for (const [index, atom] of edit.atoms.entries()) {
       const id: TextElementId = [payload.lamport, replicaId, index];
@@ -333,12 +338,6 @@ export function buildStoredTextMergeEdits(
     });
   }
   return { lamport: (header?.lamport ?? 0) + 1, edits };
-}
-
-function sameMarks(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
-  const left = a ?? [];
-  const right = b ?? [];
-  return left.length === right.length && left.every((m, i) => m === right[i]);
 }
 
 function sameAtom(a: TextAtom, b: TextAtom): boolean {
