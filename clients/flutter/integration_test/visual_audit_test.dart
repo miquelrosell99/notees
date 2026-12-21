@@ -2032,6 +2032,10 @@ Future<void> main() async {
           maxSteps: 100,
           waitingFor: 'the recurring move row',
         );
+        if (tester.any(find.bySemanticsLabel('Collapse shelve'))) {
+          await tester.tap(find.bySemanticsLabel('Collapse shelve'));
+          await tester.pump(const Duration(milliseconds: 300));
+        }
         await tester.drag(
           find.text('Occurrence move probe').first,
           const Offset(500, 0),
@@ -2062,6 +2066,20 @@ Future<void> main() async {
               .fetchEffectiveProperties(id))
           .singleWhere((row) => row.propertySchemaId == SystemPropertyUuids.repeat)
           .metadata;
+      Future<void> expectScheduledTomorrow() async {
+        for (var attempt = 0; attempt < 40; attempt++) {
+          await tester.pump(const Duration(milliseconds: 250));
+          final rows = await repo.fetchEffectiveProperties(id);
+          final date = rows
+              .where(
+                (row) =>
+                    row.propertySchemaId == SystemPropertyUuids.taskScheduled,
+              )
+              .firstOrNull;
+          if (date?.value['nodeId'] == dayUuidFromIsoDate(tomorrowIso)) return;
+        }
+        throw StateError('series date did not move to $tomorrowIso');
+      }
 
       await ensureNav(tester);
       GoRouter.of(shellContext(tester)).push(Routes.tasks);
@@ -2095,24 +2113,103 @@ Future<void> main() async {
       await moveProbe();
       await tester.tap(find.byKey(const ValueKey('occurrence-move-following')));
       await tester.pump(const Duration(milliseconds: 700));
-      expect(
-        (await repo.fetchEffectiveProperties(id)).singleWhere(
-          (row) => row.propertySchemaId == SystemPropertyUuids.taskScheduled,
-        ).value['nodeId'],
-        dayUuidFromIsoDate(tomorrowIso),
-      );
+      await expectScheduledTomorrow();
       await undo();
       GoRouter.of(shellContext(tester)).pushReplacement(Routes.tasks);
       await moveProbe();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('occurrence-move-all')),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
       await tester.tap(find.byKey(const ValueKey('occurrence-move-all')));
       await tester.pump(const Duration(milliseconds: 700));
-      expect(
-        (await repo.fetchEffectiveProperties(id)).singleWhere(
-          (row) => row.propertySchemaId == SystemPropertyUuids.taskScheduled,
-        ).value['nodeId'],
-        dayUuidFromIsoDate(tomorrowIso),
-      );
+      await expectScheduledTomorrow();
       await undo();
+      await auth.syncService!.emitLocal(
+        opType: 'object.delete',
+        payload: OperationPayloads.objectDelete(objectId: id, permanent: true),
+        affectedNodeIds: [id],
+      );
+    });
+
+    await step('agenda occurrences', () async {
+      if (serverMode) return;
+      final repo = NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      );
+      final id = Uuid7.generate();
+      final today = await repo.getOrCreateDailyJournal(DateTime.now());
+      await auth.syncService!.emitLocal(
+        opType: 'object.create',
+        payload: OperationPayloads.objectCreate(
+          objectId: id,
+          classIds: const [SystemClassUuids.event],
+          name: 'Agenda probe',
+        ),
+        affectedNodeIds: [id],
+      );
+      await auth.syncService!.setPropertyValue(
+        objectId: id,
+        propertySchemaId: SystemPropertyUuids.eventDate,
+        value: {'nodeId': today.uuid, 'time': '09:00'},
+      );
+      final todayIso = DateFormat('yyyy-MM-dd').format(DateTime.now());
+      final tomorrowIso = DateFormat('yyyy-MM-dd').format(
+        DateTime.now().add(const Duration(days: 1)),
+      );
+      final excludedIso = DateFormat('yyyy-MM-dd').format(
+        DateTime.now().add(const Duration(days: 2)),
+      );
+      await auth.syncService!.setPropertyValue(
+        objectId: id,
+        propertySchemaId: SystemPropertyUuids.repeat,
+        value: 'RRULE:FREQ=DAILY',
+        metadata: {
+          'exdates': [excludedIso],
+          'completedOccurrences': [tomorrowIso],
+        },
+      );
+      await ensureNav(tester);
+      GoRouter.of(shellContext(tester)).push(Routes.journals);
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('journal-agenda'))),
+        waitingFor: 'the Journal agenda action',
+      );
+      await tester.tap(find.byKey(const ValueKey('journal-agenda')));
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('agenda-list'))),
+        maxSteps: 100,
+        waitingFor: 'the agenda occurrences',
+      );
+      expect(
+        find.byKey(ValueKey('agenda-$todayIso-$id')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(ValueKey('agenda-$tomorrowIso-$id')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(ValueKey('agenda-$excludedIso-$id')),
+        findsNothing,
+      );
+      final completedTitle = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(ValueKey('agenda-$tomorrowIso-$id')),
+          matching: find.text('Agenda probe'),
+        ),
+      );
+      expect(completedTitle.style?.decoration, TextDecoration.lineThrough);
+      await pause('02t1-agenda', size: '390x844');
+      await tester.tap(find.byKey(ValueKey('agenda-$todayIso-$id')));
+      await waitUntil(
+        tester,
+        () => tester.any(find.byType(NodeEditorScreen)),
+        waitingFor: 'the agenda event editor',
+      );
       await auth.syncService!.emitLocal(
         opType: 'object.delete',
         payload: OperationPayloads.objectDelete(objectId: id, permanent: true),

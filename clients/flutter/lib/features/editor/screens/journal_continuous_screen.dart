@@ -19,6 +19,7 @@ import '../../../data/repositories/node_repository.dart';
 import '../../../domain/models/search_filters.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../settings/providers/settings_provider.dart';
+import '../widgets/agenda_sheet.dart';
 import '../widgets/ast_rich_text.dart';
 import '../widgets/journal_calendar_picker.dart';
 import '../../../shared/widgets/empty_state.dart';
@@ -204,6 +205,12 @@ class _JournalContinuousScreenState extends State<JournalContinuousScreen> {
       appBar: AppBar(
         title: const Text('Journals'),
         actions: [
+          IconButton(
+            key: const ValueKey('journal-agenda'),
+            icon: Icon(MdiIcons.viewAgendaOutline),
+            tooltip: 'Agenda',
+            onPressed: () => showAgendaSheet(context),
+          ),
           IconButton(
             icon: Icon(MdiIcons.calendarEditOutline),
             tooltip: "Today's journal",

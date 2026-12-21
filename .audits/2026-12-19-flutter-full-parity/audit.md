@@ -130,7 +130,7 @@ overlay/widget behavior still needs an Android device pass.
 | Pivot/Gantt/local graph | Secondary collection modes | Workspace graph only | Open |
 | Sort/group/rank | Multi-sort/group-by/ranked board | Multi-level sorting, generic date-zoomed group-by, ranked board ordering/moves, synced column reorder, and non-blocking WIP limits shipped | Resolved in this branch |
 | Tasks | Buckets/projects/recurrence | Buckets/create/edit/reminders plus canonical RR5 Repeat editing, scoped occurrence moves/deletes, and occurrence-based reminders | Recurrence and day-context move/deletion shipped; advanced calendar remains |
-| Journal/calendar | Feed + day/week/month/year/agenda | Continuous journal + month picker | Advanced calendar open |
+| Journal/calendar | Feed + day/week/month/year/agenda | Continuous journal + month picker + native 14-day occurrence Agenda | Agenda shipped; day/week/month/year surfaces open |
 | Cards | Hub + review/session scheduling | Native hub + review | Shipped |
 | Sources | Full Zotero-style hub/resolver/settings | Native library + BibTeX/CSL-JSON import/export + shared identifier/PDF-link/PDF-file creation + duplicate merge + Literature Matrix + detail editing + settings + reading tracker | Hub, universal creation, merging, matrix, details, and settings shipped |
 | Contacts | Agent hub + inline channels + vCard | Native agent hub + create/channel editor + vCard import/export | Resolved in this branch |
@@ -808,7 +808,7 @@ overlay/widget behavior still needs an Android device pass.
   matrix fields/rows/CSV/deep links, complete Research installation, ordered
   comparison embeds, live prose rendering, autosave preservation, detail
   editing, metadata refresh, settings, reading dates, and universal creation.
-  Full `flutter test` passes 1,831 tests and `flutter analyze` is
+  Full `flutter test` passes 1,833 tests and `flutter analyze` is
   clean. The strict real walk exercises deep links, filtering, search,
   title/fetch/open, hidden types, duplicate preview/merge/trash/undo,
   matrix/CSV/Research/comparison, and settings/reading, finishing with
@@ -871,6 +871,11 @@ overlay/widget behavior still needs an Android device pass.
   the anchor, following degenerates to all. Other task contexts retain whole
   series deletion. Undo restores the metadata or trashed node and reminder
   scheduling reads the updated series without materializing occurrences.
+- Journal's 14-day Agenda expands RRULE occurrences and timed ranges on read,
+  honors exdates/until and per-day completion styling, and opens source events
+  without materializing occurrence nodes. Two regressions pin RRULE/exclusion
+  and range expansion plus the zero-write read. The strict real Journal walk
+  verifies grouping, exclusions, completion styling, and event opening.
 - Recurring date gestures offer the same three move scopes: one-day detach
   copies content/classes/authored properties without Repeat and excludes the
   original day; following creates a continuation with the rule and future
@@ -885,7 +890,8 @@ overlay/widget behavior still needs an Android device pass.
   scope and undo. Reviewed `captures/after-occurrence-delete/02s1-occurrence-delete.png`
   shows all three choices without clipping. Reviewed
   `captures/after-occurrence-move/02s2-occurrence-move.png` shows the move
-  choices without clipping.
+  choices without clipping. Reviewed `captures/after-agenda/02t1-agenda.png`
+  shows grouped occurrences and completion styling without clipping.
 
 ## Assets hub continuation
 
