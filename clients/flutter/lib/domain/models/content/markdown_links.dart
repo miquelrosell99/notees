@@ -47,28 +47,72 @@ String? _linkableHref(String href) =>
     ? href
     : null;
 
-/// Splits [text] into plain and link segments per the render grammar.
-List<MarkdownTextSegment> splitMarkdownLinks(String text) {
+final _bareUrlRe = RegExp(r'''https?://[^\s<>"']+''', caseSensitive: false);
+
+String _trimBareUrlTail(String raw) {
+  var end = raw.length;
+  while (end > 0) {
+    final last = raw[end - 1];
+    if ('.,;:!?='.contains(last)) {
+      end--;
+      continue;
+    }
+    if ((last == ')' &&
+            ')'.allMatches(raw.substring(0, end)).length > '('.allMatches(raw.substring(0, end)).length) ||
+        (last == ']' &&
+            ']'.allMatches(raw.substring(0, end)).length > '['.allMatches(raw.substring(0, end)).length)) {
+      end--;
+      continue;
+    }
+    break;
+  }
+  return raw.substring(0, end);
+}
+
+List<MarkdownTextSegment> _splitBareUrls(String text) {
   final segments = <MarkdownTextSegment>[];
+  var cursor = 0;
+  for (final match in _bareUrlRe.allMatches(text)) {
+    final href = _trimBareUrlTail(match.group(0)!);
+    if (!RegExp(r'^https?://[^/?#]+', caseSensitive: false).hasMatch(href)) continue;
+    if (match.start > cursor) {
+      segments.add(MarkdownPlainText(text.substring(cursor, match.start)));
+    }
+    segments.add(MarkdownLink(text: href, href: href));
+    cursor = match.start + href.length;
+  }
+  if (segments.isEmpty) return [MarkdownPlainText(text)];
+  if (cursor < text.length) segments.add(MarkdownPlainText(text.substring(cursor)));
+  return segments;
+}
+
+/// Splits [text] into plain and link segments per the render grammar,
+/// including bare `http(s)://` URL autolinking after the markdown pass.
+List<MarkdownTextSegment> splitMarkdownLinks(String text) {
+  final markdownSegments = <MarkdownTextSegment>[];
   var cursor = 0;
   for (final match in _markdownLinkRe.allMatches(text)) {
     final raw = match.group(0)!;
     final label = match.group(1) ?? '';
     final href = match.group(2) ?? '';
     if (match.start > cursor) {
-      segments.add(MarkdownPlainText(text.substring(cursor, match.start)));
+      markdownSegments.add(MarkdownPlainText(text.substring(cursor, match.start)));
     }
     final safeHref = _linkableHref(href);
     if (safeHref != null) {
-      segments.add(MarkdownLink(text: label, href: safeHref));
+      markdownSegments.add(MarkdownLink(text: label, href: safeHref));
     } else {
-      segments.add(MarkdownPlainText(raw));
+      markdownSegments.add(MarkdownPlainText(raw));
     }
     cursor = match.end;
   }
-  if (segments.isEmpty) return [MarkdownPlainText(text)];
-  if (cursor < text.length) {
-    segments.add(MarkdownPlainText(text.substring(cursor)));
+  if (markdownSegments.isEmpty) {
+    markdownSegments.add(MarkdownPlainText(text));
+  } else if (cursor < text.length) {
+    markdownSegments.add(MarkdownPlainText(text.substring(cursor)));
   }
-  return segments;
+  return [
+    for (final segment in markdownSegments)
+      if (segment is MarkdownLink) segment else ..._splitBareUrls(segment.text),
+  ];
 }

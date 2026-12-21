@@ -56,6 +56,7 @@
 import {
   BorderStyle,
   Document,
+  ExternalHyperlink,
   HeadingLevel,
   HighlightColor,
   Packer,
@@ -67,6 +68,7 @@ import {
   WidthType,
 } from "docx";
 import type { IParagraphOptions, IRunOptions } from "docx";
+import { splitMarkdownLinks } from "@notees/domain";
 import type { TextMark } from "@notees/protocol";
 
 import type {
@@ -115,10 +117,33 @@ const PAGE_MARGIN_TWIPS = 1440;
  * `text` — docx text nodes are plain character data, so there is no markup
  * breakout to escape against (unlike HTML's element/attribute contexts).
  */
-function renderSpan(span: ExportSpan): TextRun[] {
+function renderSpan(span: ExportSpan): Array<TextRun | ExternalHyperlink> {
   switch (span.kind) {
-    case "text":
-      return [new TextRun(markedRunOptions(span.text, span.marks))];
+    case "link":
+      return [
+        new ExternalHyperlink({
+          link: span.href,
+          children: span.children.flatMap((child): TextRun[] =>
+            child.kind === "text"
+              ? [new TextRun({ ...markedRunOptions(child.text, child.marks), style: "Hyperlink" })]
+              : renderSpan(child).filter((r): r is TextRun => r instanceof TextRun),
+          ),
+        }),
+      ];
+    case "text": {
+      const segments = splitMarkdownLinks(span.text);
+      if (segments.length === 1 && segments[0]?.kind === "text") {
+        return [new TextRun(markedRunOptions(span.text, span.marks))];
+      }
+      return segments.map((segment) =>
+        segment.kind === "link"
+          ? new ExternalHyperlink({
+              link: segment.href,
+              children: [new TextRun({ ...markedRunOptions(segment.text, span.marks), style: "Hyperlink" })],
+            })
+          : new TextRun(markedRunOptions(segment.text, span.marks)),
+      );
+    }
     case "hardBreak":
       // `break` prepends a line break to the (empty) run — a real <w:br/>.
       return [new TextRun({ break: 1, text: "" })];
@@ -143,7 +168,7 @@ function renderSpan(span: ExportSpan): TextRun[] {
 
 /** Marks → run properties: bold/italics/strike are native; highlight maps to
  * the word highlight color set; code switches the font to Courier New. */
-function markedRunOptions(text: string, marks: readonly TextMark[]): ConstructorParameters<typeof TextRun>[0] {
+function markedRunOptions(text: string, marks: readonly TextMark[]): IRunOptions & { text: string } {
   return {
     text,
     ...(marks.includes("bold") ? { bold: true } : {}),
@@ -154,7 +179,7 @@ function markedRunOptions(text: string, marks: readonly TextMark[]): Constructor
   };
 }
 
-function renderSpans(spans: readonly ExportSpan[]): TextRun[] {
+function renderSpans(spans: readonly ExportSpan[]): Array<TextRun | ExternalHyperlink> {
   return spans.flatMap(renderSpan);
 }
 

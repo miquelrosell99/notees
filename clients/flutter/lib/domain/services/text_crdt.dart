@@ -25,22 +25,108 @@ int compareElementIds(TextElementId a, TextElementId b) {
   return 0;
 }
 
+const List<String> builtinMarks = ['bold', 'italic', 'strike', 'highlight', 'code'];
+typedef MarkVersion = (int, int, String);
+typedef MarkRegisterMap = Map<String, Map<String, dynamic>>;
+
+bool _sameMark(dynamic a, dynamic b) {
+  if (a is String || b is String) return a == b;
+  final left = (a as Map).cast<String, dynamic>();
+  final right = (b as Map).cast<String, dynamic>();
+  if (left['type'] != right['type']) return false;
+  if (left['type'] == 'link') return left['href'] == right['href'];
+  final lv = left['verb'] is String ? left['verb'] : 'schema:${(left['verb'] as Map)['propertySchemaId']}';
+  final rv = right['verb'] is String ? right['verb'] : 'schema:${(right['verb'] as Map)['propertySchemaId']}';
+  return lv == rv && jsonEncode(left['metadata']) == jsonEncode(right['metadata']);
+}
+
+String _markFamily(dynamic mark) => mark is String ? mark : mark['type'] as String;
+
+int _markRank(dynamic mark) {
+  if (mark is String) return builtinMarks.indexOf(mark);
+  return builtinMarks.length + (mark['type'] == 'link' ? 0 : 1);
+}
+
+List<dynamic>? normalizeMarks(List<dynamic>? marks) {
+  if (marks == null || marks.isEmpty) return null;
+  final sorted = List<dynamic>.from(marks)..sort((a, b) => _markRank(a).compareTo(_markRank(b)));
+  final out = <dynamic>[];
+  for (final mark in sorted) {
+    if (out.isEmpty || !_sameMark(out.last, mark)) out.add(mark);
+  }
+  return out.isEmpty ? null : out;
+}
+
 bool _sameMarks(List<dynamic>? a, List<dynamic>? b) {
-  final left = a ?? const [];
-  final right = b ?? const [];
+  final left = normalizeMarks(a) ?? const [];
+  final right = normalizeMarks(b) ?? const [];
   if (left.length != right.length) return false;
   for (var i = 0; i < left.length; i++) {
-    if (left[i] != right[i]) return false;
+    if (!_sameMark(left[i], right[i])) return false;
   }
   return true;
 }
 
-bool sameTextAtom(TextAtom a, TextAtom b) {
+bool _sameAtomContent(TextAtom a, TextAtom b) {
   if (a['kind'] != b['kind']) return false;
-  if (a['kind'] == 'text') {
-    return a['char'] == b['char'] && _sameMarks(a['marks'] as List?, b['marks'] as List?);
-  }
+  if (a['kind'] == 'text') return a['char'] == b['char'];
   return jsonEncode(a['token']) == jsonEncode(b['token']);
+}
+
+bool sameTextAtom(TextAtom a, TextAtom b) {
+  if (!_sameAtomContent(a, b)) return false;
+  return a['kind'] != 'text' || _sameMarks(a['marks'] as List?, b['marks'] as List?);
+}
+
+List<dynamic> _upsertMark(List<dynamic> marks, dynamic mark) {
+  final family = _markFamily(mark);
+  return normalizeMarks([...marks.where((m) => _markFamily(m) != family), mark])!;
+}
+
+List<dynamic> _removeMark(List<dynamic> marks, String family) =>
+    marks.where((m) => _markFamily(m) != family).toList();
+
+List<dynamic>? effectiveTextMarks(List<dynamic>? baseMarks, MarkRegisterMap? regs) {
+  var out = List<dynamic>.from(baseMarks ?? const []);
+  for (final entry in (regs ?? const {}).entries) {
+    final value = entry.value['value'];
+    if (entry.key == 'link' || entry.key == 'verb') {
+      out = value == null ? _removeMark(out, entry.key) : _upsertMark(out, {'type': entry.key, ...(value as Map).cast<String, dynamic>()});
+    } else {
+      out = value == false || value == null ? _removeMark(out, entry.key) : _upsertMark(out, entry.key);
+    }
+  }
+  return normalizeMarks(out);
+}
+
+int compareMarkVersions(MarkVersion a, MarkVersion? b) {
+  if (b == null) return 1;
+  if (a.$1 != b.$1) return a.$1 < b.$1 ? -1 : 1;
+  if (a.$2 != b.$2) return a.$2 < b.$2 ? -1 : 1;
+  if (a.$3 != b.$3) return a.$3.compareTo(b.$3) < 0 ? -1 : 1;
+  return 0;
+}
+
+MarkVersion markVersionOf(Map<String, dynamic> entry) {
+  final v = entry['version'] as List;
+  return ((v[0] as num).toInt(), (v[1] as num).toInt(), v[2] as String);
+}
+
+void applyMarkRegistersToElement(TextElement el, List<Map<String, dynamic>> ops, MarkVersion version) {
+  if (el.atom['kind'] != 'text') return;
+  final regs = <String, Map<String, dynamic>>{...(el.markRegs ?? const {})};
+  for (final op in ops) {
+    final key = op['key'] as String;
+    if (compareMarkVersions(version, regs[key] == null ? null : markVersionOf(regs[key]!)) > 0) {
+      regs[key] = {'value': op['value'], 'version': [version.$1, version.$2, version.$3]};
+    }
+  }
+  el.markRegs = regs.isEmpty ? null : regs;
+}
+
+String serializeMarkRegisters(MarkRegisterMap regs) {
+  final keys = regs.keys.toList()..sort();
+  return jsonEncode({for (final k in keys) k: regs[k]});
 }
 
 List<TextAtom> contentAstToAtoms(ContentAst ast) {
@@ -61,18 +147,20 @@ List<TextAtom> contentAstToAtoms(ContentAst ast) {
 }
 
 class TextElement {
-  TextElement({required this.id, required this.origin, required this.atom, this.deleted = false});
+  TextElement({required this.id, required this.origin, required this.atom, this.deleted = false, this.markRegs});
 
   final TextElementId id;
   final TextElementId? origin;
   final TextAtom atom;
   bool deleted;
+  MarkRegisterMap? markRegs;
 
   Map<String, dynamic> toJson() => {
         'id': [id.$1, id.$2, id.$3],
         'origin': origin == null ? null : [origin!.$1, origin!.$2, origin!.$3],
         'atom': atom,
         'deleted': deleted,
+        if (markRegs != null) 'markRegs': markRegs,
       };
 
   static TextElement fromJson(Map<String, dynamic> json) {
@@ -85,6 +173,7 @@ class TextElement {
           : ((rawOrigin[0] as num).toInt(), rawOrigin[1] as String, (rawOrigin[2] as num).toInt()),
       atom: (json['atom'] as Map).cast<String, dynamic>(),
       deleted: json['deleted'] == true,
+      markRegs: (json['markRegs'] as Map?)?.map((k, v) => MapEntry(k as String, (v as Map).cast<String, dynamic>())),
     );
   }
 }
@@ -95,12 +184,14 @@ class TextCrdtState {
     required this.baseAst,
     required this.baseAnchors,
     required this.elements,
+    this.pendingMarks = const {},
   });
 
   final int lamport;
   final ContentAst baseAst;
   final List<TextElementId> baseAnchors;
   final List<TextElement> elements;
+  final Map<String, MarkRegisterMap> pendingMarks;
 
   String toJson() => jsonEncode({
         'v': textCrdtStateVersion,
@@ -108,6 +199,7 @@ class TextCrdtState {
         'baseAst': baseAst,
         'baseAnchors': [for (final a in baseAnchors) [a.$1, a.$2, a.$3]],
         'elements': [for (final el in elements) el.toJson()],
+        if (pendingMarks.isNotEmpty) 'pendingMarks': pendingMarks,
       });
 
   static TextCrdtState fromJson(String raw) {
@@ -124,6 +216,9 @@ class TextCrdtState {
       elements: [
         for (final e in data['elements'] as List) TextElement.fromJson((e as Map).cast<String, dynamic>()),
       ],
+      pendingMarks: ((data['pendingMarks'] as Map?) ?? const {}).map(
+        (k, v) => MapEntry(k as String, (v as Map).map((mk, mv) => MapEntry(mk as String, (mv as Map).cast<String, dynamic>()))),
+      ),
     );
   }
 }
@@ -195,7 +290,7 @@ ContentAst materializeOrderedElements(List<TextElement> orderedLive) {
       out.add((el.atom['token'] as Map).cast<String, dynamic>());
       continue;
     }
-    final marks = (el.atom['marks'] as List?)?.isNotEmpty == true ? el.atom['marks'] as List : null;
+    final marks = effectiveTextMarks(el.atom['marks'] as List?, el.markRegs);
     if (out.isNotEmpty && out.last['type'] == 'text' && _sameMarks(out.last['marks'] as List?, marks)) {
       out.last['text'] = '${out.last['text']}${el.atom['char']}';
     } else {
@@ -213,10 +308,15 @@ TextCrdtState applyTextMerge(
   TextCrdtState? existing,
   ContentAst currentAst,
   Map<String, dynamic> payload,
-  String replicaId,
-) {
+  String replicaId, {
+  ({int physical, int logical}) hlc = (physical: 0, logical: 0),
+}) {
   final st = existing ?? seedTextState(currentAst);
   final byId = {for (final el in st.elements) elementKey(el.id): el};
+  final pending = <String, MarkRegisterMap>{
+    for (final e in st.pendingMarks.entries) e.key: {...e.value},
+  };
+  final version = (hlc.physical, hlc.logical, replicaId);
   final batchLamport = (payload['lamport'] as num).toInt();
   var lamport = st.lamport > batchLamport ? st.lamport : batchLamport;
   for (final rawEdit in payload['edits'] as List) {
@@ -229,6 +329,27 @@ TextCrdtState applyTextMerge(
       }
       continue;
     }
+    if (edit['type'] == 'mark') {
+      for (final rawTarget in edit['targets'] as List) {
+        final t = (rawTarget as List).cast<dynamic>();
+        final key = elementKey(((t[0] as num).toInt(), t[1] as String, (t[2] as num).toInt()));
+        final ops = (edit['ops'] as List).map((e) => (e as Map).cast<String, dynamic>()).toList();
+        final el = byId[key];
+        if (el != null) {
+          applyMarkRegistersToElement(el, ops, version);
+        } else {
+          final regs = <String, Map<String, dynamic>>{...(pending[key] ?? const {})};
+          for (final op in ops) {
+            final mk = op['key'] as String;
+            if (compareMarkVersions(version, regs[mk] == null ? null : markVersionOf(regs[mk]!)) > 0) {
+              regs[mk] = {'value': op['value'], 'version': [version.$1, version.$2, version.$3]};
+            }
+          }
+          pending[key] = regs;
+        }
+      }
+      continue;
+    }
     final rawAfter = edit['after'] as List?;
     TextElementId? origin = rawAfter == null
         ? null
@@ -238,7 +359,12 @@ TextCrdtState applyTextMerge(
       final id = (batchLamport, replicaId, index);
       final key = elementKey(id);
       if (!byId.containsKey(key)) {
-        final el = TextElement(id: id, origin: origin, atom: (atoms[index] as Map).cast<String, dynamic>());
+        final el = TextElement(
+          id: id,
+          origin: origin,
+          atom: (atoms[index] as Map).cast<String, dynamic>(),
+          markRegs: pending.remove(key),
+        );
         st.elements.add(el);
         byId[key] = el;
       }
@@ -250,6 +376,7 @@ TextCrdtState applyTextMerge(
     baseAst: st.baseAst,
     baseAnchors: st.baseAnchors,
     elements: orderTextElements(st.elements),
+    pendingMarks: pending,
   );
 }
 
@@ -307,5 +434,6 @@ TextCrdtState spliceTextUpdate(
     baseAst: nextAst,
     baseAnchors: anchors,
     elements: orderTextElements(st.elements),
+    pendingMarks: st.pendingMarks,
   );
 }

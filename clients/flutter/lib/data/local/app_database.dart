@@ -100,7 +100,7 @@ class AppDatabase {
       return factory.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 50,
+          version: 51,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
         ),
@@ -115,7 +115,7 @@ class AppDatabase {
       return ffi.databaseFactoryFfi.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 50,
+          version: 51,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
         ),
@@ -123,7 +123,7 @@ class AppDatabase {
     }
     return openDatabase(
       path,
-      version: 50,
+      version: 51,
       password: encryptionPassword,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -181,6 +181,7 @@ class AppDatabase {
     await _migrateV48(db);
     await _migrateV49(db);
     await _createNodeAsset(db);
+    await _migrateV51(db);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -335,6 +336,16 @@ class AppDatabase {
     if (oldVersion < 50) {
       await _createNodeAsset(db);
     }
+    if (oldVersion < 51) {
+      await _migrateV51(db);
+    }
+  }
+
+  /// v51 — per-element LWW mark registers + pending out-of-order mark edits
+  /// (lockstep with `@notees/store` v44).
+  Future<void> _migrateV51(Database db) async {
+    await _addColumnIfMissing(db, 'node_text_crdt', 'mark_regs', 'TEXT');
+    await _addColumnIfMissing(db, 'node_text_crdt_state', 'pending_marks', 'TEXT');
   }
 
   /// v49 — verified-replay watermark + crash-safe rebuild flag on
@@ -2120,6 +2131,7 @@ class AppDatabase {
     await _migrateV46(db);
     await _createPendingAsset(db);
     await _createTextCrdt(db);
+    await _migrateV51(db);
     await _migrateV48(db);
     await _migrateV49(db);
     await _createNodeAsset(db);

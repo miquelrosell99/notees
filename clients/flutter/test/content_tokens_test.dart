@@ -252,12 +252,15 @@ void main() {
       }
     });
 
-    test('unclosed brackets and label newlines stay literal text', () {
+    test('unclosed markdown brackets stay literal while their bare URL autolinks', () {
       final segments = splitMarkdownLinks('[unclosed](https://a.example');
-      expect(segments.single.text, '[unclosed](https://a.example');
-      // A newline inside the label is not a link either.
+      expect(segments, hasLength(2));
+      expect((segments[0] as MarkdownPlainText).text, '[unclosed](');
+      expect((segments[1] as MarkdownLink).href, 'https://a.example');
       final broken = splitMarkdownLinks('[two\nlines](https://a.example)');
-      expect(broken.single.text, '[two\nlines](https://a.example)');
+      expect(broken, hasLength(3));
+      expect((broken[0] as MarkdownPlainText).text, '[two\nlines](');
+      expect((broken[1] as MarkdownLink).href, 'https://a.example');
     });
 
     test('adjacent and multiple links split correctly', () {

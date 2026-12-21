@@ -310,6 +310,8 @@ function renderMarkedText(text: string, marks: readonly TextMark[], atLineStart:
 
 function renderSpan(span: ExportSpan, atLineStart: boolean): string {
   switch (span.kind) {
+    case "link":
+      return `[${renderSpans(span.children)}](${renderHref(span.href)})`;
     case "text": {
       // Markdown links live INSIDE text runs (the retired external_link
       // token's replacement — SCHEMA.md render grammar): link segments

@@ -333,6 +333,81 @@ class OperationPayloads {
     });
   }
 
+  static const _builtinMarks = {'bold', 'italic', 'strike', 'highlight', 'code'};
+
+  static void _validateVerbValue(Object? verb, Object? metadata) {
+    if (verb is String) {
+      if (verb.isEmpty || verb.length > 128) throw const FormatException('verb string out of range');
+    } else if (verb is Map<String, dynamic>) {
+      _strict(verb, {'propertySchemaId'});
+      _uuid(verb, 'propertySchemaId');
+    } else {
+      throw const FormatException('verb must be a string or {propertySchemaId}');
+    }
+    if (metadata != null) {
+      if (metadata is! Map<String, dynamic>) throw const FormatException('metadata must be an object');
+      _strict(metadata, {'locator', 'candidateSpans'});
+      final locator = metadata['locator'];
+      if (locator != null && (locator is! String || locator.length > 1024)) {
+        throw const FormatException('metadata locator must be a string <= 1024 chars');
+      }
+      final spans = metadata['candidateSpans'];
+      if (spans != null &&
+          (spans is! List || spans.length > 64 || spans.any((s) => s is! String || s.isEmpty))) {
+        throw const FormatException('metadata candidateSpans must be <= 64 non-empty strings');
+      }
+    }
+  }
+
+  static void _validateTextMark(Object? mark) {
+    if (mark is String) {
+      if (!_builtinMarks.contains(mark)) throw FormatException('unknown text mark $mark');
+      return;
+    }
+    if (mark is! Map<String, dynamic>) throw const FormatException('text mark must be an object');
+    if (mark['type'] == 'link') {
+      _strict(mark, {'type', 'href'});
+      final href = mark['href'];
+      if (href is! String || href.isEmpty || href.length > 4096) {
+        throw const FormatException('link mark href must be a 1..4096 char string');
+      }
+    } else if (mark['type'] == 'verb') {
+      _strict(mark, {'type', 'verb', 'metadata'});
+      _validateVerbValue(mark['verb'], mark['metadata']);
+    } else {
+      throw const FormatException('unknown parameterized text mark type');
+    }
+  }
+
+  static void _validateMarkEditOp(Object? rawOp) {
+    if (rawOp is! Map<String, dynamic>) throw const FormatException('mark op must be an object');
+    _strict(rawOp, {'key', 'value'});
+    final key = rawOp['key'];
+    final value = rawOp['value'];
+    if (key is String && _builtinMarks.contains(key)) {
+      if (value is! bool) throw FormatException('boolean mark $key requires a boolean value');
+      return;
+    }
+    if (key == 'link') {
+      if (value == null) return;
+      if (value is! Map<String, dynamic>) throw const FormatException('link op requires {href} or null');
+      _strict(value, {'href'});
+      final href = value['href'];
+      if (href is! String || href.isEmpty || href.length > 4096) {
+        throw const FormatException('link op href must be a 1..4096 char string');
+      }
+      return;
+    }
+    if (key == 'verb') {
+      if (value == null) return;
+      if (value is! Map<String, dynamic>) throw const FormatException('verb op requires {verb, metadata?} or null');
+      _strict(value, {'verb', 'metadata'});
+      _validateVerbValue(value['verb'], value['metadata']);
+      return;
+    }
+    throw FormatException('unknown mark op key $key');
+  }
+
   static void _validateTextAtom(Object? rawAtom) {
     if (rawAtom is! Map<String, dynamic>) {
       throw const FormatException('text atom must be an object');
@@ -342,6 +417,13 @@ class OperationPayloads {
       final char = rawAtom['char'];
       if (char is! String || char.runes.length != 1) {
         throw const FormatException('text atom char must be one Unicode code point');
+      }
+      final marks = rawAtom['marks'];
+      if (marks != null) {
+        if (marks is! List) throw const FormatException('atom marks must be a list');
+        for (final mark in marks) {
+          _validateTextMark(mark);
+        }
       }
     } else if (rawAtom['kind'] == 'token') {
       _strict(rawAtom, {'kind', 'token'});
@@ -1404,6 +1486,22 @@ class OperationPayloads {
             }
             for (final target in targets) {
               _validateElementId(target);
+            }
+          } else if (type == 'mark') {
+            _strict(rawEdit, {'type', 'targets', 'ops'});
+            final targets = rawEdit['targets'];
+            if (targets is! List || targets.isEmpty || targets.length > 100000) {
+              throw const FormatException('mark targets must be a non-empty list (<= 100000)');
+            }
+            for (final target in targets) {
+              _validateElementId(target);
+            }
+            final ops = rawEdit['ops'];
+            if (ops is! List || ops.isEmpty || ops.length > 16) {
+              throw const FormatException('mark ops must be a non-empty list (<= 16)');
+            }
+            for (final op in ops) {
+              _validateMarkEditOp(op);
             }
           } else {
             throw const FormatException('unknown object.text.merge edit type');

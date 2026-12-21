@@ -608,7 +608,13 @@ List<String> _contentClassLinkIds(dynamic tokens) {
       throw const StoreError('$opType: class content is text-only; use object.update', opType);
     }
     final currentAst = (jsonDecode(node.name) as List).map((e) => (e as Map).cast<String, dynamic>()).toList();
-    final materialized = await _cache.applyTextMergeToStore(objectId, currentAst, payload, envelope.id);
+    final materialized = await _cache.applyTextMergeToStore(
+      objectId,
+      currentAst,
+      payload,
+      envelope.id,
+      hlc: (physical: envelope.hlc.physical, logical: envelope.hlc.logical),
+    );
     final serialized = AstBuilder.serialize(materialized);
     // Keep the structural LWW stamp untouched so a concurrent object.update still applies.
     await _cache.upsert(

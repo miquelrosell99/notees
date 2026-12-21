@@ -325,6 +325,8 @@ function renderMarkedText(text: string, marks: readonly TextMark[]): string {
 
 function renderSpan(span: ExportSpan): string {
   switch (span.kind) {
+    case "link":
+      return `<a href="${escapeHtml(span.href)}" rel="noreferrer">${renderSpans(span.children)}</a>`;
     case "text": {
       // Markdown links live INSIDE text runs (SCHEMA.md render grammar):
       // link segments become real anchors; the stylesheet already prints

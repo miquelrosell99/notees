@@ -63,6 +63,7 @@ interface DocxParts {
   document: string;
   styles: string;
   numbering: string;
+  rels: string;
 }
 
 async function toDocx(node: ExportNode, ctx: ExportContext, options?: ExportOptions): Promise<DocxParts> {
@@ -76,6 +77,7 @@ async function toDocx(node: ExportNode, ctx: ExportContext, options?: ExportOpti
     document: decode("word/document.xml"),
     styles: decode("word/styles.xml"),
     numbering: decode("word/numbering.xml"),
+    rels: decode("word/_rels/document.xml.rels"),
   };
 }
 
@@ -276,14 +278,21 @@ describe("inline spans", () => {
     expect(document).toContain('<w:t xml:space="preserve"> (p. 42)</w:t>');
   });
 
-  it("prints markdown link spans in text verbatim (the docx link convention)", async () => {
-    const node = page("aaaaaaaa-0000-4000-8000-000000000027", "link", [
+  it("renders markdown link spans and semantic link marks as real Word hyperlinks", async () => {
+    const legacy = await toDocx(page("aaaaaaaa-0000-4000-8000-000000000027", "link", [
       { type: "text", text: "[a site](https://example.com/a?b=1&c=2)" },
-    ]);
-    const { document } = await toDocx(node, makeCtx());
-    // docx text nodes are plain character data — the markdown link rides
-    // verbatim (a real docx Hyperlink would need a relationship id).
-    expect(document).toContain("[a site](https://example.com/a?b=1&amp;c=2)");
+    ]), makeCtx());
+    expect(legacy.document).toContain("<w:hyperlink ");
+    expect(legacy.document).not.toContain("[a site](");
+    expect(legacy.rels).toContain('Target="https://example.com/a?b=1&amp;c=2"');
+
+    const semantic = await toDocx(page("aaaaaaaa-0000-4000-8000-000000000028", "semantic", [
+      { type: "text", text: "the " },
+      { type: "text", text: "API docs", marks: ["bold", { type: "link", href: "https://example.com/docs" }] },
+    ]), makeCtx());
+    expect(semantic.document).toContain("<w:hyperlink ");
+    expect(semantic.document).toContain('w:val="Hyperlink"');
+    expect(semantic.rels).toContain('Target="https://example.com/docs"');
   });
 
   it("maps math to the $expression$ text", async () => {

@@ -14,9 +14,16 @@ void main() {
 
   test('object.text.merge golden vectors converge across every delivery permutation', () async {
     sqfliteFfiInit();
-    final fixture = jsonDecode(
-      File('test/fixtures/wire/object-text-merge.json').readAsStringSync(),
-    ) as Map<String, dynamic>;
+    for (final fixtureName in ['object-text-merge.json', 'object-text-mark-merge.json']) {
+      await _checkMergeFixture(fixtureName);
+    }
+  });
+}
+
+Future<void> _checkMergeFixture(String fixtureName) async {
+  final fixture = jsonDecode(
+    File('test/fixtures/wire/$fixtureName').readAsStringSync(),
+  ) as Map<String, dynamic>;
     final expected = (fixture['expectedContent'] as Map).cast<String, dynamic>();
     final byNode = <String, List<OperationEnvelope>>{};
     for (final raw in fixture['envelopes'] as List) {
@@ -62,11 +69,16 @@ void main() {
 
         var pure = seedTextState((create.payload['contentAst'] as List?)?.map((e) => (e as Map).cast<String, dynamic>()).toList() ?? []);
         for (final env in order) {
-          pure = applyTextMerge(pure, materializeText(pure), env.payload, env.id);
+          pure = applyTextMerge(
+            pure,
+            materializeText(pure),
+            env.payload,
+            env.id,
+            hlc: (physical: env.hlc.physical, logical: env.hlc.logical),
+          );
         }
         expect(materializeText(pure), expected[entry.key]);
         await db.close();
       }
     }
-  });
 }

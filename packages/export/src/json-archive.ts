@@ -161,6 +161,17 @@ function edgesOf(node: ExportNode): JsonArchiveEdge[] {
               : { kind: "typedLink", verb: null, schemaId: token.verb.propertySchemaId },
           );
           break;
+        case "text":
+          for (const mark of token.marks ?? []) {
+            if (typeof mark === "object" && mark.type === "verb") {
+              edges.push(
+                typeof mark.verb === "string"
+                  ? { kind: "typedLink", verb: mark.verb, schemaId: null }
+                  : { kind: "typedLink", verb: null, schemaId: mark.verb.propertySchemaId },
+              );
+            }
+          }
+          break;
         case "asset_ref":
           edges.push({ kind: "asset", assetId: token.assetId });
           break;

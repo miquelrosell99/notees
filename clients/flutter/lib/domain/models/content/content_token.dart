@@ -61,7 +61,7 @@ class TextToken extends ContentToken {
   const TextToken({required this.text, this.marks = const []});
 
   final String text;
-  final List<String> marks;
+  final List<dynamic> marks;
 
   @override
   String get type => 'text';
@@ -78,8 +78,7 @@ class TextToken extends ContentToken {
   factory TextToken.fromJson(Map<String, dynamic> json) => TextToken(
     text: json['text'] as String? ?? '',
     marks: ((json['marks'] as List<dynamic>?) ?? const [])
-        .cast<String>()
-        .where(kContentMarks.contains)
+        .where((m) => (m is String && kContentMarks.contains(m)) || m is Map)
         .toList(),
   );
 }

@@ -193,6 +193,8 @@ function renderMarkedText(text: string, marks: readonly TextMark[]): string {
 
 function renderSpan(span: ExportSpan): string {
   switch (span.kind) {
+    case "link":
+      return `\\href{${escapeLatex(span.href)}}{${renderSpans(span.children)}}`;
     case "text": {
       // Markdown links live INSIDE text runs (SCHEMA.md render grammar):
       // link segments become \href hyperlinks (hyperref rides the preamble).

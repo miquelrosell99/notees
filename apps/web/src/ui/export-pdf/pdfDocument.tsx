@@ -25,7 +25,7 @@
  * .toBlob()` (renderPdf.ts) drives the real renderer in the browser.
  */
 
-import { Document, Image, Page, Path, StyleSheet, Svg, Text, View, Polyline, Rect } from "@react-pdf/renderer";
+import { Document, Image, Link, Page, Path, StyleSheet, Svg, Text, View, Polyline, Rect } from "@react-pdf/renderer";
 import type { ReactElement } from "react";
 
 import type {
@@ -215,6 +215,12 @@ function PdfSpan({ span, styles, theme, chrome }: { span: ExportSpan; styles: St
     return <Text style={style}>{span.text}</Text>;
   }
   switch (span.kind) {
+    case "link":
+      return (
+        <Link src={span.href} style={{ color: theme.colors.accent, textDecoration: "underline" }}>
+          <PdfSpans spans={span.children} styles={styles} theme={theme} chrome={chrome} />
+        </Link>
+      );
     case "hardBreak":
       return <Text>{"\n"}</Text>;
     case "mention": {

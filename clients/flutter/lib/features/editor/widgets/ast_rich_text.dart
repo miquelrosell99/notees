@@ -113,15 +113,48 @@ class AstRichText extends StatelessWidget {
     switch (token['type']) {
       case 'text':
         final text = token['text'] as String? ?? '';
-        // Markdown links live INSIDE text runs (the retired external_link
-        // token's replacement — SCHEMA.md render grammar): split at render
-        // time, linkable hrefs become tappable anchors, anything else stays
-        // literal text.
-        final markedBase = _applyMarks(
-          base,
-          ((token['marks'] as List<dynamic>?) ?? const []).cast<String>(),
-          colors,
-        );
+        final rawMarks = (token['marks'] as List<dynamic>?) ?? const [];
+        final booleanMarks = [
+          for (final mark in rawMarks)
+            if (mark is String) mark,
+        ];
+        final markedBase = _applyMarks(base, booleanMarks, colors);
+        String? semanticHref;
+        String? semanticVerb;
+        for (final mark in rawMarks) {
+          if (mark is Map) {
+            if (mark['type'] == 'link' && mark['href'] is String) semanticHref = mark['href'] as String;
+            if (mark['type'] == 'verb') {
+              final v = mark['verb'];
+              semanticVerb = v is String ? v : '${(v as Map)['propertySchemaId']}';
+            }
+          }
+        }
+        if (semanticHref != null) {
+          return [
+            TextSpan(
+              text: text,
+              style: markedBase.copyWith(
+                color: colors.primary,
+                decoration: TextDecoration.underline,
+              ),
+              recognizer: TapGestureRecognizer()..onTap = () => onExternalLinkTap?.call(semanticHref!),
+            ),
+          ];
+        }
+        if (semanticVerb != null) {
+          return [
+            TextSpan(
+              text: text,
+              style: base.copyWith(
+                decoration: TextDecoration.underline,
+                decorationColor: colors.tertiary,
+                color: colors.tertiary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ];
+        }
         return [
           for (final segment in splitMarkdownLinks(text))
             if (segment is MarkdownLink)

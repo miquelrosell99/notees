@@ -25,6 +25,10 @@ import {
   isRangeDatetimeValue,
   isRuleContent,
   isValidTimeOfDay,
+  linkMarkOf,
+  normalizeExternalHref,
+  removeTextMark,
+  verbMarkOf,
 } from "@notees/domain";
 
 import type { ExportOptions, ResolvedExportOptions } from "./options.js";
@@ -166,6 +170,7 @@ export interface ExportContext {
 /** Inline-scale content, names resolved at build time. */
 export type ExportSpan =
   | { kind: "text"; text: string; marks: readonly TextMark[] }
+  | { kind: "link"; href: string; children: ExportSpan[] }
   | { kind: "hardBreak" }
   | {
       kind: "mention";
@@ -600,10 +605,10 @@ function buildBlocks(
   for (const token of ast) {
     if (token.type === "quote") {
       flush();
-      out.push({ kind: "quote", spans: token.children.map((child) => buildSpan(child, ctx, options)) });
+      out.push({ kind: "quote", spans: buildSpans(token.children, ctx, options) });
     } else if (token.type === "heading") {
       flush();
-      out.push({ kind: "heading", spans: token.children.map((child) => buildSpan(child, ctx, options)) });
+      out.push({ kind: "heading", spans: buildSpans(token.children, ctx, options) });
     } else if (token.type === "asset_ref") {
       flush();
       if (!assetRefs.includes(token.assetId)) assetRefs.push(token.assetId);
@@ -644,7 +649,7 @@ function buildBlocks(
       // (a thematic-break export kind rides the same post-lockstep slice).
       flush();
     } else {
-      spans.push(buildSpan(token as InlineToken, ctx, options));
+      spans.push(...buildSpans([token as InlineToken], ctx, options));
     }
   }
   flush();
@@ -705,6 +710,55 @@ function resolveEmbedLink(
   const target = ctx.linkTarget?.(nodeId);
   if (target === undefined) return undefined;
   return { name: normalizeInlineName(refNameOf(ctx, options, nodeId) ?? nodeId), path: target.path };
+}
+
+function buildSpans(tokens: readonly InlineToken[], ctx: ExportContext, options: ResolvedExportOptions): ExportSpan[] {
+  const out: ExportSpan[] = [];
+  let i = 0;
+  while (i < tokens.length) {
+    const token = tokens[i]!;
+    if (token.type === "text") {
+      const link = linkMarkOf(token.marks);
+      if (link !== undefined && normalizeExternalHref(link.href, "parse") !== null) {
+        const children: ExportSpan[] = [];
+        while (i < tokens.length) {
+          const next = tokens[i]!;
+          if (next.type !== "text" || linkMarkOf(next.marks)?.href !== link.href) break;
+          const stripped = removeTextMark(next.marks, "link");
+          const verb = verbMarkOf(stripped);
+          if (verb !== undefined) {
+            const locator = verb.metadata?.locator;
+            children.push({
+              kind: "typedLink",
+              verb: normalizeInlineName(renderVerb(verb.verb, ctx, options)),
+              text: next.text,
+              locator: locator === undefined ? null : normalizeInlineName(String(locator)),
+            });
+          } else {
+            children.push({ kind: "text", text: next.text, marks: stripped });
+          }
+          i += 1;
+        }
+        out.push({ kind: "link", href: link.href, children });
+        continue;
+      }
+      const verb = verbMarkOf(token.marks);
+      if (verb !== undefined) {
+        const locator = verb.metadata?.locator;
+        out.push({
+          kind: "typedLink",
+          verb: normalizeInlineName(renderVerb(verb.verb, ctx, options)),
+          text: token.text,
+          locator: locator === undefined ? null : normalizeInlineName(String(locator)),
+        });
+        i += 1;
+        continue;
+      }
+    }
+    out.push(buildSpan(token, ctx, options));
+    i += 1;
+  }
+  return out;
 }
 
 function buildSpan(token: InlineToken, ctx: ExportContext, options: ResolvedExportOptions): ExportSpan {

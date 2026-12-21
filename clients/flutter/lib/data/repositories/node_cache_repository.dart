@@ -237,19 +237,20 @@ class NodeCacheRepository {
     );
   }
 
-  /// RGA sequence-CRDT projection for `object.text.merge` (incremental rows, DB v47).
-  Future<({int lamport, ContentAst baseAst, List<TextElementId> baseAnchors})?> _readTextCrdtHeader(
+  /// RGA sequence-CRDT projection for `object.text.merge` (incremental rows, DB v51).
+  Future<({int lamport, ContentAst baseAst, List<TextElementId> baseAnchors, Map<String, MarkRegisterMap> pendingMarks})?> _readTextCrdtHeader(
     String nodeUuid,
   ) async {
     final db = await _database.database;
     final rows = await db.query(
       'node_text_crdt_state',
-      columns: ['lamport', 'base_ast', 'base_anchors'],
+      columns: ['lamport', 'base_ast', 'base_anchors', 'pending_marks'],
       where: 'node_id = ?',
       whereArgs: [nodeUuid],
     );
     if (rows.isEmpty) return null;
     final row = rows.first;
+    final rawPending = row['pending_marks'] as String?;
     return (
       lamport: (row['lamport'] as num).toInt(),
       baseAst: (jsonDecode(row['base_ast'] as String) as List).map((e) => (e as Map).cast<String, dynamic>()).toList(),
@@ -257,6 +258,11 @@ class NodeCacheRepository {
         for (final a in jsonDecode(row['base_anchors'] as String) as List)
           ((a[0] as num).toInt(), a[1] as String, (a[2] as num).toInt()),
       ],
+      pendingMarks: rawPending == null
+          ? <String, MarkRegisterMap>{}
+          : (jsonDecode(rawPending) as Map).map(
+              (k, v) => MapEntry(k as String, (v as Map).map((mk, mv) => MapEntry(mk as String, (mv as Map).cast<String, dynamic>()))),
+            ),
     );
   }
 
@@ -264,14 +270,20 @@ class NodeCacheRepository {
     String nodeUuid,
     int lamport,
     ContentAst baseAst,
-    List<TextElementId> baseAnchors,
-  ) async {
+    List<TextElementId> baseAnchors, {
+    Map<String, MarkRegisterMap> pendingMarks = const {},
+  }) async {
     final db = await _database.database;
+    final sortedPending = <String, dynamic>{};
+    for (final k in pendingMarks.keys.toList()..sort()) {
+      sortedPending[k] = jsonDecode(serializeMarkRegisters(pendingMarks[k]!));
+    }
     await db.insert('node_text_crdt_state', {
       'node_id': nodeUuid,
       'lamport': lamport,
       'base_ast': jsonEncode(baseAst),
       'base_anchors': jsonEncode([for (final a in baseAnchors) [a.$1, a.$2, a.$3]]),
+      'pending_marks': pendingMarks.isEmpty ? null : jsonEncode(sortedPending),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
@@ -280,17 +292,19 @@ class NodeCacheRepository {
     TextElementId id,
     TextElementId? origin,
     TextAtom atom,
-    bool deleted,
-  ) async {
+    bool deleted, {
+    MarkRegisterMap? markRegs,
+  }) async {
     final db = await _database.database;
     await db.rawInsert(
       'INSERT INTO node_text_crdt '
-      '(node_id, elem_key, lamport, replica, idx, origin_key, atom_json, deleted, origin_known) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1) '
+      '(node_id, elem_key, lamport, replica, idx, origin_key, atom_json, deleted, origin_known, mark_regs) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?) '
       'ON CONFLICT(node_id, elem_key) DO UPDATE SET '
       'origin_key = excluded.origin_key, origin_known = 1, '
       'deleted = CASE WHEN node_text_crdt.origin_known = 0 THEN node_text_crdt.deleted ELSE excluded.deleted END, '
-      'atom_json = CASE WHEN node_text_crdt.origin_known = 0 THEN NULL ELSE excluded.atom_json END',
+      'atom_json = CASE WHEN node_text_crdt.origin_known = 0 THEN NULL ELSE excluded.atom_json END, '
+      'mark_regs = CASE WHEN node_text_crdt.origin_known = 0 THEN NULL ELSE excluded.mark_regs END',
       [
         nodeUuid,
         elementKey(id),
@@ -300,6 +314,7 @@ class NodeCacheRepository {
         origin == null ? null : elementKey(origin),
         deleted ? null : jsonEncode(atom),
         deleted ? 1 : 0,
+        !deleted && markRegs != null ? serializeMarkRegisters(markRegs) : null,
       ],
     );
   }
@@ -317,7 +332,7 @@ class NodeCacheRepository {
     final db = await _database.database;
     final key = elementKey(target);
     final changed = await db.rawUpdate(
-      'UPDATE node_text_crdt SET deleted = 1, atom_json = NULL WHERE node_id = ? AND elem_key = ?',
+      'UPDATE node_text_crdt SET deleted = 1, atom_json = NULL, mark_regs = NULL WHERE node_id = ? AND elem_key = ?',
       [nodeUuid, key],
     );
     if (changed == 0) {
@@ -334,7 +349,7 @@ class NodeCacheRepository {
     final db = await _database.database;
     final liveRows = await db.query(
       'node_text_crdt',
-      columns: ['elem_key', 'lamport', 'replica', 'idx', 'origin_key', 'atom_json'],
+      columns: ['elem_key', 'lamport', 'replica', 'idx', 'origin_key', 'atom_json', 'mark_regs'],
       where: 'node_id = ? AND deleted = 0',
       whereArgs: [nodeUuid],
     );
@@ -342,11 +357,15 @@ class NodeCacheRepository {
     final byKey = <String, TextElement>{};
     for (final row in liveRows) {
       final originKey = row['origin_key'] as String?;
+      final rawRegs = row['mark_regs'] as String?;
       byKey[row['elem_key'] as String] = TextElement(
         id: ((row['lamport'] as num).toInt(), row['replica'] as String, (row['idx'] as num).toInt()),
         origin: originKey == null ? null : _parseElementKey(originKey),
         atom: (jsonDecode(row['atom_json'] as String) as Map).cast<String, dynamic>(),
         deleted: false,
+        markRegs: rawRegs == null
+            ? null
+            : (jsonDecode(rawRegs) as Map).map((k, v) => MapEntry(k as String, (v as Map).cast<String, dynamic>())),
       );
     }
     for (final row in liveRows) {
@@ -381,16 +400,62 @@ class NodeCacheRepository {
     String nodeUuid,
     ContentAst currentAst,
     Map<String, dynamic> payload,
-    String replicaId,
-  ) async {
+    String replicaId, {
+    ({int physical, int logical}) hlc = (physical: 0, logical: 0),
+  }) async {
     await seedTextCrdtIfMissing(nodeUuid, currentAst);
     final header = (await _readTextCrdtHeader(nodeUuid))!;
+    final pending = <String, MarkRegisterMap>{for (final e in header.pendingMarks.entries) e.key: {...e.value}};
+    final version = (hlc.physical, hlc.logical, replicaId);
+    final db = await _database.database;
     final batchLamport = (payload['lamport'] as num).toInt();
     for (final rawEdit in payload['edits'] as List) {
       final edit = (rawEdit as Map).cast<String, dynamic>();
       if (edit['type'] == 'delete') {
         for (final rawTarget in edit['targets'] as List) {
           await _tombstoneTextElement(nodeUuid, ((rawTarget[0] as num).toInt(), rawTarget[1] as String, (rawTarget[2] as num).toInt()));
+        }
+        continue;
+      }
+      if (edit['type'] == 'mark') {
+        for (final rawTarget in edit['targets'] as List) {
+          final t = (rawTarget as List).cast<dynamic>();
+          final eid = ((t[0] as num).toInt(), t[1] as String, (t[2] as num).toInt());
+          final key = elementKey(eid);
+          final rows = await db.query(
+            'node_text_crdt',
+            columns: ['mark_regs', 'deleted'],
+            where: 'node_id = ? AND elem_key = ?',
+            whereArgs: [nodeUuid, key],
+          );
+          final ops = (edit['ops'] as List).map((e) => (e as Map).cast<String, dynamic>()).toList();
+          if (rows.isEmpty) {
+            final regs = <String, Map<String, dynamic>>{...(pending[key] ?? const {})};
+            for (final op in ops) {
+              final mk = op['key'] as String;
+              if (compareMarkVersions(version, regs[mk] == null ? null : markVersionOf(regs[mk]!)) > 0) {
+                regs[mk] = {'value': op['value'], 'version': [version.$1, version.$2, version.$3]};
+              }
+            }
+            pending[key] = regs;
+          } else if ((rows.first['deleted'] as num).toInt() == 0) {
+            final rawRegs = rows.first['mark_regs'] as String?;
+            final el = TextElement(
+              id: eid,
+              origin: null,
+              atom: {'kind': 'text', 'char': ''},
+              markRegs: rawRegs == null
+                  ? null
+                  : (jsonDecode(rawRegs) as Map).map((k, v) => MapEntry(k as String, (v as Map).cast<String, dynamic>())),
+            );
+            applyMarkRegistersToElement(el, ops, version);
+            await db.update(
+              'node_text_crdt',
+              {'mark_regs': el.markRegs == null ? null : serializeMarkRegisters(el.markRegs!)},
+              where: 'node_id = ? AND elem_key = ?',
+              whereArgs: [nodeUuid, key],
+            );
+          }
         }
         continue;
       }
@@ -401,12 +466,13 @@ class NodeCacheRepository {
       final atoms = edit['atoms'] as List;
       for (var index = 0; index < atoms.length; index++) {
         final id = (batchLamport, replicaId, index);
-        await _insertTextElement(nodeUuid, id, origin, (atoms[index] as Map).cast<String, dynamic>(), false);
+        final queued = pending.remove(elementKey(id));
+        await _insertTextElement(nodeUuid, id, origin, (atoms[index] as Map).cast<String, dynamic>(), false, markRegs: queued);
         origin = id;
       }
     }
     final nextLamport = header.lamport > batchLamport ? header.lamport : batchLamport;
-    await _writeTextCrdtHeader(nodeUuid, nextLamport, header.baseAst, header.baseAnchors);
+    await _writeTextCrdtHeader(nodeUuid, nextLamport, header.baseAst, header.baseAnchors, pendingMarks: pending);
     return materializeNodeText(nodeUuid);
   }
 
@@ -521,7 +587,7 @@ class NodeCacheRepository {
     final header = await db.query('node_text_crdt_state', where: 'node_id = ?', whereArgs: [nodeUuid]);
     final elements = await db.query(
       'node_text_crdt',
-      columns: ['elem_key', 'origin_key', 'atom_json', 'deleted', 'origin_known'],
+      columns: ['elem_key', 'origin_key', 'atom_json', 'deleted', 'origin_known', 'mark_regs'],
       where: 'node_id = ?',
       whereArgs: [nodeUuid],
       orderBy: 'elem_key',
