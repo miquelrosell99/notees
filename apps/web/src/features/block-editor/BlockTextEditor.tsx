@@ -218,7 +218,7 @@ import {
 } from "react";
 
 import type { ContentAst, Mark, PresenceClientFrame, RemotePresence } from "@notees/protocol";
-import { applyMark as domainApplyMark, chainNodeIds, decodeInlineMarkdown, deriveDisplayName, linkMarkOf, normalizeExternalHref, parseDateNodeId, removeMark as domainRemoveMark, rendersAsInlineBlock, SYSTEM_CLASS_UUIDS, verbMarkOf } from "@notees/domain";
+import { applyMark as domainApplyMark, chainNodeIds, decodeInlineMarkdown, deriveDisplayName, isAtLinkTrailingEdge, linkMarkOf, normalizeExternalHref, parseDateNodeId, removeMark as domainRemoveMark, rendersAsInlineBlock, SYSTEM_CLASS_UUIDS, verbMarkOf } from "@notees/domain";
 import { uuidv7 } from "uuidv7";
 
 import { parentlessBlockResolverOf } from "../../ui/renderStateLabel.js";
@@ -462,6 +462,7 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
   );
   const [linkUrl, setLinkUrl] = useState<{ start: number; end: number; top: number; left: number; initialHref?: string } | null>(null);
   const storedLinkExitRef = useRef(false);
+  const storedLinkExitAtRef = useRef<number | null>(null);
   /**
    * The slash /date calendar pick (null = closed): the draft offset where
    * the trigger text sat (the mention inserts there) + the caret's viewport
@@ -570,6 +571,7 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
     // candidateSpans on every typed_link mark (record-don't-resolve).
     const next = withCandidateSpans(applyTextEdit(current, draft, resolveClassName, resolveMentionName, { storedLinkExit: storedLinkExitRef.current }));
     storedLinkExitRef.current = false;
+    storedLinkExitAtRef.current = null;
     if (JSON.stringify(next) === JSON.stringify(current)) return;
     committedRef.current = next;
     sendPresenceRef.current?.(true);
@@ -710,6 +712,13 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
   // document (selectionchange does not bubble) for the whole edit session.
   const syncSelectionUi = useCallback(() => {
     const el = spanRef.current;
+    if (storedLinkExitAtRef.current !== null) {
+      const caret = el === null ? null : caretOffset(el);
+      if (caret !== storedLinkExitAtRef.current) {
+        storedLinkExitRef.current = false;
+        storedLinkExitAtRef.current = null;
+      }
+    }
     const range = el === null ? null : selectionOffsets(el);
     if (range === null || range.start === range.end) {
       setActiveMarks([]);
@@ -1609,6 +1618,8 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
     const state = linkUrl;
     if (state === null) return;
     setLinkUrl(null);
+    storedLinkExitRef.current = false;
+    storedLinkExitAtRef.current = null;
     const base = applyTextEdit(committedRef.current, draftRef.current, resolveClassName, resolveMentionName);
     const next = domainRemoveMark(base, state.start, state.end, "link", resolveClassName, resolveMentionName);
     commitAst(next, state.end);
@@ -2328,6 +2339,15 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
         const caret = el === null ? null : caretOffset(el);
         if (el !== null && caret !== null) {
           const base = applyTextEdit(committedRef.current, draftRef.current, resolveClassName, resolveMentionName);
+          // Trailing-edge exit gesture: plain Right arrow at the outer end of
+          // a link keeps the caret in place and sets local stored-mark exit
+          // so the next typed character does not join the link.
+          if (event.key === "ArrowRight" && isAtLinkTrailingEdge(base, caret, resolveClassName, resolveMentionName)) {
+            event.preventDefault();
+            storedLinkExitRef.current = true;
+            storedLinkExitAtRef.current = caret;
+            return;
+          }
           const atoms = editableAtoms(base, resolveClassName, resolveMentionName);
           // Shift+arrows are TEXT SELECTION: they extend across a pill
           // boundary like any other range (the boundary-only selection

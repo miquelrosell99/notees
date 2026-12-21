@@ -223,6 +223,29 @@ export function resolveInsertionMarks(
   return previousMarks.filter((m): m is Mark => typeof m === "string");
 }
 
+/** True when `pos` sits at the outer trailing edge of a contiguous link-marked range. */
+export function isAtLinkTrailingEdge(
+  ast: readonly unknown[],
+  pos: number,
+  resolveClassName?: ClassNameResolver,
+  resolveMentionName?: MentionNameResolver,
+): boolean {
+  const spans = markProseSpans(ast, resolveClassName, resolveMentionName);
+  let endHref: string | null = null;
+  let nextHref: string | null = null;
+  for (const span of spans) {
+    const token = ast[span.tokenIndex] as ContentToken;
+    if (token.type !== "text") continue;
+    if (span.end === pos && span.end > span.start) endHref = linkMarkOf(token.marks)?.href ?? null;
+    if (span.start === pos) {
+      nextHref = linkMarkOf(token.marks)?.href ?? null;
+      break;
+    }
+  }
+  if (endHref === null) return false;
+  return nextHref !== endHref;
+}
+
 /** Marks shared by every text run the range covers (drives toolbar active state). */
 export function marksOnRange(
   ast: readonly unknown[],

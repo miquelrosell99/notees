@@ -9,6 +9,7 @@ import {
   applyMark,
   decodeInlineMarkdown,
   encodeInlineMarkdown,
+  isAtLinkTrailingEdge,
   flattenAstToMarkdown,
   normalizeAst,
   normalizeExternalHref,
@@ -174,4 +175,20 @@ describe("canonical Markdown interchange codec (rich-text-marks.json)", () => {
       expect(resolveInsertionMarks(vector.ast, vector.pos, vector.options)).toEqual(vector.expectedMarks);
     });
   }
+
+  it("isAtLinkTrailingEdge is true only at the outer end of a contiguous link range", () => {
+    const link = { type: "link", href: "https://example.com/a" } as const;
+    const ast: ContentAst = [
+      { type: "text", text: "see " },
+      { type: "text", text: "the ", marks: [link] },
+      { type: "text", text: "API", marks: ["bold", link] },
+      { type: "text", text: " guide", marks: [link] },
+      { type: "text", text: " now" },
+    ];
+    expect(isAtLinkTrailingEdge(ast, 4)).toBe(false);   // link start
+    expect(isAtLinkTrailingEdge(ast, 8)).toBe(false);   // internal boundary between link runs
+    expect(isAtLinkTrailingEdge(ast, 11)).toBe(false);  // internal boundary between link runs
+    expect(isAtLinkTrailingEdge(ast, 17)).toBe(true);   // outer end of "the API guide" link
+    expect(isAtLinkTrailingEdge(ast, 21)).toBe(false);  // plain prose end
+  });
 });
