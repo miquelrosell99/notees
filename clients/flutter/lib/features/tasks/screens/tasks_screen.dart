@@ -10,6 +10,7 @@ import '../../../core/constants/system.dart';
 import '../../../core/routing/router.dart';
 import '../../../data/models/node.dart';
 import '../../../data/repositories/node_repository.dart';
+import '../../../domain/models/relay/operation_payloads.dart';
 import '../../../domain/models/search_filters.dart';
 import '../../../domain/services/occurrence_service.dart';
 import '../../../domain/services/task_completion.dart';
@@ -483,7 +484,7 @@ class _TasksScreenState extends State<TasksScreen> {
   }
 
 
-  Future<OccurrenceScope?> _pickOccurrenceScope() {
+  Future<OccurrenceScope?> _pickOccurrenceScope({bool move = false}) {
     return showModalBottomSheet<OccurrenceScope>(
       context: context,
       showDragHandle: true,
@@ -495,27 +496,41 @@ class _TasksScreenState extends State<TasksScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
               child: Text(
-                'Delete recurring task',
+                move ? 'Move recurring task' : 'Delete recurring task',
                 style: Theme.of(sheetContext).textTheme.titleLarge,
               ),
             ),
             ListTile(
-              key: const ValueKey('occurrence-delete-one'),
+              key: ValueKey('occurrence-${move ? 'move' : 'delete'}-one'),
               title: const Text('Only this event'),
-              subtitle: const Text('Only this day is removed.'),
+              subtitle: Text(
+                move
+                    ? 'This day detaches into its own task.'
+                    : 'Only this day is removed.',
+              ),
               onTap: () => Navigator.of(sheetContext).pop(OccurrenceScope.one),
             ),
             ListTile(
-              key: const ValueKey('occurrence-delete-following'),
+              key: ValueKey(
+                'occurrence-${move ? 'move' : 'delete'}-following',
+              ),
               title: const Text('This and following events'),
-              subtitle: const Text('The series ends before this day.'),
+              subtitle: Text(
+                move
+                    ? 'The series splits at this day.'
+                    : 'The series ends before this day.',
+              ),
               onTap: () =>
                   Navigator.of(sheetContext).pop(OccurrenceScope.following),
             ),
             ListTile(
-              key: const ValueKey('occurrence-delete-all'),
+              key: ValueKey('occurrence-${move ? 'move' : 'delete'}-all'),
               title: const Text('All events'),
-              subtitle: const Text('The whole series moves to trash.'),
+              subtitle: Text(
+                move
+                    ? 'The whole series moves.'
+                    : 'The whole series moves to trash.',
+              ),
               onTap: () => Navigator.of(sheetContext).pop(OccurrenceScope.all),
             ),
           ],
@@ -597,17 +612,72 @@ class _TasksScreenState extends State<TasksScreen> {
     }
   }
 
-  String _isoToday() {
-    final now = DateTime.now();
-    return '${now.year.toString().padLeft(4, '0')}-'
-        '${now.month.toString().padLeft(2, '0')}-'
-        '${now.day.toString().padLeft(2, '0')}';
+  String _isoToday() => _isoDate(DateTime.now());
+
+  String _isoDate(DateTime date) {
+    return '${date.year.toString().padLeft(4, '0')}-'
+        '${date.month.toString().padLeft(2, '0')}-'
+        '${date.day.toString().padLeft(2, '0')}';
   }
 
   Future<void> _snoozeTask(Node task) async {
     final picked = await _pickDate(title: 'Change due date');
-    if (picked == null) return;
-    await _setTaskDueDate(task, picked);
+    if (picked == null || !mounted) return;
+    final auth = context.read<AuthProvider>();
+    if (auth.dio == null) return;
+    final repo = _repo(context);
+    final occurrences = OccurrenceService(repo);
+    final recurring = await occurrences.recurrenceOf(task.uuid);
+    if (recurring == null || (_segment != TaskSegment.today && !_focusMode)) {
+      await _setTaskDueDate(task, picked);
+      return;
+    }
+    if (!mounted) return;
+    final scope = await _pickOccurrenceScope(move: true);
+    if (scope == null) return;
+    try {
+      final result = await occurrences.move(
+        task.uuid,
+        _isoToday(),
+        _isoDate(picked),
+        scope,
+      );
+      if (!mounted) return;
+      final message = switch (result.kind) {
+        OccurrenceMoveKind.detached => 'Occurrence detached',
+        OccurrenceMoveKind.split => 'Series split',
+        OccurrenceMoveKind.moved => 'Series moved',
+      };
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () async {
+              await auth.syncService!.undoJournal.undo();
+              if (result.nodeId != null) {
+                await auth.syncService!.emitLocal(
+                  opType: 'object.delete',
+                  payload: OperationPayloads.objectDelete(
+                    objectId: result.nodeId!,
+                    permanent: true,
+                  ),
+                  affectedNodeIds: [result.nodeId!],
+                );
+              }
+              if (mounted) await _loadTasks();
+            },
+          ),
+        ),
+      );
+      await _loadTasks();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not move occurrence: $error')),
+        );
+      }
+    }
   }
 
   Future<void> _setTaskDueDate(Node task, DateTime date) async {

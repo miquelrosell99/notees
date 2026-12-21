@@ -1995,6 +1995,131 @@ Future<void> main() async {
       );
     });
 
+    await step('occurrence move scopes', () async {
+      if (serverMode) return;
+      final repo = NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      );
+      final id = Uuid7.generate();
+      final today = await repo.getOrCreateDailyJournal(DateTime.now());
+      await auth.syncService!.emitLocal(
+        opType: 'object.create',
+        payload: OperationPayloads.objectCreate(
+          objectId: id,
+          classIds: const [SystemClassUuids.task],
+          name: 'Occurrence move probe',
+        ),
+        affectedNodeIds: [id],
+      );
+      await auth.syncService!.setPropertyValue(
+        objectId: id,
+        propertySchemaId: SystemPropertyUuids.taskScheduled,
+        value: {'nodeId': today.uuid},
+      );
+      await auth.syncService!.setPropertyValue(
+        objectId: id,
+        propertySchemaId: SystemPropertyUuids.repeat,
+        value: 'RRULE:FREQ=DAILY',
+      );
+      final iso = DateFormat('yyyy-MM-dd').format(DateTime.now());
+      final tomorrow = DateTime.now().add(const Duration(days: 1));
+      final tomorrowIso = DateFormat('yyyy-MM-dd').format(tomorrow);
+      Future<void> moveProbe() async {
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Occurrence move probe')),
+          maxSteps: 100,
+          waitingFor: 'the recurring move row',
+        );
+        await tester.drag(
+          find.text('Occurrence move probe').first,
+          const Offset(500, 0),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.text('${tomorrow.day}').last);
+        await waitUntil(
+          tester,
+          () => tester.any(find.byKey(const ValueKey('occurrence-move-one'))),
+          waitingFor: 'the occurrence move scope sheet',
+        );
+      }
+      Future<void> undo([String? createdCopyId]) async {
+        await auth.syncService!.undoJournal.undo();
+        if (createdCopyId != null) {
+          await auth.syncService!.emitLocal(
+            opType: 'object.delete',
+            payload: OperationPayloads.objectDelete(
+              objectId: createdCopyId,
+              permanent: true,
+            ),
+            affectedNodeIds: [createdCopyId],
+          );
+        }
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      Future<dynamic> metadata() async => (await repo
+              .fetchEffectiveProperties(id))
+          .singleWhere((row) => row.propertySchemaId == SystemPropertyUuids.repeat)
+          .metadata;
+
+      await ensureNav(tester);
+      GoRouter.of(shellContext(tester)).push(Routes.tasks);
+      await moveProbe();
+      await pause('02s2-occurrence-move', size: '390x844');
+      await tester.tap(find.byKey(const ValueKey('occurrence-move-one')));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(exdatesOf(await metadata()), [iso]);
+      final copies = await repo.searchNodes('Occurrence move probe');
+      expect(copies, hasLength(2));
+      final detached = copies.singleWhere((node) => node.uuid != id);
+      final detachedRows = await repo.fetchEffectiveProperties(detached.uuid);
+      expect(
+        detachedRows.where(
+          (row) =>
+              row.propertySchemaId == SystemPropertyUuids.repeat &&
+              row.source == 'authored',
+        ),
+        isEmpty,
+      );
+      expect(
+        detachedRows.singleWhere(
+          (row) => row.propertySchemaId == SystemPropertyUuids.taskScheduled,
+        ).value['nodeId'],
+        dayUuidFromIsoDate(tomorrowIso),
+      );
+      await undo(detached.uuid);
+      expect(exdatesOf(await metadata()), isEmpty);
+      expect(await repo.getCachedNode(detached.uuid), isNull);
+
+      await moveProbe();
+      await tester.tap(find.byKey(const ValueKey('occurrence-move-following')));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(
+        (await repo.fetchEffectiveProperties(id)).singleWhere(
+          (row) => row.propertySchemaId == SystemPropertyUuids.taskScheduled,
+        ).value['nodeId'],
+        dayUuidFromIsoDate(tomorrowIso),
+      );
+      await undo();
+      GoRouter.of(shellContext(tester)).pushReplacement(Routes.tasks);
+      await moveProbe();
+      await tester.tap(find.byKey(const ValueKey('occurrence-move-all')));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(
+        (await repo.fetchEffectiveProperties(id)).singleWhere(
+          (row) => row.propertySchemaId == SystemPropertyUuids.taskScheduled,
+        ).value['nodeId'],
+        dayUuidFromIsoDate(tomorrowIso),
+      );
+      await undo();
+      await auth.syncService!.emitLocal(
+        opType: 'object.delete',
+        payload: OperationPayloads.objectDelete(objectId: id, permanent: true),
+        affectedNodeIds: [id],
+      );
+    });
+
     if (env['NOTEES_AUDIT_RECURRENCE_ONLY'] == '1' ||
         env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1') {
       expect(

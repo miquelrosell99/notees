@@ -131,4 +131,98 @@ void main() {
     );
     expect((await sync.getCachedNode(id))!.isArchived, isTrue);
   });
+
+  test('only this event detaches an ordinary occurrence and excludes its original day', () async {
+    final id = await recurringTask();
+    final result = await service.move(
+      id,
+      '2026-01-03',
+      '2026-01-10',
+      OccurrenceScope.one,
+    );
+    expect(result.kind, OccurrenceMoveKind.detached);
+    final exceptionId = result.nodeId!;
+    expect(exdatesOf(await repeatMetadata(id)), ['2026-01-03']);
+    final exception = await sync.getCachedNode(exceptionId);
+    expect(exception!.displayName, 'Daily task');
+    expect(exception.classesUuid, contains(SystemClassUuids.task));
+    final rows = await repo.fetchEffectiveProperties(exceptionId);
+    expect(
+      rows.where(
+        (row) =>
+            row.propertySchemaId == SystemPropertyUuids.repeat &&
+            row.source == 'authored',
+      ),
+      isEmpty,
+    );
+    final date = rows.singleWhere(
+      (row) => row.propertySchemaId == SystemPropertyUuids.taskScheduled,
+    );
+    expect(date.value['nodeId'], dayUuidFromIsoDate('2026-01-10'));
+  });
+
+  test('following splits the series and moves future exdates to the continuation', () async {
+    final id = await recurringTask();
+    await sync.setPropertyValue(
+      objectId: id,
+      propertySchemaId: SystemPropertyUuids.repeat,
+      value: 'RRULE:FREQ=DAILY',
+      metadata: const {
+        'exdates': ['2026-01-20'],
+        'completedOccurrences': ['2026-01-02'],
+      },
+    );
+    final result = await service.move(
+      id,
+      '2026-01-03',
+      '2026-01-10',
+      OccurrenceScope.following,
+    );
+    expect(result.kind, OccurrenceMoveKind.split);
+    expect(recurrenceUntilOf(await repeatMetadata(id)), '2026-01-02');
+    final continuationRows = await repo.fetchEffectiveProperties(result.nodeId!);
+    final repeat = continuationRows.singleWhere(
+      (row) => row.propertySchemaId == SystemPropertyUuids.repeat,
+    );
+    expect(repeat.value, 'RRULE:FREQ=DAILY');
+    expect(exdatesOf(repeat.metadata), ['2026-01-20']);
+    expect(completedOccurrencesOf(repeat.metadata), isEmpty);
+    expect(recurrenceUntilOf(repeat.metadata), isNull);
+  });
+
+  test('all scope and following at the anchor move the series date', () async {
+    final anchor = await recurringTask();
+    final degenerate = await service.move(
+      anchor,
+      '2026-01-01',
+      '2026-01-05',
+      OccurrenceScope.following,
+    );
+    expect(degenerate.kind, OccurrenceMoveKind.moved);
+    expect(degenerate.nodeId, isNull);
+    var rows = await repo.fetchEffectiveProperties(anchor);
+    expect(
+      rows.singleWhere(
+        (row) => row.propertySchemaId == SystemPropertyUuids.taskScheduled,
+      ).value['nodeId'],
+      dayUuidFromIsoDate('2026-01-05'),
+    );
+
+    final all = await recurringTask();
+    final moved = await service.move(
+      all,
+      '2026-01-03',
+      '2026-01-10',
+      OccurrenceScope.all,
+    );
+    expect(moved.kind, OccurrenceMoveKind.moved);
+    expect(moved.nodeId, isNull);
+    rows = await repo.fetchEffectiveProperties(all);
+    expect(
+      rows.singleWhere(
+        (row) => row.propertySchemaId == SystemPropertyUuids.taskScheduled,
+      ).value['nodeId'],
+      dayUuidFromIsoDate('2026-01-10'),
+    );
+  });
 }
