@@ -300,24 +300,47 @@ if (lockedBanner) {
 // a page titled "2018/09" carrying the marker "20180900". A fresh or
 // campaign-reset test workspace has none — create it through the app's own
 // UI when absent, so the smoke passes on any disposable workspace state.
+const findOracleRow = () =>
+  page.locator(".nt-palette-item").filter({ hasText: "2018/09" }).filter({ hasNotText: /^Create/ }).first();
+
 await page.keyboard.press("Control+k");
 const seedBox = page.getByPlaceholder(/search/i).first();
 await seedBox.waitFor({ timeout: 15_000 });
 await seedBox.fill("20180900");
 await page.waitForTimeout(1500);
-const seedHit = page.locator(".nt-palette-item", { hasText: "2018/09" }).first();
+const seedHit = findOracleRow();
 if (await seedHit.count() > 0) {
   console.log("fixture page present — no seeding needed");
   await page.keyboard.press("Escape").catch(() => {});
 } else {
   console.log("fixture absent — seeding the 2018/09 oracle page via the palette");
   await seedBox.fill("2018/09");
-  await page.waitForTimeout(600);
-  await page.keyboard.press("Enter"); // the "Create page …" row
-  await page.waitForTimeout(2000);     // create + editor focus
-  await page.keyboard.press("Enter");  // body block (the title keeps "2018/09")
+  await page.waitForTimeout(800);
+  const existingPageRow = findOracleRow();
+  if (await existingPageRow.count() > 0) {
+    await existingPageRow.click({ force: true });
+  } else {
+    // Click the explicit "Create page" row by name — blind Enter can land on
+    // the date-page row ("Create date page: September 2018") for this query.
+    await page
+      .locator(".nt-palette-item")
+      .filter({ hasText: /Create page "2018\/09"/ })
+      .first()
+      .click({ force: true });
+  }
+  await page.waitForTimeout(2000);
+  // Drive the real Add block button (native button role, accessible name
+  // "Add block" — the visible "+ Add block" text is overridden by aria-label)
+  // so the caret lands in a new body block, never in the page title editor
+  // (where Enter exits edit mode instead of adding a block).
+  const addBlockBtn = page.getByRole("button", { name: "Add block", exact: true }).first();
+  await addBlockBtn.click({ force: true });
+  await page.waitForTimeout(1000);
   await page.keyboard.type("20180900");
   await page.waitForTimeout(1000);
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => document.body.click());
+  await page.waitForTimeout(2000);
   // The create navigated to the new page and closed the palette — the search
   // phase below opens it fresh.
 }
