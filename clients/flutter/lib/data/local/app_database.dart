@@ -49,6 +49,24 @@ Future<void> migrateRelayOutboxV52(DatabaseExecutor db) async {
   );
 }
 
+/// v54 foreground/background sync mutual exclusion (S5): `sync_lease` — a
+/// single-row lease (`scope`, `owner`, monotonic `fencing_token`,
+/// `acquired_at`) arbitrating the foreground isolate and the Workmanager
+/// background isolate, which share this database. Foreground refresh always
+/// preempts (bumping the token); the background refuses while a foreign lease
+/// is fresh and steals a stale one (crash recovery). Guarded and idempotent
+/// for crash re-entry before user_version advances.
+Future<void> createSyncLeaseV54(DatabaseExecutor db) async {
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS sync_lease (
+      scope TEXT PRIMARY KEY,
+      owner TEXT NOT NULL,
+      fencing_token INTEGER NOT NULL,
+      acquired_at INTEGER NOT NULL
+    )
+  ''');
+}
+
 /// v53 remote materialization state — lockstep with `@notees/store` v45:
 /// - `pending_dependency` (durable remote NotFound parks; device-local,
 ///   never serialized into canonical checkpoints, never in `relay_operations`
@@ -246,7 +264,7 @@ class AppDatabase {
       return factory.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 53,
+          version: 54,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
         ),
@@ -261,7 +279,7 @@ class AppDatabase {
       return ffi.databaseFactoryFfi.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 53,
+          version: 54,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
         ),
@@ -269,7 +287,7 @@ class AppDatabase {
     }
     return openDatabase(
       path,
-      version: 53,
+      version: 54,
       password: encryptionPassword,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -329,6 +347,7 @@ class AppDatabase {
     await _createNodeAsset(db);
     await _migrateV51(db);
     await _migrateV53(db);
+    await createSyncLeaseV54(db);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -492,6 +511,9 @@ class AppDatabase {
     if (oldVersion < 53) {
       await _migrateV53(db);
     }
+    if (oldVersion < 54) {
+      await _migrateV54(db);
+    }
   }
 
   /// v52 — durable outbox error classes + explicit envelope_id index column
@@ -500,6 +522,8 @@ class AppDatabase {
   Future<void> _migrateV52(Database db) => migrateRelayOutboxV52(db);
 
   Future<void> _migrateV53(Database db) => migrateRemoteMaterializationV53(db);
+
+  Future<void> _migrateV54(Database db) => createSyncLeaseV54(db);
 
   /// v51 — per-element LWW mark registers + pending out-of-order mark edits
   /// (lockstep with `@notees/store` v44).
@@ -2303,6 +2327,7 @@ class AppDatabase {
     await _migrateV49(db);
     await _createNodeAsset(db);
     await _migrateV53(db);
+    await createSyncLeaseV54(db);
   }
 
   Future<int> enqueue(String method, String payload) async {

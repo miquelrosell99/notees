@@ -46,6 +46,7 @@ import {
 import { buildUndoCaptureSource } from "./client-undo.js";
 import { mapNode } from "./mappers.js";
 import type { ClientContext } from "./client-context.js";
+import { acquireWriterLock } from "./writer-lock.js";
 import { deriveDisplayName } from "@notees/domain";
 
 /** How long the workflow-rule listing is cached between applied batches. */
@@ -127,6 +128,9 @@ export class WorkspaceClientSync {
   private async prepareEngine(workspaceId: string): Promise<EnvelopeCrypto> {
     this.ctx.workspaceId = workspaceId;
     this.ctx.undoJournal.clear();
+    // S5: one writer per workspace across tabs — queue on the exclusive Web
+    // Lock before this worker becomes a writer (readers take no lock).
+    await acquireWriterLock(this.ctx, workspaceId);
     // E2EE-only: the engine seals the wire (encrypt at push, decrypt before
     // apply) and seals/opens snapshots under the workspace keyring's active epoch.
     const crypto = keyringCryptoProvider(await deserializeWorkspaceKeyring(this.ctx.keyring));

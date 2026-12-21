@@ -57,6 +57,10 @@ and the monorepo root's `docs/developers/development.md`.
    `envelopeCount`), and post-bootstrap lag warnings go to stderr via
    `onWarning` only. Shared `@notees/store`/`@notees/sync` code must never
    write to stdout (`console.warn`/`console.error` to stderr only). Unsent write
+   one-shot commands open private ephemeral projections (fresh temp-dir
+   store, full bootstrap per invocation, never `<state-dir>/stores/<ws>.db`);
+   persistent openers (serve/shell/sync/`--offline`) hold the cross-process
+   store lock (`store-lock.ts`, exclusive for serve, stale-pid steal). Write
    intent lives in `LocalWorkspace`'s separate durable outbox file
    `<state-dir>/outbox/<ws>.db` (`SqliteOutboxPersistence` passed as
    `SyncEngineOptions.outboxPersistence`) outside projection lifetime — owned
@@ -81,7 +85,12 @@ and the monorepo root's `docs/developers/development.md`.
    get`/`property list` carry the additive `valueShape` discovery hint;
    `object create --if-absent [--ignore-case]` is scoped find-or-create
    (exit 4 `details.candidates` on ambiguity); `object update --batch --stdin`
-   pre-validates all entries before any write. Shell
+   pre-validates all entries before any write. `notees mcp serve` (M1) is
+   the agent surface: stdio JSON-RPC (stdout 100% MCP frames only), a
+   private per-process store under `<state-dir>/mcp-stores/<ws>/proc-<pid>`
+   (never the serve/one-shot store), `startRealtime` acceleration,
+   `ensureFresh` on reads (verifiedAtSeq), one in-process write mutex, and
+   `dry_run` on every mutating tool (zero-write validation). Shell
    `submitOps`/`submitOp` return relay-acked `savedIds`/`savedCount` only.
    Object/children/list/search/query rows carry additive `linkTarget` +
    `titleKind` (`"link"` when content is a sole mention); `object get`/`children`/

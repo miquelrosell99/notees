@@ -10,6 +10,7 @@ import '../data/local/app_database.dart';
 import '../data/models/node.dart';
 import '../data/repositories/node_repository.dart';
 import '../data/repositories/server_repository.dart';
+import '../data/repositories/sync_lease_repository.dart';
 import '../domain/models/search_filters.dart';
 import '../domain/services/offline_queue.dart';
 import '../domain/services/pending_asset_service.dart';
@@ -102,6 +103,7 @@ void _backgroundSyncCallback() {
           dio: dio,
           syncService: syncService,
         ),
+        leases: SyncLeaseRepository(AppDatabase()),
       );
       await _updateWidgetData(prefs);
 
@@ -126,33 +128,54 @@ bool skipsLocalDbWork(SharedPreferences prefs) =>
 /// The periodic task's local-DB sequence, extracted for testing: offline
 /// queue → flush → pending-asset drain → pull. The drain runs after the
 /// flush (attach targets exist server-side) and before the pull.
+///
+/// S5 mutual exclusion: the sequence starts by acquiring the background
+/// lease — a fresh FOREIGN (foreground) lease defers the whole task (the
+/// foreground is syncing; overlapping flush/pull against one SQLite
+/// database is the race this prevents). After the flush, a fence check
+/// stops the run before the next DB-writing phase when a foreground
+/// refresh (or a stale-lease steal) invalidated this run's fencing token.
 @visibleForTesting
 Future<void> runPeriodicSync({
   required OfflineQueue queue,
   required SyncV2Service syncService,
   required PendingAssetService pendingAssets,
+  required SyncLeaseRepository leases,
 }) async {
+  final SyncLease? lease = await leases.acquireBackground();
+  if (lease == null) {
+    debugPrint('Background sync: foreground holds a fresh lease — deferring');
+    return;
+  }
   // Independent outcomes: a failure in one step never suppresses the pull
   // or asset drain. Order preserved: offline queue → flush → asset drain → pull.
   try {
-    await queue.process();
-  } on Object catch (e) {
-    debugPrint('Background sync: offline queue process failed: $e');
-  }
-  try {
-    await syncService.flushDetailed();
-  } on Object catch (e) {
-    debugPrint('Background sync: outbox flush failed: $e');
-  }
-  try {
-    await pendingAssets.drain(background: true);
-  } on Object catch (e) {
-    debugPrint('Background sync: pending asset drain failed: $e');
-  }
-  try {
-    await syncService.pull();
-  } on Object catch (e) {
-    debugPrint('Background sync: pull failed: $e');
+    try {
+      await queue.process();
+    } on Object catch (e) {
+      debugPrint('Background sync: offline queue process failed: $e');
+    }
+    try {
+      await syncService.flushDetailed();
+    } on Object catch (e) {
+      debugPrint('Background sync: outbox flush failed: $e');
+    }
+    if (await leases.fenceInvalid(lease.fencingToken)) {
+      debugPrint('Background sync: lease invalidated by foreground — stopping before the drain/pull');
+      return;
+    }
+    try {
+      await pendingAssets.drain(background: true);
+    } on Object catch (e) {
+      debugPrint('Background sync: pending asset drain failed: $e');
+    }
+    try {
+      await syncService.pull();
+    } on Object catch (e) {
+      debugPrint('Background sync: pull failed: $e');
+    }
+  } finally {
+    await leases.releaseBackground(lease.fencingToken);
   }
 }
 

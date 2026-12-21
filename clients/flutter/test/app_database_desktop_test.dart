@@ -19,7 +19,7 @@ void main() {
   setUpAll(() => debugDefaultTargetPlatformOverride = TargetPlatform.linux);
   tearDownAll(() => debugDefaultTargetPlatformOverride = null);
 
-  test('the desktop open path creates the v53 schema through ffi', () async {
+  test('the desktop open path creates the v54 schema through ffi', () async {
     // The test host reports linux — a desktop target must be "supported".
     expect(AppDatabase.isSupported, isTrue);
 
@@ -39,7 +39,7 @@ void main() {
     final db = AppDatabase();
     final database = await db.database;
     final version = await database.rawQuery('PRAGMA user_version');
-    expect(version.single['user_version'], 53);
+    expect(version.single['user_version'], 54);
 
     // Tables from the far end of the create ladder — every step ran.
     final tables = await database.rawQuery(

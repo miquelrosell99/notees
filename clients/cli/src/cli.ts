@@ -142,6 +142,7 @@ import { wordCacheDir, resolveWordStatics } from "./word/paths.js";
 import { startWordServe, type WordServeSession } from "./word/serve.js";
 import { openBridgeSession } from "./serve/session.js";
 import { runShell } from "./shell.js";
+import { runMcpServer } from "./mcp/server.js";
 import { canPrompt, confirm, promptLine, promptSecret, stdinIsTty } from "./prompt.js";
 import { cachedMasterKey, clearCachedMasterKey, defaultConfigPath, defaultStatePath, profileDefaults, serverState, updateProfileDefaults, updateServerState, type StoredCredential } from "./state.js";
 import { formatTable, readStdin } from "./util.js";
@@ -195,9 +196,12 @@ interface CommandContext {
    * The local-first content session (derived store + sync engine), opened
    * lazily on first content access — coordination-only commands (auth,
    * config, assets, property-schema CRUD, features, workflows) never pay
-   * for a sync cycle.
+   * for a sync cycle. One-shot commands open a PRIVATE ephemeral
+   * projection (S5: never the persistent `<state-dir>/stores/<ws>.db`);
+   * `notees shell` and `--offline` reads pass `{ persistent: true }` to own
+   * or read the durable projection instead.
    */
-  local(): Promise<LocalWorkspace>;
+  local(options?: { persistent?: boolean }): Promise<LocalWorkspace>;
   /** Barrier target from the most recent `ensureFresh`/`--live` verification (for `verifiedAtSeq`). */
   freshTarget?: import("@notees/sync").FreshnessTarget;
 }
@@ -6284,10 +6288,12 @@ function ctxOf(command: Command, options: { allowMissingKey?: boolean } = {}): C
     client,
     statePath,
     stateKey,
-    local(): Promise<LocalWorkspace> {
-      // One session per invocation: the resolved workspace id addresses the
-      // store file (<state-dir>/stores/<workspaceId>.db); the open runs the
-      // custody probe + a full sync cycle, so reads are fresh and the
+    local(localOptions?: { persistent?: boolean }): Promise<LocalWorkspace> {
+      // One session per invocation: one-shot commands open a private
+      // ephemeral projection (never the persistent store file a concurrent
+      // `notees serve` may own); `--offline` reads and `notees shell` pass
+      // `{ persistent: true }` to use the durable projection. The open runs
+      // the custody probe + a full sync cycle, so reads are fresh and the
       // durable unpushed backlog replays before anything else.
       if (localPromise === null) {
         localPromise = (async () => {
@@ -6300,6 +6306,7 @@ function ctxOf(command: Command, options: { allowMissingKey?: boolean } = {}): C
             statePath,
             stateKey,
             writeBarrier: opts.offline !== true,
+            ephemeral: localOptions?.persistent === true ? false : opts.offline !== true,
             ...(opts.verbose === true ? { verbose: true } : {}),
             onDiagnostic: (message) => {
               const io = (root.getOptionValue("__io") as CliIo | undefined) ?? defaultIo;
@@ -6954,6 +6961,7 @@ const HELP_ROWS: Record<string, { flags: string }> = {
   shell: { flags: "[script]" },
   export: { flags: "markdown · json · bibtex" },
   import: { flags: "bibtex · csl-json · zotero-rdf · koreader · logseq-db" },
+  mcp: { flags: "serve (MCP over stdio — agent-facing; private per-process store, dry_run on every mutating tool)" },
   source: { flags: "fetch-metadata <id> [--dry-run] · create --doi <doi> [--parent <id>] [--dry-run] [--update-existing|--create-anyway] [--yes] [--doi-list <file>|--batch] [--jobs <n>] [--stop-on-error] [--json]" },
   help: { flags: "<command> [subcommand]" },
 };
@@ -7843,9 +7851,11 @@ function buildProgram(): Command {
       await runShell({
         client: ctx.client,
         openLocal: async () => {
-          const local = await ctx.local();
-          // The shell reports acknowledgements through submitOps/submitOp
-          // (savedIds/savedCount) — no close-time write barrier here.
+          // The shell OWNS the persistent store across its commands — never
+          // an ephemeral projection (S5); it reports acknowledgements through
+          // submitOps/submitOp (savedIds/savedCount) — no close-time write
+          // barrier here.
+          const local = await ctx.local({ persistent: true });
           local.optOutWriteBarrier();
           return local;
         },
@@ -7856,6 +7866,18 @@ function buildProgram(): Command {
       });
     });
 
+  const mcpCmd = program.command("mcp").description("Model Context Protocol surfaces (agent-facing)");
+  mcpCmd
+    .command("serve")
+    .description(
+      "MCP server over stdio (Content-Length framed JSON-RPC; stdout is 100% MCP frames, logs on stderr). " +
+        "One workspace session per process with a private per-process store; custody via the CLI key chain. " +
+        "Reads verify freshness by default (verifiedAtSeq); every mutating tool accepts dry_run.",
+    )
+    .action(async (_options: object, command: Command) => {
+      const ctx = ctxOf(command);
+      await runMcpServer(ctx.client, ctx.statePath);
+    });
   const exportCmd = program.command("export").description("export operations");
   exportCmd
     .command("markdown")

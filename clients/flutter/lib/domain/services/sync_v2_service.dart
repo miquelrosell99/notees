@@ -18,6 +18,7 @@ import '../../data/models/node.dart';
 import '../../data/repositories/node_cache_repository.dart';
 import '../../data/repositories/relay_client.dart';
 import '../../data/repositories/relay_outbox_repository.dart';
+import '../../data/repositories/sync_lease_repository.dart';
 import '../../data/repositories/relay_ws_client.dart';
 import '../../data/repositories/sync_watermark_repository.dart';
 import '../models/node_history_entry.dart';
@@ -85,7 +86,9 @@ class SyncV2Service {
     this.onKeyEpochRotate,
     this.onDiagnostic,
     double Function()? outboxJitter,
-  }) : _database = database,
+    SyncLeaseRepository? leases,
+  })  : _leases = leases ?? SyncLeaseRepository(database),
+       _database = database,
        _catchUpLimit = catchUpLimit ?? 1000,
        _applySubBatchSize = applySubBatchSize ?? 0,
        _outbox = RelayOutboxRepository(database, jitter: outboxJitter),
@@ -99,6 +102,7 @@ class SyncV2Service {
        _snapshotSelfHealBehindOps = snapshotSelfHealBehindOps ?? 10000,
        _autoUploadGate = autoUploadGate ?? _allowAutoUpload;
 
+  final SyncLeaseRepository _leases;
   final AppDatabase _database;
   AppDatabase get database => _database;
   final RelayOutboxRepository _outbox;
@@ -696,7 +700,16 @@ class SyncV2Service {
   /// One independent sync cycle: push and pull always both run (push failure
   /// never skips pull, push error never hides pull error), reporting both
   /// outcomes explicitly on the returned record.
+  ///
+  /// Foreground sync activity refreshes the S5 mutual-exclusion lease, so a
+  /// Workmanager background isolate holding a run sees its fence invalidate
+  /// and stops before the next DB-writing phase.
   Future<SyncV2CycleResult> syncCycle() async {
+    try {
+      await _leases.refreshForeground();
+    } on Object {
+      // Lease refresh is advisory — a broken lease table must never block sync.
+    }
     OutboxFlushReport pushReport;
     try {
       pushReport = await flushDetailed();

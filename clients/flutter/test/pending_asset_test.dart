@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:notees/data/repositories/sync_lease_repository.dart';
 import 'package:notees/core/constants/system.dart';
 import 'package:notees/core/crypto/crypto_custody.dart';
 import 'package:notees/data/local/app_database.dart';
@@ -600,6 +601,7 @@ void main() {
         queue: OfflineQueue(database: database, syncService: syncService),
         syncService: syncService,
         pendingAssets: pending,
+        leases: SyncLeaseRepository(database),
       );
 
       expect(order, containsAllInOrder(['assets', 'pull']));

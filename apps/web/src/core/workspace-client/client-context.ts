@@ -125,6 +125,13 @@ export class ClientContext {
 
   workspaceId: string = DEFAULT_WORKSPACE_ID;
   engine: SyncEngine | null = null;
+  /**
+   * S5 single-writer ownership: the exclusive Web Lock (`notees:writer:<ws>`)
+   * held for this worker's writer lifetime. A second tab's writer waits on
+   * the same lock before preparing its engine; readers take no lock. Null in
+   * test environments without `navigator.locks`.
+   */
+  writerLockRelease: (() => void) | null = null;
   /** The workflow-rules evaluator (issue #13); null until bootstrap wires it. */
   workflowEvaluator: WorkflowEvaluator | null = null;
   /** Combined teardown for the wired realtime channel + status subscription. */

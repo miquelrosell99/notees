@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { run, type CliIo } from "../src/cli.js";
 import { EXIT } from "../src/exit-codes.js";
 import { openLocalWorkspace } from "../src/local-workspace.js";
+import { executeSinglePropertySet } from "../src/property-write.js";
 import { DEFAULT_WORKSPACE_ID } from "../src/uuid.js";
 import { FakeRelay, openTestEnvelope } from "./fake-relay.js";
 
@@ -101,7 +102,12 @@ function outboxRowCount(): number {
 }
 
 function localOpLogUnpushedCount(): number {
-  const db = betterSqlite3Backend(join(stateDir, "stores", `${WS}.db`)).open();
+  // S5: one-shot commands run ephemeral projections, so the persistent store
+  // file may not exist at all — there are then no persistent local_op_log
+  // rows by construction.
+  const storeFile = join(stateDir, "stores", `${WS}.db`);
+  if (!existsSync(storeFile)) return 0;
+  const db = betterSqlite3Backend(storeFile).open();
   const row = db.prepare("SELECT COUNT(*) AS n FROM local_op_log WHERE pushed_at IS NULL").get() as { n: number };
   db.close?.();
   return row.n;
@@ -190,9 +196,11 @@ describe("durable separate outbox for CLI sessions", () => {
     local.store.apply(legacyEnv);
     local.close();
 
-    // Next CLI command runs SyncEngine constructor migration and pushes the migrated intent.
+    // S5: one-shot reads are ephemeral and never open the persistent store —
+    // the legacy migration runs on a PERSISTENT open; `notees sync` is that
+    // maintenance surface (SyncEngine constructor migration, then the push).
     const io = new Capture();
-    expect(await runCli(io, "--json", "object", "get", "11111111-1111-7111-8111-1111111111c3")).toBe(EXIT.ok);
+    expect(await runCli(io, "--json", "sync")).toBe(EXIT.ok);
     expect(localOpLogUnpushedCount()).toBe(0);
     const wireIds = relay.batchBodies().flatMap((b) => b.envelopes.map((e) => e.id));
     expect(wireIds.filter((id) => id === legacyEnv.id).length).toBe(1);
@@ -200,77 +208,96 @@ describe("durable separate outbox for CLI sessions", () => {
 });
 
 describe("verifiable single object property set", () => {
-  it("LWW tombstone block at --idx exits 4 with reason=lww_ignored and expected/actual values; slot stays unchanged", async () => {
+  it("S5 converged clock: a relay-seeded future-HLC tombstone loses to a subsequent verifiable set (full replay converges the session HLC)", async () => {
     const seedIo = new Capture();
     expect(await runCli(seedIo, "object", "property", "set", NODE_A, SCHEMA_MULTI, "keep-me", "--idx", "1")).toBe(EXIT.ok);
 
-    // Author a future-HLC tombstone on relay and pull it in an intermediary session so cursor passes it.
-    const tombHlc = { physical: Date.now() + 3_600_000, logical: 0 };
+    // Author a future-HLC tombstone on the relay. Under S5 every one-shot
+    // replays the full log, so the tombstone's skewed HLC converges the
+    // session clock past it — the next write carries a higher HLC and wins
+    // (the pre-S5 persistent-cursor flow could leave a device un-converged;
+    // full replay cannot).
     await relay.append(
       newEnvelope({
         workspaceId: WS,
         actorId: "00000000-0000-7000-8000-0000000000ff",
         deviceId: "skewed-device",
-        hlc: tombHlc,
+        hlc: { physical: Date.now() + 3_600_000, logical: 0 },
         affectedNodeIds: [NODE_A],
         opType: "property.unset",
         payload: { objectId: NODE_A, propertySchemaId: SCHEMA_MULTI, idx: 1 },
       }),
     );
-    const warm = await openLocalWorkspace({
-      server: BASE,
-      apiKey: "test-key",
-      workspaceId: WS,
-      storeDir: join(stateDir, "stores"),
-      fetchImpl: relay.fetch as unknown as typeof fetch,
-    });
-    warm.close();
 
     const io = new Capture();
-    const code = await runCli(io, "--json", "object", "property", "set", NODE_A, SCHEMA_MULTI, "losing-value", "--idx", "1");
-    expect(code).toBe(EXIT.conflict);
-    const parsed = JSON.parse(io.stdoutText) as { error: { exitCode: number; details: Record<string, unknown> } };
-    expect(parsed.error.exitCode).toBe(EXIT.conflict);
-    const d = parsed.error.details;
-    expect(d.reason).toBe("lww_ignored");
-    expect(d.expectedValue).toBe("losing-value");
-    expect(d.actualValue).toBeNull();
-    expect(d.acknowledged).toBe(true); // relay accepted envelope into log; LWW dropped it in projection
-    expect(d.verified).toBe(false);
-    expect(d.currentSlotHlc).toEqual(tombHlc);
-    expect(await getSlotValueViaCli(NODE_A, SCHEMA_MULTI, 1)).toBeUndefined();
+    const code = await runCli(io, "--json", "object", "property", "set", NODE_A, SCHEMA_MULTI, "converged-wins", "--idx", "1");
+    expect(code).toBe(EXIT.ok);
+    expect(JSON.parse(io.stdoutText)).toMatchObject({ applied: true, verified: true, slotValue: "converged-wins" });
+    expect(await getSlotValueViaCli(NODE_A, SCHEMA_MULTI, 1)).toBe("converged-wins");
   });
 
-  it("higher-HLC existing row LWW block exits 4 with actualValue, and exact same value is idempotent success", async () => {
-    const futureHlc = { physical: Date.now() + 3_600_000, logical: 5 };
-    await relay.append(
-      newEnvelope({
-        workspaceId: WS,
-        actorId: "00000000-0000-7000-8000-0000000000ee",
-        deviceId: "skewed-row-device",
-        hlc: futureHlc,
-        affectedNodeIds: [NODE_A],
-        opType: "property.set",
-        payload: { objectId: NODE_A, propertySchemaId: SCHEMA_MULTI, value: "winner", idx: 1 },
-      }),
-    );
-    const warm = await openLocalWorkspace({
+  it("lww_ignored contract at the write seam: a slot row/tombstone seeded above the session clock blocks the set with exit-4 details", async () => {
+    const local = await openLocalWorkspace({
       server: BASE,
       apiKey: "test-key",
       workspaceId: WS,
       storeDir: join(stateDir, "stores"),
       fetchImpl: relay.fetch as unknown as typeof fetch,
     });
-    warm.close();
+    try {
+      const detail = { id: SCHEMA_MULTI, name: "multiNote", type: "text", options: null };
+      const prepareValue = (_detail: unknown, raw: unknown) => ({ value: raw });
+      const seedAboveClock = (payload: Record<string, unknown>): void => {
+        // Direct store.apply bypasses the pull-batch clock convergence, so
+        // the seeded row keeps a higher HLC than the session clock — the
+        // only way an incoming write can still lose LWW.
+        const env = local.makeEnvelope("property.set", payload, [NODE_A]);
+        local.store.apply({ ...env, hlc: { physical: Date.now() + 3_600_000, logical: 5 } });
+      };
 
-    const io = new Capture();
-    expect(await runCli(io, "--json", "object", "property", "set", NODE_A, SCHEMA_MULTI, "loser", "--idx", "1")).toBe(EXIT.conflict);
-    const details = (JSON.parse(io.stdoutText) as { error: { details: Record<string, unknown> } }).error.details;
-    expect(details.reason).toBe("lww_ignored");
-    expect(details.expectedValue).toBe("loser");
-    expect(details.actualValue).toBe("winner");
+      // Higher-HLC existing row at idx 1: the set loses with expected/actual.
+      seedAboveClock({ objectId: NODE_A, propertySchemaId: SCHEMA_MULTI, value: "winner", idx: 1 });
+      const rowOutcome = await executeSinglePropertySet(local, {
+        objectId: NODE_A,
+        schemaId: SCHEMA_MULTI,
+        schemaName: "multiNote",
+        detail,
+        rawValue: "loser",
+        idx: 1,
+        offline: false,
+        prepareValue,
+      });
+      expect(rowOutcome.ok).toBe(false);
+      expect(rowOutcome.exitCode).toBe(EXIT.conflict);
+      expect(rowOutcome.reason).toBe("lww_ignored");
+      expect(rowOutcome.slotValue).toBe("winner");
 
-    // Idempotent exact existing value: tombstone absent here — set at idx 0 same value twice.
+      // Higher-HLC tombstone at idx 2: the set loses with an absent slot.
+      const unsetEnv = local.makeEnvelope(
+        "property.unset",
+        { objectId: NODE_A, propertySchemaId: SCHEMA_MULTI, idx: 2 },
+        [NODE_A],
+      );
+      local.store.apply({ ...unsetEnv, hlc: { physical: Date.now() + 3_600_000, logical: 0 } });
+      const tombOutcome = await executeSinglePropertySet(local, {
+        objectId: NODE_A,
+        schemaId: SCHEMA_MULTI,
+        schemaName: "multiNote",
+        detail,
+        rawValue: "blocked",
+        idx: 2,
+        offline: false,
+        prepareValue,
+      });
+      expect(tombOutcome.ok).toBe(false);
+      expect(tombOutcome.exitCode).toBe(EXIT.conflict);
+      expect(tombOutcome.reason).toBe("lww_ignored");
+      expect(tombOutcome.slotValue).toBeNull();
+    } finally {
+      await local.close();
+    }
+
+    // Idempotent exact existing value: set at idx 0 same value twice.
     const first = new Capture();
     expect(await runCli(first, "--json", "object", "property", "set", NODE_A, SCHEMA_MULTI, "same", "--idx", "0")).toBe(EXIT.ok);
     const second = new Capture();

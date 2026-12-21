@@ -27,7 +27,8 @@
  * returned, so the command layer and `--json` contract are unchanged.
  */
 
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import {
@@ -98,6 +99,7 @@ import {
 } from "@notees/sync";
 
 import { CliError, EXIT } from "./exit-codes.js";
+import { acquireStoreLock, registerExitCleanup, releaseStoreLock } from "./store-lock.js";
 import { cachedMasterKey, serverState, storeCachedMasterKey } from "./state.js";
 import { deriveUuid, uuidv7 } from "./uuid.js";
 
@@ -145,6 +147,17 @@ export interface LocalWorkspaceOptions {
    * A missing store still fails loud — there is nothing to serve.
    */
   bestEffortSync?: boolean;
+  /**
+   * S5 one-shot isolation: open a PRIVATE per-invocation projection in a
+   * fresh temp directory (snapshot shortcut + tail catch-up through the
+   * freshness barrier) and never touch `<storeDir>/<workspaceId>.db`. The
+   * temp directory is removed on `close()` (and at process exit when close
+   * never runs — one-shot commands). Unsent write intent still lives in the
+   * separate durable outbox, so nothing a one-shot wrote is ever lost with
+   * the projection. Persistent openers (serve/shell/sync/offline reads) omit
+   * this and instead hold the shared persistent-store lock.
+   */
+  ephemeral?: boolean;
   /** Warning sink for the best-effort path (and future advisory notes). */
   onWarning?: (message: string) => void;
   /** Benign diagnostic sink (e.g. the once-per-store pruned-log rebuild note). */
@@ -295,8 +308,38 @@ export function durableFileBackend(path: string): StoreBackend {
 export async function openLocalWorkspace(options: LocalWorkspaceOptions): Promise<LocalWorkspace> {
   const base = options.server.replace(/\/+$/, "");
   const fetchImpl = options.fetchImpl ?? fetch;
-  mkdirSync(options.storeDir, { recursive: true });
-  const storePath = join(options.storeDir, `${options.workspaceId}.db`);
+  // S5: one-shot ephemeral projections open a private temp-dir store and
+  // never touch the persistent file; persistent openers hold the shared
+  // store lock. The durable outbox location is resolved from the ORIGINAL
+  // storeDir either way (the temp dir must never host write intent).
+  const durableOutboxDir = options.outboxDir ?? join(dirname(options.storeDir), "outbox");
+  let lockPath: string | null = null;
+  let ephemeralDir: string | null = null;
+  let effectiveStoreDir = options.storeDir;
+  if (options.ephemeral === true) {
+    // A test-run token (stamped by the CLI suite's global setup, inherited
+    // by forked workers) groups one suite's projections for exact teardown;
+    // real CLI runs fall back to the pid.
+    const token = process.env.NOTEES_PROJECTION_TOKEN ?? String(process.pid);
+    ephemeralDir = mkdtempSync(join(tmpdir(), `notees-projection-${token}-`));
+    effectiveStoreDir = ephemeralDir;
+    // One-shots never call close(): the exit hook removes the projection so
+    // a full workspace copy never lingers in /tmp (lock release rides the
+    // same hook).
+    registerExitCleanup(() => {
+      if (ephemeralDir !== null) {
+        try {
+          rmSync(ephemeralDir, { recursive: true, force: true });
+        } catch {
+          // best-effort
+        }
+      }
+    });
+  } else {
+    lockPath = acquireStoreLock(options.storeDir, options.workspaceId);
+  }
+  mkdirSync(effectiveStoreDir, { recursive: true });
+  const storePath = join(effectiveStoreDir, `${options.workspaceId}.db`);
 
   // The custody probe needs the server (E2EE-only: no offline keyless
   // guess). A NETWORK failure with an existing store + the best-effort
@@ -306,7 +349,7 @@ export async function openLocalWorkspace(options: LocalWorkspaceOptions): Promis
   try {
     custody = await probeCustody(base, options.apiKey, options.workspaceId, fetchImpl);
   } catch (error) {
-    if (options.bestEffortSync === true && existsSync(join(options.storeDir, `${options.workspaceId}.db`)) && error instanceof CliError && error.exitCode === EXIT.network) {
+    if (options.bestEffortSync === true && existsSync(storePath) && error instanceof CliError && error.exitCode === EXIT.network) {
       // Serve offline below: custody stays unresolved and the bootstrap
       // sync failure takes the best-effort branch (the engine is never
       // constructed without the key).
@@ -369,7 +412,11 @@ export async function openLocalWorkspace(options: LocalWorkspaceOptions): Promis
     ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
   });
   const clock = new Clock(CLI_DEVICE_ID);
-  const session = new LocalWorkspace(options, store, transport, clock, crypto, refreshCrypto);
+  const sessionOptions: LocalWorkspaceOptions =
+    options.ephemeral === true && options.outboxDir === undefined
+      ? { ...options, storeDir: effectiveStoreDir, outboxDir: durableOutboxDir }
+      : { ...options, storeDir: effectiveStoreDir };
+  const session = new LocalWorkspace(sessionOptions, store, transport, clock, crypto, refreshCrypto);
   session.keySource = keySource;
   try {
     await session.bootstrap();
@@ -380,9 +427,28 @@ export async function openLocalWorkspace(options: LocalWorkspaceOptions): Promis
       options.onWarning?.(`initial sync failed — serving the last synced store (${message})`);
     } else {
       store.close();
+      if (lockPath !== null) releaseStoreLock(lockPath);
+      if (ephemeralDir !== null) rmSync(ephemeralDir, { recursive: true, force: true });
       throw mapSyncError(error, base);
     }
   }
+  // S5 ownership cleanup: release the persistent-store lock and remove the
+  // ephemeral projection exactly once, after the session's own close()
+  // (barrier push included). Idempotent — one-shot commands may never call
+  // close(), in which case the module exit hooks release the lock and the
+  // OS tmp reaper collects the temp dir.
+  const innerClose = session.close.bind(session);
+  let closed = false;
+  session.close = async (): Promise<void> => {
+    if (closed) return;
+    closed = true;
+    try {
+      await innerClose();
+    } finally {
+      if (lockPath !== null) releaseStoreLock(lockPath);
+      if (ephemeralDir !== null) rmSync(ephemeralDir, { recursive: true, force: true });
+    }
+  };
   return session;
 }
 

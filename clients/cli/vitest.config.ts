@@ -6,5 +6,6 @@ export default defineConfig({
     // suites live in their own projects; this run covers the CLI's own
     // specs only.
     include: ["test/**/*.test.ts"],
+    globalSetup: ["test/global-setup.ts"],
   },
 });

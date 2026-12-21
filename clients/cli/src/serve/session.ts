@@ -1,58 +1,12 @@
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
 import { SOURCE_CLASS_IDS, sourceClassOf, yearFromDate } from "@notees/export";
 
-import { CliError, EXIT } from "../exit-codes.js";
 import { openLocalWorkspace, type LocalWorkspace } from "../local-workspace.js";
+import { acquireStoreLock, releaseStoreLock } from "../store-lock.js";
 import type { SearchResultItem } from "./protocol.js";
-
-/** Held lock-file fds, by lock path (module-level so close() can release). */
-const SERVE_LOCK_FDS = new Map<string, number>();
-
-/**
- * The serve lock: one live bridge per workspace store. A second `notees
- * serve` on the same store would race the derived projection (two engines
- * rewriting one SQLite file), so the loser exits 4 (conflict). The file
- * carries the holder pid; a stale lock (holder dead) is stolen. Crash
- * residue is cleaned by the next successful acquire.
- */
-function acquireServeLock(lockPath: string): void {
-  try {
-    const fd = openSync(lockPath, "wx");
-    writeFileSync(fd, String(process.pid));
-    SERVE_LOCK_FDS.set(lockPath, fd);
-  } catch (error) {
-    if (!(error instanceof Error) || !("code" in error) || (error as NodeJS.ErrnoException).code !== "EEXIST") {
-      throw error;
-    }
-    const holder = Number.parseInt(readFileSync(lockPath, "utf8").trim(), 10);
-    if (Number.isInteger(holder) && holder > 1 && isProcessAlive(holder)) {
-      throw new CliError(EXIT.conflict, `another notees serve holds this workspace store (pid ${holder})`);
-    }
-    rmSync(lockPath, { force: true });
-    acquireServeLock(lockPath);
-  }
-}
-
-function releaseServeLock(lockPath: string): void {
-  const fd = SERVE_LOCK_FDS.get(lockPath);
-  if (fd !== undefined) {
-    closeSync(fd);
-    SERVE_LOCK_FDS.delete(lockPath);
-  }
-  rmSync(lockPath, { force: true });
-}
-
-function isProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 export interface BridgeSessionOptions {
   server: string;
@@ -83,9 +37,13 @@ export async function openBridgeSession(options: BridgeSessionOptions): Promise<
   // The lock file lives in the store dir, which openLocalWorkspace would
   // create only after we lock — create it here so a first run on a fresh
   // store dir cannot ENOENT the lock acquire.
+  // The shared persistent-store lock (S5): one live persistent opener per
+  // workspace store — a concurrent `notees shell`/second `notees serve`
+  // loses with exit 4, while ephemeral one-shot projections never touch
+  // this file at all. (openLocalWorkspace would also acquire it; doing it
+  // here first keeps the "lock before any store-dir writes" ordering.)
   mkdirSync(options.storeDir, { recursive: true });
-  const lockPath = join(options.storeDir, `${options.workspaceId}.serve.lock`);
-  acquireServeLock(lockPath);
+  const lockPath = acquireStoreLock(options.storeDir, options.workspaceId, { exclusive: true });
   let local: LocalWorkspace;
   try {
     local = await openLocalWorkspace({
@@ -109,7 +67,7 @@ export async function openBridgeSession(options: BridgeSessionOptions): Promise<
       // No realtime transport on this deployment — HTTP catch-up covers gaps.
     }
   } catch (error) {
-    releaseServeLock(lockPath);
+    releaseStoreLock(lockPath);
     throw error;
   }
   const syncTimer = setInterval(() => {
@@ -216,7 +174,7 @@ export async function openBridgeSession(options: BridgeSessionOptions): Promise<
         // (submitOps savedIds, REST responses) — no close-time barrier.
         await local.close();
       } finally {
-        releaseServeLock(lockPath);
+        releaseStoreLock(lockPath);
       }
     },
   };

@@ -4509,29 +4509,32 @@ describe("class render-as", () => {
     expect(await h.runCli("class", "render-as", "ra-probe", "block")).toBe(EXIT.ok);
 
     // The class routes do not project the field — the effect assertion reads
-    // the derived store directly (store schema v32, class.parentless_role);
-    // the CLI's local store is the same projection, synced from the relay.
-    // Read-only: a read-write open of a WAL database checkpoints and removes
-    // the WAL at close, and a second such external open leaves the store in a
-    // state the next CLI open fails on (disk I/O error) under the v37 store —
-    // a read-only peek never checkpoints and cannot poison the live store.
-    const roleOf = (): string | null => {
-      const db = new Database(join(dirname(h.stateFile), "stores", `${defaultWorkspaceId()}.db`), {
-        readonly: true,
+    // the derived projection (store schema v32, class.parentless_role).
+    // S5: one-shot CLI runs use ephemeral projections and leave no persistent
+    // store file, so the assertion opens its own short-lived persistent
+    // session (the same relay-authoritative projection, bootstrap-synced).
+    const roleOf = async (): Promise<string | null> => {
+      const session = await openLocalWorkspace({
+        server: h.baseUrl,
+        apiKey: h.cliKey,
+        workspaceId: defaultWorkspaceId(),
+        storeDir: join(dirname(h.stateFile), "stores"),
       });
-
-      const row = db.prepare("SELECT parentless_role AS role FROM class WHERE id = ?").get(machine.class.id) as
-        | { role: string | null }
-        | undefined;
-      db.close();
-      return row?.role ?? null;
+      try {
+        const row = session.store.database
+          .prepare("SELECT parentless_role AS role FROM class WHERE id = ?")
+          .get(machine.class.id) as { role: string | null } | undefined;
+        return row?.role ?? null;
+      } finally {
+        await session.close();
+      }
     };
-    expect(roleOf()).toBe("block");
+    expect(await roleOf()).toBe("block");
 
     // Uuid ref + the page role writes the explicit default.
     expect(await h.runCli("--json", "class", "render-as", machine.class.id, "page")).toBe(EXIT.ok);
     expect((JSON.parse(h.io.stdoutText) as { parentlessRole: string }).parentlessRole).toBe("page");
-    expect(roleOf()).toBe("page");
+    expect(await roleOf()).toBe("page");
   });
 });
 
@@ -5888,19 +5891,23 @@ describe("asset bulk add / attach / list", () => {
   }
 
   /** The derived node_asset rows for a node (the workspace derived SQLite). */
-  function attachedAssets(dataDir: string, nodeId: string): Array<{ asset_id: string }> {
+  async function attachedAssets(dataDir: string, nodeId: string): Promise<Array<{ asset_id: string }>> {
     // The server's own derived file is lazily hydrated since, so the
-    // assertion reads the CLI's local derived store (synced from the relay;
-    // the harness keeps its state file — and therefore its stores — in
-    // dataDir).
-    const db = new Database(join(dataDir, "stores", `${defaultWorkspaceId()}.db`), {
-      readonly: true,
-      fileMustExist: true,
+    // assertion reads a fresh persistent session's derived projection
+    // (S5: one-shot CLI runs leave no persistent store behind — the session
+    // bootstraps from the relay, which is the authority).
+    const session = await openLocalWorkspace({
+      server: harness.baseUrl,
+      apiKey: harness.cliKey,
+      workspaceId: defaultWorkspaceId(),
+      storeDir: join(dataDir, "stores"),
     });
     try {
-      return db.prepare("SELECT asset_id FROM node_asset WHERE node_id = ?").all(nodeId) as Array<{ asset_id: string }>;
+      return session.store.database
+        .prepare("SELECT asset_id FROM node_asset WHERE node_id = ?")
+        .all(nodeId) as Array<{ asset_id: string }>;
     } finally {
-      db.close();
+      await session.close();
     }
   }
 
@@ -6014,7 +6021,7 @@ describe("asset bulk add / attach / list", () => {
     // The multipart uploads apply server-side AFTER this command's sync — one
     // more cycle pulls the asset.attach envelopes into the local store.
     expect(await h.runCli("--json", "sync")).toBe(EXIT.ok);
-    const rows = attachedAssets(h.dataDir, page);
+    const rows = await attachedAssets(h.dataDir, page);
     expect(rows).toHaveLength(2);
     expect(new Set(rows.map((row) => row.asset_id))).toEqual(
       new Set(report.assets.map((entry) => entry.assetId)),
@@ -6031,12 +6038,12 @@ describe("asset bulk add / attach / list", () => {
     expect(await h.runCli("--json", "asset", "attach", assetId, "--object", page)).toBe(EXIT.ok);
     const report = JSON.parse(h.io.stdoutText) as { assetId: string; objectId: string; attached: boolean };
     expect(report).toMatchObject({ assetId, objectId: page, attached: true });
-    expect(attachedAssets(h.dataDir, page).map((row) => row.asset_id)).toEqual([assetId]);
+    expect((await attachedAssets(h.dataDir, page)).map((row) => row.asset_id)).toEqual([assetId]);
 
     // Re-attach: exit 0, no duplicate node_asset row (the applier upserts on
     // the (node_id, asset_id) key — re-attaching is a state no-op).
     expect(await h.runCli("--json", "asset", "attach", assetId, "--object", page)).toBe(EXIT.ok);
-    expect(attachedAssets(h.dataDir, page)).toHaveLength(1);
+    expect(await attachedAssets(h.dataDir, page)).toHaveLength(1);
 
     // Usage + domain guards.
     expect(await h.runCli("asset", "attach", assetId)).toBe(EXIT.usage);
@@ -6055,11 +6062,11 @@ describe("asset bulk add / attach / list", () => {
     const { assetId } = JSON.parse(h.io.stdoutText) as { assetId: string };
     const page = await h.createPage("detach-host", []);
     expect(await h.runCli("--json", "asset", "attach", assetId, "--object", page)).toBe(EXIT.ok);
-    expect(attachedAssets(h.dataDir, page).map((row) => row.asset_id)).toEqual([assetId]);
+    expect((await attachedAssets(h.dataDir, page)).map((row) => row.asset_id)).toEqual([assetId]);
 
     expect(await h.runCli("--json", "asset", "detach", assetId, "--object", page)).toBe(EXIT.ok);
     expect(JSON.parse(h.io.stdoutText)).toEqual({ assetId, objectId: page, detached: true });
-    expect(attachedAssets(h.dataDir, page)).toHaveLength(0);
+    expect(await attachedAssets(h.dataDir, page)).toHaveLength(0);
 
     // A fresh CLI process re-pulls the relay log and agrees the link is gone.
     expect(await h.runCli("--json", "asset", "list", "--object", page)).toBe(EXIT.ok);

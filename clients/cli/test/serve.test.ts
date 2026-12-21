@@ -310,13 +310,13 @@ describe("store lock", () => {
 
   it("steals a stale lock whose recorded pid is a reaped process", async () => {
     // Spawn a child that exits immediately — its pid is a REAL dead pid, so
-    // the isProcessAlive probe in acquireServeLock must fail and the lock
+    // the isProcessAlive probe in acquireStoreLock must fail and the lock
     // must be stolen rather than answered with exit 4.
     const child = spawnSync(process.execPath, ["-e", ""], {});
     if (child.status !== 0 || child.pid === undefined) throw new Error("failed to reap a child pid");
     const storeDir = join(harness.dataDir, "stale-lock-store");
     mkdirSync(storeDir, { recursive: true });
-    writeFileSync(join(storeDir, `${defaultWorkspaceId()}.serve.lock`), `${child.pid}\n`);
+    writeFileSync(join(storeDir, `${defaultWorkspaceId()}.store.lock`), `${child.pid}\n`);
     const stolen = await openBridgeSession({
       server: harness.baseUrl,
       apiKey: harness.cliKey,
