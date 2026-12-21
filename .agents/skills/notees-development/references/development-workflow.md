@@ -135,6 +135,8 @@ typed-link-mark-deleted, class-extends-m2m, class-extends-cycle).
 `packages/protocol/test/protocol.test.ts` asserts the **exact file list** —
 never silently drop or rename a fixture — plus envelope schema, KNOWN_OP_TYPES,
 `payloadSchemaFor` validation, and semantic pins.
+Separate sync/projection conformance vectors live in `packages/protocol/conformance/sync/` (outside wire `fixtures/`; gate `node scripts/check-sync-conformance-manifest.mjs`, TS `test/conformance.test.ts`, Flutter `test/sync_conformance_test.dart`).
+
 `packages/store/test/store.test.ts` replays ALL fixtures through
 `Store.apply` on BOTH adapters (better-sqlite3 + sql.js).
 

@@ -250,7 +250,7 @@ describe("checkpoint upload purity gate", () => {
     storeB.close();
   });
 
-  it("skips checkpoint upload on a pull generation that recovered cross-batch quarantined ops, then uploads on clean pull", async () => {
+  it("cross-page dependency parks and drains cleanly in one generation and publishes a pure checkpoint", async () => {
     const relay = new MemoryRelay();
     const lateUpdate = updateTitleEnv(EXTRA_NODE, "applied after create", 40, "dev-causal");
     const lateCreate = createNodeEnv(EXTRA_NODE, "initial create", 10, "dev-causal");
@@ -263,12 +263,37 @@ describe("checkpoint upload purity gate", () => {
     const engine = makeEngine(store, transport, { catchUpLimit: 1, applySubBatchSize: 1 });
 
     await engine.pull();
+    expect(store.pendingDependencyCount()).toBe(0);
     expect(store.quarantinedEnvelopeCount()).toBe(0);
     expect(titleOf(store, EXTRA_NODE)).toBe("applied after create");
+    expect(engine.getProjectionHealth()).toBe("fresh");
+    expect(uploadSpy).toHaveBeenCalledTimes(1);
+    store.close();
+  });
+
+  it("never reports fresh or uploads a checkpoint when cursor reaches head with an unresolved not_found_unresolved disposition", async () => {
+    const relay = new MemoryRelay();
+    const unresolvedUpdate = updateTitleEnv(EXTRA_NODE, "target never arrives", 40, "dev-causal");
+    relay.ingest(await seal([unresolvedUpdate]));
+
+    const transport = new MemoryTransport(relay);
+    const uploadSpy = vi.spyOn(transport, "uploadSnapshot");
+    const store = new Store();
+    const engine = makeEngine(store, transport, { catchUpLimit: 1, applySubBatchSize: 1 });
+
+    await engine.pull();
+    expect(engine.getCursorSeq()).toBe(1);
+    expect(store.pendingDependencyCount()).toBe(0);
+    expect(store.remoteQuarantinedCount()).toBe(1);
+    const rows = store.remoteDispositions();
+    expect(rows[0]!.dispositionKind).toBe("not_found_unresolved");
+    expect(JSON.parse(rows[0]!.envelopeJson!) as { id: string }).toMatchObject({ id: unresolvedUpdate.id });
+    expect(engine.getProjectionHealth()).toBe("quarantined");
     expect(uploadSpy).not.toHaveBeenCalled();
 
     await engine.pull();
-    expect(uploadSpy).toHaveBeenCalledTimes(1);
+    expect(engine.getProjectionHealth()).toBe("quarantined");
+    expect(uploadSpy).not.toHaveBeenCalled();
     store.close();
   });
 });

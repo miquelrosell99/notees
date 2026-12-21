@@ -12,7 +12,7 @@ import 'canonical_manifest_v1.dart';
 /// (embedded as [canonicalManifestV1Base64]; `test/canonical_snapshot_test.dart`
 /// asserts byte-equality with the monorepo file).
 const int canonicalSnapshotFormatVersion = 1;
-const int canonicalStoreSchemaVersion = 44;
+const int canonicalStoreSchemaVersion = 45;
 
 String get canonicalManifestV1Json => utf8.decode(base64Decode(canonicalManifestV1Base64));
 
@@ -27,6 +27,7 @@ const Set<String> _excludedTables = {
   'search_index',
   'search_index_docid',
   'node_stats',
+  'pending_dependency',
 };
 
 Map<String, dynamic> loadCanonicalManifest() =>
@@ -107,7 +108,7 @@ Future<String?> verifyCanonicalConnection(DatabaseExecutor db) async {
   }
   final extra = actual.keys.where((k) => !expectedNames.contains(k)).toList();
   if (extra.isNotEmpty) return 'snapshot carries non-canonical table(s): ${extra.join(', ')}';
-  for (final table in ['quarantined_envelope', 'local_op_log', 'sync_state']) {
+  for (final table in ['quarantined_envelope', 'pending_dependency', 'local_op_log', 'sync_state']) {
     final exists = await db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", [table]);
     if (exists.isEmpty) continue;
     final count = (await db.rawQuery('SELECT COUNT(*) AS n FROM ${quoteIdent(table)}')).first['n'] as int;
@@ -157,7 +158,7 @@ Future<List<Map<String, Object?>>> _localTableExistsRows(
 }
 
 /// Populate a fresh canonical [buildDb] from Flutter's local projection in [local].
-Future<void> populateCanonicalSnapshot(Database buildDb, Database local, String workspaceId) async {
+Future<void> populateCanonicalSnapshot(Database buildDb, DatabaseExecutor local, String workspaceId) async {
   final manifest = loadCanonicalManifest();
   await buildDb.transaction((txn) async {
     for (final table in manifest['tables'] as List<dynamic>) {
@@ -516,8 +517,13 @@ Future<void> importCanonicalSnapshot(Database local, Database snap, String works
       'node_text_crdt',
       'node_text_crdt_state',
       'edge',
+      'pending_dependency',
+      'quarantined_envelope',
     ]) {
       if (await _tableExists(txn, table)) await txn.delete(table);
+    }
+    if (await _tableExists(txn, 'relay_operations')) {
+      await txn.delete('relay_operations', where: 'is_local = 0');
     }
     for (final table in sharedCopies.keys) {
       if (!await _tableExists(txn, table)) continue;
@@ -795,6 +801,45 @@ Future<String> canonicalSemanticDigest(DatabaseExecutor db) async {
       tables[name] = [for (final r in rows) r['id']];
       continue;
     }
+    if (name == 'app_meta') {
+      final rows = await db.rawQuery('SELECT key, value FROM app_meta ORDER BY key');
+      tables[name] = [
+        for (final r in rows)
+          if (_semanticAppMetaRe.hasMatch(r['key'] as String)) [r['key'], r['value']],
+      ];
+      continue;
+    }
+    final colSql = cols.map(quoteIdent).join(', ');
+    final orderSql = pk.isNotEmpty ? ' ORDER BY ${pk.map(quoteIdent).join(', ')}' : '';
+    final raw = await db.rawQuery('SELECT $colSql FROM ${quoteIdent(name)}$orderSql');
+    final rows = [
+      for (final row in raw) [for (final col in cols) _normalizeCell(row[col])],
+    ];
+    if (pk.isEmpty) {
+      rows.sort((a, b) => jsonEncode(a).compareTo(jsonEncode(b)));
+    }
+    tables[name] = rows;
+  }
+  return sha256.convert(utf8.encode(jsonEncode(tables))).toString();
+}
+
+/// Language-neutral projection semantic digest for sync/replay conformance:
+/// hashes the canonical manifest's SEMANTIC tables only — excluding the
+/// device-local ledger/disposition tables `applied_envelope` and
+/// `quarantined_envelope` (verified separately via disposition lists) and
+/// non-semantic `app_meta` keys. Exact mirror of TS `computeProjectionSemanticDigest`
+/// (same cell normalizer, PK sort, key-sorted JSON encoding).
+Future<String> projectionSemanticDigest(DatabaseExecutor db) async {
+  final manifest = loadCanonicalManifest();
+  final tables = <String, dynamic>{};
+  for (final table in manifest['tables'] as List<dynamic>) {
+    final spec = table as Map<String, dynamic>;
+    final name = spec['name'] as String;
+    if (name == 'applied_envelope' || name == 'quarantined_envelope') {
+      continue;
+    }
+    final cols = (spec['columns'] as List<dynamic>).cast<String>();
+    final pk = (spec['primaryKey'] as List<dynamic>).cast<String>();
     if (name == 'app_meta') {
       final rows = await db.rawQuery('SELECT key, value FROM app_meta ORDER BY key');
       tables[name] = [

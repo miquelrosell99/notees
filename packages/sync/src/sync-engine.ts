@@ -5,8 +5,9 @@
  * `frontend/src/core/sync.ts` (the 968-line SyncEngine) adapted to WIRE.md:
  *  - seq is the only ordering authority (no HLC catch-up; HLC is the sealed
  *    LWW causality metadata, and snapshot decisions compare server seqs);
- *  - envelopes are validated/applied through @notees/store (applied_envelope
- *    idempotency, one transaction per page via applyMany);
+ *  - envelopes validated/applied via deterministic remote apply
+ *    (`Store.applyRemoteDeterministic`) with durable `pending_dependency` parking,
+ *    generation-end finalization, and `ProjectionHealth`;
  *  - the server seq cursor persists in app_meta (see meta.ts for why not
  *    sync_state.cursor_seq);
  *  - E2EE is REQUIRED (EnvelopeCrypto): the v4 wire and checkpoints carry
@@ -38,6 +39,7 @@ import { detectConflicts, type SyncConflict } from "./conflicts.js";
 import { summarizeAppliedChanges, summarizeEnvelopes, mergeChangeInfo, type BatchChangeInfo } from "./change-info.js";
 import {
   PrunedRebuildSkippedError,
+  RemotePullHaltError,
   SnapshotCheckpointError,
   TransportError,
   type SnapshotCheckpointErrorCode,
@@ -57,6 +59,7 @@ import type {
   BlockSample,
   EnvelopeCrypto,
   OutboxStatusCounts,
+  ProjectionHealth,
   SnapshotMeta,
   SnapshotUploadProgress,
   SyncEngineCallbacks,
@@ -165,6 +168,12 @@ const DEFAULT_APPLY_SUB_BATCH = 100;
  * would otherwise starve queued read RPCs for its whole duration.
  */
 const WS_DRAIN_YIELD_FRAMES = 8;
+function deferredCount(items: ReadonlyArray<{ seq: number }>, maxSeq: number): number {
+  let n = 0;
+  for (const item of items) if (item.seq > maxSeq) n += 1;
+  return n;
+}
+
 const WS_DRAIN_YIELD_MS = 8;
 /** Block samples retained for the host's starvation instrumentation. */
 const BLOCK_SAMPLE_CAP = 50;
@@ -524,6 +533,9 @@ export class SyncEngine {
   private snapshotLocalIntentReported = false;
   /** Highest relay latestSeq observed from snapshot probes or WS hello frames. */
   private lastObservedHeadSeq: number | null = null;
+  private lastObservedRestoreEpoch: number | null = null;
+  private restoreInProgress = false;
+  private snapshotHealthReported = false;
   /**
    * Verified-rebuild (self-heal) state. `rebuildPending` is durable: a heal
    * (local wipe + full replay) is mid-flight, so pulls ignore the server
@@ -624,6 +636,11 @@ export class SyncEngine {
     return this.cursorSeq;
   }
 
+  /** Highest relay seq whose content is locally verified by clean apply (never advances across dispositions/parks or from snapshot trust). */
+  getVerifiedSeq(): number {
+    return this.verifiedSeq;
+  }
+
   /** Highest relay latestSeq seen in snapshot meta or WS hello (null before any observation). */
   getLastObservedHeadSeq(): number | null {
     return this.lastObservedHeadSeq;
@@ -677,6 +694,38 @@ export class SyncEngine {
 
   getParkedCount(): number {
     return this.outbox.parkedCount();
+  }
+
+  /** Remote terminal dispositions (`quarantined_envelope`) — separate from local outbox quarantine. */
+  getRemoteQuarantinedCount(): number {
+    return this.store.remoteQuarantinedCount();
+  }
+
+  /** Parked unresolved remote dependencies (`pending_dependency`) awaiting drain or generation-end disposition. */
+  getPendingDependencyCount(): number {
+    return this.store.pendingDependencyCount();
+  }
+
+  /**
+   * Remote materialization health of the local projection against an explicit
+   * target relay head (or the last observed relay head). Evaluates pure local
+   * state — callers that require a specific head H run a freshness barrier to
+   * H first. Never folds local outbox state into projection health.
+   */
+  getProjectionHealth(targetHead?: number): ProjectionHealth {
+    if (this.restoreInProgress || this.rebuildPending) return "restoring";
+    if (this.store.isClosed) return "unavailable";
+    try {
+      const target = targetHead ?? this.lastObservedHeadSeq;
+      if (this.lastObservedRestoreEpoch === null) return "behind";
+      if (this.lastObservedRestoreEpoch !== this.restoreEpoch) return "behind";
+      if (this.store.pendingDependencyCount() > 0) return "behind";
+      if (target === null || this.cursorSeq < target) return "behind";
+      if (this.store.remoteQuarantinedCount() > 0) return "quarantined";
+      return "fresh";
+    } catch {
+      return "unavailable";
+    }
   }
 
   /** Live outbox state for an envelope id ({ state, parked }), or null when no longer tracked (acked). */
@@ -1116,7 +1165,19 @@ export class SyncEngine {
 
   // --- pull --------------------------------------------------------------------------
 
+  private activePullPromise: Promise<void> | null = null;
+
   async pull(options: { ignoreSnapshot?: boolean; skipSnapshotUpload?: boolean } = {}): Promise<void> {
+    const run = this.runPull(options);
+    this.activePullPromise = run;
+    try {
+      await run;
+    } finally {
+      if (this.activePullPromise === run) this.activePullPromise = null;
+    }
+  }
+
+  private async runPull(options: { ignoreSnapshot?: boolean; skipSnapshotUpload?: boolean } = {}): Promise<void> {
     this.pullInFlight = true;
     // A cursor-zero pull with no prior verified content is a full derived-store
     // rebuild even when no epoch reset requested it. Defer search/stats to the
@@ -1156,6 +1217,7 @@ export class SyncEngine {
   }): Promise<void> {
     this.reportPhase("fetching-snapshot", "Fetching latest snapshot…");
     const meta = await this.transport.getSnapshotMeta();
+    this.lastObservedRestoreEpoch = meta.restoreEpoch;
     if (meta.latestSeq !== undefined && meta.latestSeq !== null && Number.isFinite(meta.latestSeq)) {
       this.lastObservedHeadSeq = Math.max(this.lastObservedHeadSeq ?? 0, meta.latestSeq);
     }
@@ -1226,6 +1288,7 @@ export class SyncEngine {
       const upToSeq = meta.upToSeq ?? 0;
       const bytes = await this.preflightCanonicalSnapshot(meta);
       const unpushedBefore = this.captureUnpushedIntent();
+      this.restoreInProgress = true;
       try {
         await this.store.restoreCanonicalAsync(bytes);
       } catch (error) {
@@ -1238,6 +1301,8 @@ export class SyncEngine {
           );
         }
         throw error;
+      } finally {
+        this.restoreInProgress = false;
       }
       // Canonical images omit our unacknowledged local echoes: ensure OUR
       // unpushed intent is in the durable outbox and re-apply its local echoes.
@@ -1270,11 +1335,28 @@ export class SyncEngine {
       for (;;) {
         const page = await this.transport.catchUpLegacy(legacyAfter, this.catchUpLimit);
         if (page.envelopes.length === 0) break;
-        const opened = await Promise.all(page.envelopes.map((entry) => this.crypto.decryptLegacyEnvelope!(entry)));
-        this.applyRemotePlain(opened, null, undefined, replaying);
+        let opened: Envelope[];
+        try {
+          opened = await Promise.all(page.envelopes.map((entry) => this.crypto.decryptLegacyEnvelope!(entry)));
+        } catch (error) {
+          throw new RemotePullHaltError("decrypt_failed", `legacy envelope decryption failed: ${(error as Error).message}`, { cause: error });
+        }
+        const legacySeqs: Record<string, number> = {};
+        page.envelopes.forEach((entry, index) => {
+          legacySeqs[opened[index]!.id] = entry.seq;
+        });
+        this.applyRemotePlain(opened, legacySeqs, replaying, false);
         const pageStart = this.cursorSeq;
-        this.cursorSeq = page.envelopes[page.envelopes.length - 1]!.seq;
-        if (this.verifiedSeq >= pageStart) this.verifiedSeq = this.cursorSeq;
+        const pageEnd = page.envelopes[page.envelopes.length - 1]!.seq;
+        this.cursorSeq = pageEnd;
+        if (
+          this.verifiedSeq >= pageStart &&
+          this.store.remoteQuarantinedCount() === 0 &&
+          this.store.countPendingDependenciesUpTo(pageEnd) === 0
+        ) {
+          this.verifiedSeq = this.cursorSeq;
+        }
+        this.lastObservedHeadSeq = Math.max(this.lastObservedHeadSeq ?? 0, this.cursorSeq);
         this.persistState();
         if (!page.hasMore || page.nextAfterSeq === null) break;
         legacyAfter = page.nextAfterSeq;
@@ -1285,6 +1367,8 @@ export class SyncEngine {
     // the next fetch, and the cursor advances per page so a crash mid-backlog
     // resumes from the last applied page.
     let afterSeq = this.cursorSeq;
+    const catchUpStartCursor = this.cursorSeq;
+    const catchUpStartVerified = this.verifiedSeq;
     let totalEnvelopes = 0;
     let appliedOps = 0;
     let changeInfo: BatchChangeInfo | undefined;
@@ -1293,6 +1377,7 @@ export class SyncEngine {
       : this.catchUpLimit;
     for (;;) {
       const page = await this.transport.catchUp(afterSeq, pageLimit);
+      this.lastObservedRestoreEpoch = page.restoreEpoch;
       if (page.restoreEpoch !== this.restoreEpoch) {
         await this.resyncFromEpochChange(page.restoreEpoch);
         return;
@@ -1318,15 +1403,25 @@ export class SyncEngine {
         // A bulk rebuild already defers indexes and yields between relay pages;
         // use the whole page to avoid ten times the OPFS journal commits. Live
         // pulls keep the small sub-batch responsiveness bound.
+        const pageWires = page.envelopes.map((entry) => wireEnvelopeSchema.parse(entry));
+        // Whole-page preflight: decrypt + validate every wire envelope in the
+        // page BEFORE any store write of the page, so a decrypt/schema halt
+        // applies ZERO envelopes of the failing page and leaves cursor at
+        // pageStartSeq regardless of applySubBatchSize. Sub-batches below are
+        // pure store-transaction chunking of already-validated plaintext.
+        const plainPage = await this.decryptWires(pageWires);
+        const pageStartSeq = this.cursorSeq;
         const subBatch = this.store.inBulk
-          ? page.envelopes.length
-          : this.applySubBatchSize > 1 ? this.applySubBatchSize : page.envelopes.length;
-        for (let offset = 0; offset < page.envelopes.length; offset += subBatch) {
+          ? plainPage.length
+          : this.applySubBatchSize > 1 ? this.applySubBatchSize : plainPage.length;
+        for (let offset = 0; offset < plainPage.length; offset += subBatch) {
           if (offset > 0) await yieldMacrotask();
-          const slice = page.envelopes
-            .slice(offset, offset + subBatch)
-            .map((entry) => wireEnvelopeSchema.parse(entry));
-          const pageResult = await this.applyRemote(slice, null, replaying);
+          const subPlain = plainPage.slice(offset, offset + subBatch);
+          const sliceSeqs: Record<string, number> = {};
+          subPlain.forEach((env, j) => {
+            sliceSeqs[env.id] = page.seqs?.[env.id] ?? (pageStartSeq + 1 + offset + j);
+          });
+          const pageResult = this.applyRemotePlain(subPlain, sliceSeqs, replaying, false);
           appliedOps += pageResult.applied;
           changeInfo = mergeChangeInfo(changeInfo, pageResult.info);
         }
@@ -1350,7 +1445,14 @@ export class SyncEngine {
         // watermark verify only themselves: verifiedSeq stays where it was
         // (0) until a full local replay (an epoch wipe, a fresh store) — the
         // upload gate in maybeUploadSnapshot reads exactly this.
-        if (this.verifiedSeq >= pageStart) this.verifiedSeq = this.cursorSeq;
+        if (
+          this.verifiedSeq >= pageStart &&
+          this.store.remoteQuarantinedCount() === 0 &&
+          this.store.countPendingDependenciesUpTo(this.cursorSeq) === 0
+        ) {
+          this.verifiedSeq = this.cursorSeq;
+        }
+        this.lastObservedHeadSeq = Math.max(this.lastObservedHeadSeq ?? 0, this.cursorSeq);
         this.persistState();
       }
       if (!page.hasMore) break;
@@ -1361,34 +1463,55 @@ export class SyncEngine {
       afterSeq = page.nextAfterSeq;
     }
 
-    // Quarantine drain (the deferred-apply cross-batch follow-up): a NotFound
-    // op whose create arrived in a LATER catch-up page quarantined instead of
-    // healing — the target exists by now, so retry the table before the
-    // pull's own upload gate reads it. A recovery dirties state the page
-    // loop never saw: notify broadly (undefined = treat everything stale).
-    const recovered = totalEnvelopes === 0 ? 0 : this.store.retryQuarantinedEnvelopes();
-    if (recovered > 0) {
-      console.error(`[sync] quarantine drain: ${recovered} quarantined op(s) applied — cross-batch gaps healed`);
+    // Generation-end deterministic finalization at achieved head H: one last
+    // dependency drain to fixpoint, then every still-unresolved parked row
+    // transitions atomically to a `not_found_unresolved` disposition (pure
+    // function of relay prefix 1..H). Runs BEFORE buffered WS frames and
+    // BEFORE any checkpoint upload decision.
+    const fin = this.store.finalizeRemoteGeneration();
+    if (fin.applied.length > 0) {
+      const finFresh = fin.applied.filter((a) => !a.summary.ignored).map((a) => a.envelope);
+      if (finFresh.length > 0) {
+        this.callbacks.onBatchApplied?.(finFresh, { replay: replaying });
+        for (const envelope of finFresh) this.maybeNotifyKeyRotate(envelope);
+      }
+      changeInfo = mergeChangeInfo(
+        changeInfo,
+        summarizeAppliedChanges(fin.applied.map((a) => ({ envelope: a.envelope, summary: a.summary }))),
+      );
     }
+    this.reportRemoteDispositions(fin.dispositions);
 
     // An epoch-resync replay wiped the store before pulling: when it restored
     // a sealed checkpoint and then applied every surviving post-checkpoint
-    // envelope (legacy archive + v4 tail) with zero quarantines, the image is
-    // the exact product of that checkpoint plus the full surviving log. Mark
-    // the head verified so this device publishes a fresh checkpoint and
-    // retires the migration's legacy archive instead of leaving every future
-    // device pinned to the pre-migration checkpoint.
-    if (replaying && this.verifiedSeq < this.cursorSeq && this.store.quarantinedEnvelopes().length === 0) {
+    // envelope (legacy archive + v4 tail) with zero dispositions and zero
+    // pending dependencies, the image is the exact product of that
+    // checkpoint plus the full surviving log. Mark the head verified so this
+    // device publishes a fresh checkpoint and retires the migration's legacy
+    // archive instead of leaving every future device pinned to it.
+    if (
+      (replaying || catchUpStartVerified >= catchUpStartCursor) &&
+      this.verifiedSeq < this.cursorSeq &&
+      this.store.remoteQuarantinedCount() === 0 &&
+      this.store.pendingDependencyCount() === 0
+    ) {
       this.verifiedSeq = this.cursorSeq;
-      this.persistState();
     }
+    if (this.rebuildPending && this.verifiedSeq >= this.cursorSeq) {
+      this.rebuildPending = false;
+    }
+    this.persistState();
 
     // A checkpoint must never capture deferred search/stats tables or the
     // open-window marker. The outer pull's finally remains the error path.
     if (options.endBulkBeforeSnapshotUpload === true) this.store.endBulk();
-    this.callbacks.onPull?.(totalEnvelopes, recovered > 0 ? undefined : (changeInfo ?? { affectedNodeIds: [], structural: false }));
-    await this.maybeUploadSnapshot(meta, options.skipSnapshotUpload === true || recovered > 0);
-    this.reportPhase("synced", "Synced");
+    this.callbacks.onPull?.(totalEnvelopes, changeInfo ?? { affectedNodeIds: [], structural: false });
+    await this.maybeUploadSnapshot(meta, options.skipSnapshotUpload === true);
+    const health = this.getProjectionHealth();
+    this.reportPhase(
+      "synced",
+      health === "fresh" ? "Synced" : health === "quarantined" ? "Synced with remote dispositions" : "Sync pass finished (projection not fresh)",
+    );
     this.reportOutboxCounts();
   }
 
@@ -1441,7 +1564,12 @@ export class SyncEngine {
     const unpushedBefore = this.captureUnpushedIntent();
     const parked = this.outbox.parkUnsent();
     if (parked > 0) this.callbacks.onParkedChanges?.(parked);
-    this.store.reset();
+    this.restoreInProgress = true;
+    try {
+      this.store.reset();
+    } finally {
+      this.restoreInProgress = false;
+    }
     this.cursorSeq = 0;
     this.verifiedSeq = 0;
     this.receivedHlc = ZERO_HLC;
@@ -1504,6 +1632,17 @@ export class SyncEngine {
     // would then fail on those clients in turn (the poisoned-
     // snapshot lineage). The full replay converges honestly; the server-side
     // snapshot covers restore meanwhile.
+    if (this.getProjectionHealth() !== "fresh") {
+      if (!this.snapshotHealthReported) {
+        this.snapshotHealthReported = true;
+        console.error(
+          `[sync] snapshot upload skipped: projection health is ${this.getProjectionHealth()} (requires fresh) — ` +
+            "checkpoints publish only from a projection proven caught up at head with zero unresolved dependencies or dispositions.",
+        );
+      }
+      return;
+    }
+    this.snapshotHealthReported = false;
     if (this.store.quarantinedEnvelopes().length > 0) {
       if (!this.snapshotQuarantineReported) {
         this.snapshotQuarantineReported = true;
@@ -1799,7 +1938,12 @@ export class SyncEngine {
     const unpushedBefore = this.captureUnpushedIntent();
     const parked = this.outbox.parkUnsent();
     if (parked > 0) this.callbacks.onParkedChanges?.(parked);
-    this.store.reset();
+    this.restoreInProgress = true;
+    try {
+      this.store.reset();
+    } finally {
+      this.restoreInProgress = false;
+    }
     this.cursorSeq = 0;
     this.verifiedSeq = 0;
     this.receivedHlc = ZERO_HLC;
@@ -1846,81 +1990,81 @@ export class SyncEngine {
    * Returns the number of newly applied envelopes plus the batch's change
    * info for incremental UI invalidation.
    */
+  private async decryptWires(envelopes: readonly WireEnvelope[]): Promise<Envelope[]> {
+    try {
+      return await Promise.all(envelopes.map((envelope) => this.crypto.decryptEnvelope(envelope)));
+    } catch (error) {
+      if (error instanceof RemotePullHaltError) throw error;
+      throw new RemotePullHaltError(
+        "decrypt_failed",
+        `remote envelope decryption failed: ${(error as Error).message}`,
+        { cause: error },
+      );
+    }
+  }
+
   private async applyRemote(
     envelopes: WireEnvelope[],
     seqs: Record<string, number> | null,
     replay = false,
+    advanceCursor = true,
   ): Promise<{ applied: number; info: BatchChangeInfo }> {
-    const opened = await Promise.all(
-      envelopes.map((envelope) => this.crypto.decryptEnvelope(wireEnvelopeSchema.parse(envelope))),
+    const wires = envelopes.map((envelope) => wireEnvelopeSchema.parse(envelope));
+    const opened = await this.decryptWires(wires);
+    return this.applyRemotePlain(opened, seqs, replay, advanceCursor);
+  }
+
+  private reportRemoteDispositions(
+    dispositions: ReadonlyArray<{ envelope: Envelope; message: string }>,
+  ): void {
+    if (dispositions.length === 0) return;
+    this.callbacks.onError?.(
+      new Error(
+        dispositions
+          .map((d) => `quarantined remote ${d.envelope.opType}: ${d.message}`)
+          .join("; "),
+      ),
     );
-    return this.applyRemotePlain(opened, seqs, undefined, replay);
   }
 
   /**
    * The synchronous core of applyRemote, run on PLAINTEXT envelopes
-   * (decryption happens in the async wrapper before this is called; realtime
-   * drain calls it directly to preserve its synchronous callback surface).
+   * (decryption happens in the async wrapper before this is called). Applies
+   * through `Store.applyRemoteDeterministic` in server seq order: validation
+   * or decrypt or programming failures halt fail-loud (cursor unchanged at
+   * last durable page boundary); `NotFoundError` parks durably in
+   * `pending_dependency` with event-driven fixpoint drain after every clean
+   * apply; other semantic `StoreError`s disposition deterministically.
    */
   private applyRemotePlain(
     opened: Envelope[],
     seqs: Record<string, number> | null,
-    /**
-     * Envelopes whose seqs count toward cursor advancement even when absent
-     * from `opened` — the locked skip passes the pre-filter batch so skipped
-     * encrypted envelopes still advance the cursor (no re-fetch loop).
-     */
-    seqScope?: Envelope[],
     replay = false,
+    advanceCursor = true,
   ): { applied: number; info: BatchChangeInfo } {
-    // validateEnvelope fails loud on unknown opTypes / newer protocol
-    // versions / the $e slot (the last only reachable pre-decrypt) before
-    // the transaction opens.
     const plain = opened.map((envelope) => validateEnvelope(envelope));
-    const ordered =
-      seqs !== null
-        ? [...plain].sort((a, b) => (seqs[a.id] ?? 0) - (seqs[b.id] ?? 0))
-        : plain;
+    const effSeqs: Record<string, number> = {};
+    plain.forEach((envelope, i) => {
+      effSeqs[envelope.id] = seqs?.[envelope.id] ?? this.cursorSeq + 1 + i;
+    });
+    const ordered = [...plain].sort(
+      (a, b) => effSeqs[a.id]! - effSeqs[b.id]! || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
 
     if (!replay) this.callbacks.onBeforeRemoteApply?.(ordered);
     const applyStart = this.now();
-    // Deferred-apply rides remote replay (the reindex-observability follow-up):
-// an op whose target does not exist yet is parked within the batch and
-// retried after it — a create later in the same catch-up page heals the
-// pre-create history instead of scarring every fresh projection.
-const summaries = this.store.applyMany(ordered, {
-      quarantinePoisonOps: true,
-      deferNotFoundOps: true,
+    const outcome = this.store.applyRemoteDeterministic(ordered, {
+      seqs: effSeqs,
+      generation: this.restoreEpoch,
     });
     this.noteBlock("apply", this.now() - applyStart, `${ordered.length} envelopes`);
-    // The workflow evaluator's hook: only FRESHLY applied envelopes (the
-    // idempotent replays carry `ignored` and must not re-fire rules).
-    const freshApplied = ordered.filter((_envelope, i) => summaries[i]?.ignored !== true);
+    const freshApplied = outcome.applied.filter((a) => !a.summary.ignored).map((a) => a.envelope);
     if (freshApplied.length > 0) this.callbacks.onBatchApplied?.(freshApplied, { replay });
     for (const envelope of freshApplied) this.maybeNotifyKeyRotate(envelope);
-    // summaries pair 1:1 with `ordered` (one entry per envelope, ignored
-    // included): the structural check reads the envelope (op type + payload
-    // — presentAsMain rides object.update), the affected ids read the
-    // summary the applier actually computed.
     const info = summarizeAppliedChanges(
-      ordered.map((envelope, i) => ({
-        envelope,
-        summary: summaries[i] ?? { affectedNodeIds: [], ignored: true },
-      })),
+      outcome.applied.map((a) => ({ envelope: a.envelope, summary: a.summary })),
     );
-
-    // Quarantined remote envelopes (poison history): surfaced loud — but the
-    // batch converged, so this is a report, not a failure.
-    const quarantined = summaries.filter((s) => s.quarantined === true);
-    if (quarantined.length > 0) {
-      this.callbacks.onError?.(
-        new Error(
-          quarantined
-            .map((s) => `quarantined remote ${s.opType}: ${s.error ?? "unknown error"}`)
-            .join("; "),
-        ),
-      );
-    }
+    this.reportRemoteDispositions(outcome.dispositions);
 
     const conflicts = detectConflicts(plain, this.outbox.unacknowledgedEnvelopes());
     this.emitConflicts(conflicts);
@@ -1932,28 +2076,31 @@ const summaries = this.store.applyMany(ordered, {
     }
     if (maxIncoming !== null) this.clock.update(maxIncoming);
 
-    if (seqs !== null) {
-      let maxSeq = this.cursorSeq;
-      let minSeq = Number.POSITIVE_INFINITY;
-      for (const envelope of seqScope ?? plain) {
-        const seq = seqs[envelope.id];
-        if (seq !== undefined && seq > maxSeq) maxSeq = seq;
-        if (seq !== undefined && seq < minSeq) minSeq = seq;
+    if (seqs !== null && advanceCursor) {
+      const priorCursor = this.cursorSeq;
+      let maxSeq = priorCursor;
+      let minNewSeq = Number.POSITIVE_INFINITY;
+      for (const envelope of plain) {
+        const seq = effSeqs[envelope.id]!;
+        if (seq > maxSeq) maxSeq = seq;
+        if (seq > priorCursor && seq < minNewSeq) minNewSeq = seq;
       }
       if (maxSeq > this.cursorSeq) {
         this.cursorSeq = maxSeq;
-        // Realtime frames verify content only as a contiguous extension of
-        // the verified window (same rule as the catch-up loop): after a
-        // snapshot restore the frames start far above verifiedSeq=0, so a
-        // restored device stays unverified — and upload-gated — until it
-        // replays the log itself.
-        if (minSeq <= this.verifiedSeq + 1 && this.verifiedSeq < maxSeq) {
+        if (
+          Number.isFinite(minNewSeq) &&
+          minNewSeq <= this.verifiedSeq + 1 &&
+          this.verifiedSeq < maxSeq &&
+          this.store.remoteQuarantinedCount() === 0 &&
+          this.store.pendingDependencyCount() === 0
+        ) {
           this.verifiedSeq = maxSeq;
         }
+        this.lastObservedHeadSeq = Math.max(this.lastObservedHeadSeq ?? 0, this.cursorSeq);
       }
     }
     this.persistState();
-    return { applied: summaries.filter((summary) => !summary.ignored).length, info };
+    return { applied: freshApplied.length, info };
   }
 
   // --- realtime hook surface (WS acceleration path) -------------------------------------
@@ -1973,6 +2120,7 @@ const summaries = this.store.applyMany(ordered, {
     if (this.pullInFlight || this.wsDrainPromise !== null) return;
     this.wsDrainPromise = this.drainWsBuffer().finally(() => {
       this.wsDrainPromise = null;
+      if (!this.pullInFlight && this.wsBuffer.length > 0) this.kickWsDrain();
     });
   }
 
@@ -2007,6 +2155,7 @@ const summaries = this.store.applyMany(ordered, {
     this.unsubscribeRealtime = this.transport.subscribe({
       onOps: (envelopes, seqs) => this.onRemoteBatch(envelopes, seqs),
       onHello: (hello) => {
+        this.lastObservedRestoreEpoch = hello.restoreEpoch;
         if (Number.isFinite(hello.latestSeq)) {
           this.lastObservedHeadSeq = Math.max(this.lastObservedHeadSeq ?? 0, hello.latestSeq);
         }
@@ -2052,31 +2201,102 @@ const summaries = this.store.applyMany(ordered, {
     this.wsDraining = true;
     let framesSinceYield = 0;
     let drainStartedAt = this.now();
+    let lastGapRetryCursor: number | null = null;
     try {
       while (this.wsBuffer.length > 0 && !this.pullInFlight) {
-        // Breathe: with crypto off the whole drain runs on microtasks
-        // (applyRemotePlain is sync, the awaits below resolve immediately),
-        // and microtasks never release POSTED worker messages — a long
-        // buffered drain would starve queued read RPCs for its duration.
         if (framesSinceYield >= WS_DRAIN_YIELD_FRAMES || this.now() - drainStartedAt >= WS_DRAIN_YIELD_MS) {
           await yieldMacrotask();
           framesSinceYield = 0;
           drainStartedAt = this.now();
           if (this.pullInFlight) break;
         }
-        const frame = this.wsBuffer.shift()!;
         framesSinceYield += 1;
+
+        const frames = this.wsBuffer.splice(0);
+        const byId = new Map<string, { wire: WireEnvelope; seq: number }>();
+        const unsequenced: WireEnvelope[] = [];
+        for (const frame of frames) {
+          for (const wire of frame.envelopes) {
+            const seq = frame.seqs[wire.id];
+            if (typeof seq !== "number" || !Number.isFinite(seq)) {
+              unsequenced.push(wire);
+              continue;
+            }
+            const prior = byId.get(wire.id);
+            if (prior === undefined || seq < prior.seq) byId.set(wire.id, { wire, seq });
+          }
+        }
+        const sorted = [...byId.values()].sort((a, b) => a.seq - b.seq || (a.wire.id < b.wire.id ? -1 : a.wire.id > b.wire.id ? 1 : 0));
+        const futureSeqs = [...new Set(sorted.map((item) => item.seq).filter((seq) => seq > this.cursorSeq))].sort((a, b) => a - b);
+        let expected = this.cursorSeq + 1;
+        for (const seq of futureSeqs) {
+          if (seq < expected) continue;
+          if (seq !== expected) break;
+          expected += 1;
+        }
+        const contiguousMax = expected - 1;
+        const ready = sorted.filter((item) => item.seq <= contiguousMax);
+        const deferred = sorted.filter((item) => item.seq > contiguousMax);
+        const hasGap = deferred.length > 0;
+
         try {
-          // The decrypt step is awaited and the loop continues on
-          // microtasks; validation happens inside, after decryption.
-          const { applied, info } = await this.applyRemote(frame.envelopes, frame.seqs);
-          if (applied > 0 || info.structural || info.affectedNodeIds.length > 0) {
-            this.callbacks.onRemoteBatch?.(applied, info);
+          if (ready.length > 0) {
+            const readySeqs: Record<string, number> = {};
+            for (const item of ready) readySeqs[item.wire.id] = item.seq;
+            const { applied, info } = await this.applyRemote(
+              ready.map((item) => item.wire),
+              readySeqs,
+              false,
+              true,
+            );
+            if (applied > 0 || info.structural || info.affectedNodeIds.length > 0) {
+              this.callbacks.onRemoteBatch?.(applied, info);
+            }
+          }
+          if (unsequenced.length > 0) {
+            const { applied, info } = await this.applyRemote(unsequenced, null, false, false);
+            if (applied > 0 || info.structural || info.affectedNodeIds.length > 0) {
+              this.callbacks.onRemoteBatch?.(applied, info);
+            }
           }
         } catch (err) {
-          // Drop the remaining buffer — unapplied frames never advanced the
-          // cursor, so the next pull re-fetches them through catch-up.
           this.wsBuffer = [];
+          this.callbacks.onError?.(asError(err));
+          return;
+        }
+
+        if (!hasGap) {
+          lastGapRetryCursor = null;
+          continue;
+        }
+
+        // Keep gapped accelerator frames buffered while HTTP catch-up fills the
+        // missing seqs — a pull already in flight may have snapshotted its page
+        // BEFORE these envelopes landed on the relay, so dropping them here
+        // could strand them. Retry budget: one pass per distinct cursor — if a
+        // pull made no cursor progress over an unclosable gap, drop the gap
+        // frames rather than spin (relay catch-up is authoritative anyway).
+        const deferredSeqs: Record<string, number> = {};
+        for (const item of deferred) deferredSeqs[item.wire.id] = item.seq;
+        this.wsBuffer.unshift({ envelopes: deferred.map((item) => item.wire), seqs: deferredSeqs });
+        if (lastGapRetryCursor !== null && lastGapRetryCursor === this.cursorSeq) {
+          this.wsBuffer = [];
+          return;
+        }
+        lastGapRetryCursor = this.cursorSeq;
+
+        try {
+          const inFlight = this.activePullPromise;
+          if (inFlight !== null) {
+            await inFlight.catch(() => {});
+          } else if (!this.pullInFlight) {
+            await this.pull().catch((err) => {
+              this.callbacks.onError?.(asError(err));
+            });
+          } else {
+            await yieldMacrotask();
+          }
+        } catch (err) {
           this.callbacks.onError?.(asError(err));
           return;
         }
@@ -2145,6 +2365,8 @@ const summaries = this.store.applyMany(ordered, {
         cursorSeq: this.cursorSeq,
         latestSeq: this.lastObservedHeadSeq ?? this.cursorSeq,
         quarantinedCount: this.store.quarantinedEnvelopeCount(),
+        projectionHealth: this.getProjectionHealth(),
+        pendingDependencyCount: this.store.pendingDependencyCount(),
         ...(pullError !== undefined ? { error: pullError } : {}),
       };
       const result: SyncResult = { pull: pullOutcome, push: pushOutcome };

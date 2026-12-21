@@ -1,0 +1,101 @@
+{
+  "vectorVersion": 1,
+  "count": 19,
+  "vectors": [
+    {
+      "id": "cross-page-drain-crash-reopen-same-result",
+      "file": "cross-page-drain-crash-reopen-same-result.json",
+      "sha256": "86417ab12fb8cc37fdac44f8a00837b44d91c649fddc304e9e327f54c7d45d3b"
+    },
+    {
+      "id": "cross-page-drain-from0-page-size-one",
+      "file": "cross-page-drain-from0-page-size-one.json",
+      "sha256": "ae9e068f6abc8d08123c035091322fbe6265a8e5db168b2171ea85896f297217"
+    },
+    {
+      "id": "cross-page-drain-from0-wide-pages",
+      "file": "cross-page-drain-from0-wide-pages.json",
+      "sha256": "554e1a1d8e405a3388fa942a309636505360904ed5fa44a62044fa66cbf63c9a"
+    },
+    {
+      "id": "cross-page-drain-snapshot-shortcut-same-result",
+      "file": "cross-page-drain-snapshot-shortcut-same-result.json",
+      "sha256": "24312efe43142d83b3ddc25e0d5ad949389abf38bea1b6097fa4105f70aa7332"
+    },
+    {
+      "id": "halt-decrypt-page2-cursor-at-page-boundary",
+      "file": "halt-decrypt-page2-cursor-at-page-boundary.json",
+      "sha256": "e2916214f26de14a02b166cff24a312c3a975428a727ae05a6178b42a4c465ba"
+    },
+    {
+      "id": "halt-decrypt-second-envelope-preflight-rolls-back-page",
+      "file": "halt-decrypt-second-envelope-preflight-rolls-back-page.json",
+      "sha256": "3c3d0978e2ac26feb4ef7c9c67ba1a6754db641dcd3ec3b715cd9e69111da163"
+    },
+    {
+      "id": "halt-invalid-payload-preflight-atomic-page",
+      "file": "halt-invalid-payload-preflight-atomic-page.json",
+      "sha256": "e12a5dd87dd09031daf086c55fc4f424f08d721b1270e7803a6409b265ed1a06"
+    },
+    {
+      "id": "halt-unknown-optype-cursor-stays-page-start",
+      "file": "halt-unknown-optype-cursor-stays-page-start.json",
+      "sha256": "3537f38ca2be7185fcd61f8f466782631cc718e57d93b2a8846aaac6c58a2e1f"
+    },
+    {
+      "id": "midpull-append-after-last-page-followup-pull",
+      "file": "midpull-append-after-last-page-followup-pull.json",
+      "sha256": "a62e4d42f53c64b761e2c610b5ffe9feff8c77cacab8a14253212da8e5d5c97c"
+    },
+    {
+      "id": "midpull-head-advance-limit1",
+      "file": "midpull-head-advance-limit1.json",
+      "sha256": "019b669fa2d3b1ab5b3be4c7b928f23311045f84df70c939b8dd6f346294192d"
+    },
+    {
+      "id": "midpull-head-advance-limit2",
+      "file": "midpull-head-advance-limit2.json",
+      "sha256": "20a23f2e8680c71649db124d033541319d3b4994616464a0daef18e67a4e8ac3"
+    },
+    {
+      "id": "property-ref-park-heal-limit1",
+      "file": "property-ref-park-heal-limit1.json",
+      "sha256": "7faad9ab18867dd7012bcd2aea52f2ee4949d28e9eea3f35bb0e997c85a01d18"
+    },
+    {
+      "id": "property-ref-park-heal-limit4",
+      "file": "property-ref-park-heal-limit4.json",
+      "sha256": "ef7b7471e460243f21953d9a45b2dffb28e295649c1397ade6abfeb534f81581"
+    },
+    {
+      "id": "semantic-storeerror-dispositions-page1-sub1",
+      "file": "semantic-storeerror-dispositions-page1-sub1.json",
+      "sha256": "04b0d1f2388c690fba0e7f303f56246d1ef2b9ff9d44f6df9741c74802c26ada"
+    },
+    {
+      "id": "semantic-storeerror-dispositions-page10-sub4",
+      "file": "semantic-storeerror-dispositions-page10-sub4.json",
+      "sha256": "f4ba057af2c3c4ff34d32c4ea1553ce19a91ed2e4a59286967bea2cdb6bc1336"
+    },
+    {
+      "id": "semantic-storeerror-dispositions-page2-sub2",
+      "file": "semantic-storeerror-dispositions-page2-sub2.json",
+      "sha256": "9e4beb22e6096ea4c36204e83019562f1b35c9a35992d81929c4d0a8dfbec32b"
+    },
+    {
+      "id": "unresolved-at-head-limit1",
+      "file": "unresolved-at-head-limit1.json",
+      "sha256": "10018e2faff7b0434a00a99dc771abf8db3da067582f2a70d17ca88dc457b460"
+    },
+    {
+      "id": "unresolved-at-head-limit3-subbatch2",
+      "file": "unresolved-at-head-limit3-subbatch2.json",
+      "sha256": "3203f2db5870916774a2c2624bcca0625a3e5b9e1ec168c83eb6a67bc5ee524b"
+    },
+    {
+      "id": "unresolved-park-survives-crash-reopen",
+      "file": "unresolved-park-survives-crash-reopen.json",
+      "sha256": "18bde7ffefc9b7fa2a88a3d6fda6882966d11a442e7fbaecdfce0c39d718243f"
+    }
+  ]
+}

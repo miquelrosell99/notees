@@ -276,6 +276,32 @@ practical enforcement of "one semantics, many clients".
 Update both copies together, in the same commit (they are the same
 bytes) — the root `fixture-drift` workflow sha256-compares
 `packages/protocol/fixtures/` against the Flutter copy and fails a commit
+
+**Cross-client sync & projection conformance corpus.** Separate from the wire-op
+`fixtures/` corpus, `packages/protocol/conformance/sync/*.json` (`vectorVersion: 1`,
+sha256-pinned by `manifest.json`, spec in its `README.md`) pins deterministic
+remote apply, dependency parking/drain, full-envelope dispositions,
+`ProjectionHealth`, and checkpoint-upload purity across TypeScript and Flutter.
+`manifest.json` is gated by `node scripts/check-sync-conformance-manifest.mjs`
+and re-checked in-process by both runners; `packages/sync/test/conformance.test.ts`
+and `clients/flutter/test/sync_conformance_test.dart` read the same files in
+place, assert sibling groups share byte-identical `expected` blocks, and never
+regenerate expectations. Edit expectations only when the normative contract
+changes: update the hand-authored expectation in
+`scripts/generate-sync-conformance-vectors.mts` (which cross-checks hand values
+against an independent pure spec scheduler and materializes expected
+`semanticDigest` from the oracle's clean-apply sequence via primitive
+`store.apply`) and run it once — never tune a vector to match an engine bug.
+CI runs it in `.github/workflows/sync-conformance.yml`. Deterministic remote
+apply bumps `@notees/store` to schema **v45** (`pending_dependency` +
+full-envelope `quarantined_envelope` columns, additive guarded migration with
+`legacy_partial = 1` marker on pre-existing partial rows) and Flutter
+`AppDatabase` to **v53** (plus `relay_operations.server_seq`/`seq_source`);
+store schema changes require regenerating
+`packages/protocol/conformance/snapshot/manifest-v1.json` (and embedded Dart
+base64) via `node scripts/generate-canonical-snapshot-manifest.mts` after
+`pnpm --filter @notees/store build` and keeping `canonicalStoreSchemaVersion` in
+Flutter `canonical_snapshot.dart` equal to `SCHEMA_VERSION`.
 that changes one without the other. An applier-only semantic guard with no
 wire change (the 2026-10-13 date-chain
 parenting/class locks shipped this way: the TS reference landed first
@@ -315,7 +341,7 @@ workspaces (seeds shape new workspaces only — SCHEMA.md "System seed manifest"
    `SYSTEM_EXTRA_CLASS_BINDINGS` (own-first resolution is preserved).
 3. **Zero wire cost** — binding rows are ordinary `class.property.set` config
    ops: no new op type, no fixture gate. (A NEW property *type* or enum value
-   is a different change entirely — fixtures + three-client lockstep.)
+   is a different change entirely — fixtures + client lockstep (TS reference + Flutter).)
 4. **Client alignment (the law above)** — same-slice check of the
    Flutter / CLI manifests; align any client that carries the touched slice,
    or record that the check ran.

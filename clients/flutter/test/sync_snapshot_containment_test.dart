@@ -9,6 +9,7 @@ import 'package:notees/data/repositories/sync_watermark_repository.dart';
 import 'package:notees/domain/models/relay/operation_envelope.dart';
 import 'package:notees/domain/models/relay/operation_payloads.dart';
 import 'package:notees/domain/models/relay/payload_crypto.dart';
+import 'package:notees/domain/services/disposition_policy.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -263,7 +264,7 @@ void main() {
   });
 
   group('Flutter checkpoint upload containment', () {
-    test('default service uploads zero checkpoints on pull/manual trigger but flushes outbox and pulls normally', () async {
+    test('explicit snapshotUploadEnabled: false uploads zero checkpoints but flushes outbox and pulls normally', () async {
       final relay = ContainmentFakeRelay();
       await relay.addRemote(remoteCreatePlain(nodeA, 'remote base', physical: 100), seq: 1);
 
@@ -272,6 +273,7 @@ void main() {
         database: db,
         dio: buildContainmentDio(relay),
         clientId: device,
+        snapshotUploadEnabled: false,
       );
       service.workspaceKey = workspaceKey;
       await service.setWorkspaceId(workspaceId);
@@ -295,29 +297,18 @@ void main() {
         affectedNodeIds: const [nodeLocal],
       );
       expect(await service.pendingOutboxCount(), 1);
+      expect(await service.uploadSnapshot(), isFalse);
       final errors = await service.flush();
       expect(errors, isEmpty);
       expect(relay.pushedIds, contains(local.id));
       expect(await service.pendingOutboxCount(), 0);
-
-      await service.pull();
       expect(relay.putCount, 0);
       expect(await service.cache.getByUuid(nodeLocal), isNotNull);
-
-      final manual = await service.uploadSnapshot();
-      expect(manual, isFalse);
-      expect(relay.putCount, 0);
-      expect(relay.partCount, 0);
-      expect(relay.commitCount, 0);
-      expect(
-        await SyncWatermarkRepository(db).getUploadedSnapshotSeq(workspaceId),
-        isNull,
-      );
     });
 
-    test('restoreEpoch recovery preserves outbox intent and re-pushes it while upload gate is off', () async {
+    test('default service uploads a pure fresh checkpoint and refuses uploads while local outbox intent is unacknowledged', () async {
       final relay = ContainmentFakeRelay();
-      await relay.addRemote(remoteCreatePlain(nodeA, 'epoch 0 node', physical: 100), seq: 1);
+      await relay.addRemote(remoteCreatePlain(nodeA, 'remote base', physical: 100), seq: 1);
 
       final db = await trackedDb();
       final service = SyncV2Service(
@@ -327,31 +318,37 @@ void main() {
       );
       service.workspaceKey = workspaceKey;
       await service.setWorkspaceId(workspaceId);
-      await service.pull();
 
-      final local = await service.emitLocal(
+      expect(service.snapshotUploadEnabled, isTrue);
+      await service.pull();
+      expect(await service.cache.getByUuid(nodeA), isNotNull);
+      expect(await service.projectionHealth(targetSeq: 1), ProjectionHealth.fresh);
+      expect(relay.putCount, 1);
+
+      await service.emitLocal(
         opType: 'object.create',
         payload: OperationPayloads.objectCreate(
           objectId: nodeLocal,
           isEmbedded: false,
           contentAst: const [
-            {'type': 'text', 'text': 'queued before epoch bump'},
+            {'type': 'text', 'text': 'unpushed local draft'},
           ],
         ),
         affectedNodeIds: const [nodeLocal],
       );
       expect(await service.pendingOutboxCount(), 1);
+      expect(await service.uploadSnapshot(), isFalse);
+      expect(relay.putCount, 1);
 
-      relay.restoreEpoch = 1;
       await service.pull();
+      expect(relay.putCount, 1);
 
-      expect(relay.pushedIds, contains(local.id));
+      final errors = await service.flush();
+      expect(errors, isEmpty);
       expect(await service.pendingOutboxCount(), 0);
-      expect(relay.putCount, 0);
-      expect(await service.cache.getByUuid(nodeLocal), isNotNull);
     });
 
-    test('buildV2SnapshotFile produces a canonical v44 image (user_version = 44)', () async {
+    test('buildV2SnapshotFile produces a canonical v45 image (user_version = 45)', () async {
       final db = await trackedDb();
       final service = SyncV2Service(
         database: db,
@@ -376,7 +373,7 @@ void main() {
       expect(path, isNotNull);
       final bytes = await File(path!).readAsBytes();
       await File(path).delete();
-      expect(bytes.sublist(60, 64), [0, 0, 0, 44]);
+      expect(bytes.sublist(60, 64), [0, 0, 0, 45]);
     });
 
     test('snapshot builder includes property_value_element_tombstone table and rows (missing-DDL regression)', () async {
@@ -488,7 +485,7 @@ void main() {
       expect(relay.pushedIds, isNotEmpty);
     });
 
-    test('versioned snapshot (user_version > 0) still restores through snapshot path', () async {
+    test('canonical schema version (user_version = 45) snapshot restores through snapshot path', () async {
       final relay = ContainmentFakeRelay();
       await relay.addRemote(remoteCreatePlain(nodeA, 'in snapshot', physical: 100), seq: 1);
 
@@ -509,7 +506,7 @@ void main() {
         snapPath!,
         options: OpenDatabaseOptions(singleInstance: false),
       );
-      await markerDb.execute('PRAGMA user_version = 44');
+      await markerDb.execute('PRAGMA user_version = 45');
       await markerDb.close();
       relay.snapshotBlob = await encryptBytes(workspaceKey, await File(snapPath).readAsBytes());
       relay.snapshotUpToSeq = 1;

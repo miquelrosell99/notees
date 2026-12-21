@@ -1,6 +1,7 @@
 export * from "./schema.js";
 export * from "./canonical-snapshot.js";
 export * from "./errors.js";
+export * from "./dispositions.js";
 export * from "./appliers.js";
 export * from "./edges.js";
 export * from "./stats.js";

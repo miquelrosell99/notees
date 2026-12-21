@@ -370,6 +370,17 @@ export class ClientContext {
     mode: UndoRecordMode = "normal",
     verbOverride?: string,
   ): void {
+    const engineForHealth = this.requireEngine();
+    const remoteHealth = engineForHealth.getProjectionHealth();
+    if (remoteHealth === "restoring" || remoteHealth === "unavailable") {
+      throw new Error(`cannot write: local projection is ${remoteHealth} — retry once synchronization is readable`);
+    }
+    const overlapIds = this.store.findQuarantinedAffectedOverlap(envelope.affectedNodeIds ?? []);
+    if (overlapIds.length > 0) {
+      throw new Error(
+        `cannot write: target(s) ${overlapIds.join(", ")} have unresolved remote dispositions — inspect sync health before editing`,
+      );
+    }
     // Pre-apply ancestor chains for placement ops: a move's vacated side is
     // invisible to post-apply walks, and the read-revision stamps must see
     // it (getChildren(oldParent) re-serves after a child leaves).

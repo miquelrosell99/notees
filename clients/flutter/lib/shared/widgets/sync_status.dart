@@ -251,6 +251,11 @@ class SyncStatusSheet extends StatelessWidget {
           theme.colorScheme.errorContainer,
           theme.colorScheme.onErrorContainer,
         ),
+      SyncPhase.degraded => (
+          MdiIcons.cloudAlertOutline,
+          theme.colorScheme.tertiaryContainer,
+          theme.colorScheme.onTertiaryContainer,
+        ),
     };
 
     return SafeArea(

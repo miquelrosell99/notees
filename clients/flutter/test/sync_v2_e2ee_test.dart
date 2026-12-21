@@ -146,7 +146,7 @@ void main() {
             plain[60] = 0;
             plain[61] = 0;
             plain[62] = 0;
-            plain[63] = 43;
+            plain[63] = 45;
             relay.snapshotBlob = await encryptBytes(workspaceKey, plain);
             relay.snapshotSealed = true;
             relay.snapshotUpToSeq = options.queryParameters['upToSeq'] as int?;
@@ -192,7 +192,7 @@ void main() {
             plain[60] = 0;
             plain[61] = 0;
             plain[62] = 0;
-            plain[63] = 43;
+            plain[63] = 45;
             relay.snapshotBlob = await encryptBytes(workspaceKey, plain);
             relay.snapshotSealed = true;
             relay.snapshotUpToSeq = options.queryParameters['upToSeq'] as int?;
@@ -512,7 +512,7 @@ void main() {
         isPage: true,
       );
       await serviceA.flush();
-      relay.snapshotUpToSeq = 1;
+      await serviceA.pull();
       await serviceA.uploadSnapshot();
 
       // The upload declared sealed=1 (the snapshot row serves it back).
@@ -646,6 +646,7 @@ void main() {
         isPage: true,
       );
       await serviceA.flush();
+      await serviceA.pull();
       await serviceA.uploadSnapshot();
       expect(relay.parts, isEmpty);
       expect(relay.lastCommit, isNull);
@@ -676,12 +677,13 @@ void main() {
         isPage: true,
       );
       await service.flush();
+      await service.pull();
       await service.uploadSnapshot();
 
       // No single-PUT: the blob arrived through staged parts + commit.
       expect(relay.lastCommit, isNotNull);
       expect(relay.lastUploadId, isNotNull);
-      expect(relay.lastCommit!['upToSeq'], 0); // flush-only: no server seqs pulled yet
+      expect(relay.lastCommit!['upToSeq'], 1); // verified relay cursor after pull (never flush-only 0)
       expect(relay.lastCommit!['keyEpoch'], 0);
       expect(relay.lastCommit!['upload'], relay.lastUploadId);
       expect(relay.lastPartCount, relay.lastPartSizes!.length);

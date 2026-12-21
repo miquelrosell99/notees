@@ -27,6 +27,7 @@ class SettingsSyncBadge extends StatelessWidget {
       SyncPhase.waiting => (scheme.primary, true),
       SyncPhase.syncing => (scheme.primary, true),
       SyncPhase.upToDate => (scheme.primary, false),
+      SyncPhase.degraded => (scheme.tertiary, true),
     };
 
     return Stack(
@@ -69,6 +70,7 @@ class SyncStatusTile extends StatelessWidget {
 
     final (icon, color) = switch (phase) {
       SyncPhase.upToDate => (MdiIcons.cloudCheckOutline, null),
+      SyncPhase.degraded => (MdiIcons.cloudAlertOutline, theme.colorScheme.tertiary),
       SyncPhase.syncing => (MdiIcons.cloudSyncOutline, null),
       SyncPhase.waiting => (MdiIcons.cloudUploadOutline, null),
       SyncPhase.attention => (

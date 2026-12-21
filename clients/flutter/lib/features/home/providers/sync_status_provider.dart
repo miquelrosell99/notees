@@ -3,13 +3,15 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../../core/utils/sync_error_message.dart';
+import '../../../domain/services/disposition_policy.dart';
 
 /// The derived sync display state, the mobile counterpart of the web
 /// client's sync-panel states (the SyncStatusHero family):
 /// [upToDate], [syncing] (with live counts / download progress),
 /// [waiting] (changes queued locally, e.g. offline), [attention] (the last
-/// sync failed — the failure is actionable, never a lock).
-enum SyncPhase { upToDate, syncing, waiting, attention }
+/// sync failed — the failure is actionable, never a lock), [degraded]
+/// (remote materialization health is not `fresh` — never labeled clean).
+enum SyncPhase { upToDate, syncing, waiting, attention, degraded }
 
 /// Drives the non-interrupting sync chrome: the top-of-app progress bar, the
 /// slim error banner, and the sync detail sheet (see `sync_status.dart`).
@@ -46,6 +48,9 @@ class SyncStatusProvider extends ChangeNotifier {
   int _applied = 0;
   int _total = 0;
   int _pendingCount = 0;
+  ProjectionHealth _projectionHealth = ProjectionHealth.fresh;
+  int _remoteQuarantined = 0;
+  int _remoteDeferred = 0;
   String? _statusLine;
   Object? _rawError;
 
@@ -82,6 +87,42 @@ class SyncStatusProvider extends ChangeNotifier {
   /// Outbox envelopes waiting to be pushed.
   int get pendingCount => _pendingCount;
 
+  /// Remote materialization health of the local projection (separate from
+  /// the local outbox queue).
+  ProjectionHealth get projectionHealth => _projectionHealth;
+
+  /// Remote terminal dispositions (`quarantined_envelope`) — never folded
+  /// into [pendingCount] or outbox quarantine.
+  int get remoteQuarantinedCount => _remoteQuarantined;
+
+  /// Parked unresolved remote dependencies (`pending_dependency`).
+  int get remoteDeferredCount => _remoteDeferred;
+
+  SyncPhase _idlePhase() {
+    if (_projectionHealth != ProjectionHealth.fresh) return SyncPhase.degraded;
+    return _pendingCount > 0 ? SyncPhase.waiting : SyncPhase.upToDate;
+  }
+
+  /// Refreshes remote materialization health + separate remote counts from
+  /// the sync service without touching outbox counts.
+  void setRemoteMaterialization({
+    required ProjectionHealth health,
+    int remoteQuarantined = 0,
+    int remoteDeferred = 0,
+  }) {
+    final changed = health != _projectionHealth ||
+        remoteQuarantined != _remoteQuarantined ||
+        remoteDeferred != _remoteDeferred;
+    _projectionHealth = health;
+    _remoteQuarantined = remoteQuarantined;
+    _remoteDeferred = remoteDeferred;
+    if (!changed) return;
+    if (!_syncInFlight && _rawError == null) {
+      _phase = _idlePhase();
+    }
+    notifyListeners();
+  }
+
   /// Refreshes the queued-changes count from the app layer (pull/flush
   /// completion, store-change watch). Derives the idle phase: waiting when
   /// changes are queued, upToDate otherwise.
@@ -89,8 +130,7 @@ class SyncStatusProvider extends ChangeNotifier {
     if (count == _pendingCount) return;
     _pendingCount = count;
     if (!_syncInFlight && _rawError == null) {
-      _phase =
-          count > 0 ? SyncPhase.waiting : SyncPhase.upToDate;
+      _phase = _idlePhase();
     }
     notifyListeners();
   }
@@ -107,6 +147,17 @@ class SyncStatusProvider extends ChangeNotifier {
   String get headline {
     if (_rawError != null) return 'Sync needs attention';
     if (_syncInFlight) return 'Syncing…';
+    switch (_projectionHealth) {
+      case ProjectionHealth.quarantined:
+        return 'Some remote changes could not be applied';
+      case ProjectionHealth.behind:
+      case ProjectionHealth.restoring:
+        return 'Updating local copy…';
+      case ProjectionHealth.unavailable:
+        return 'Local copy unavailable';
+      case ProjectionHealth.fresh:
+        break;
+    }
     if (_pendingCount > 0) {
       return '$_pendingCount change${_pendingCount == 1 ? '' : 's'} '
           'waiting to send';
@@ -123,6 +174,19 @@ class SyncStatusProvider extends ChangeNotifier {
       if (line != null) return line;
       if (_total > 0) return '$_applied of $_total changes';
       return 'Talking to the server…';
+    }
+    switch (_projectionHealth) {
+      case ProjectionHealth.quarantined:
+        return '$_remoteQuarantined remote operation(s) set aside; other items on this device still work';
+      case ProjectionHealth.behind:
+      case ProjectionHealth.restoring:
+        return _remoteDeferred > 0
+            ? 'Waiting on $_remoteDeferred earlier change(s)'
+            : 'Local copy is still catching up to the server';
+      case ProjectionHealth.unavailable:
+        return 'Local storage could not be read right now';
+      case ProjectionHealth.fresh:
+        break;
     }
     if (_pendingCount > 0) {
       return 'They send automatically when you are back online';
@@ -189,8 +253,16 @@ class SyncStatusProvider extends ChangeNotifier {
 
   /// The kicked sync finished. [pendingCount] refreshes the queued-changes
   /// state from the outbox.
-  void syncCompleted({int pendingCount = 0}) {
+  void syncCompleted({
+    int pendingCount = 0,
+    ProjectionHealth? projectionHealth,
+    int? remoteQuarantined,
+    int? remoteDeferred,
+  }) {
     _pendingCount = pendingCount;
+    if (projectionHealth != null) _projectionHealth = projectionHealth;
+    if (remoteQuarantined != null) _remoteQuarantined = remoteQuarantined;
+    if (remoteDeferred != null) _remoteDeferred = remoteDeferred;
     _syncInFlight = false;
     _barVisible = false;
     _promoted = false;
@@ -199,8 +271,7 @@ class SyncStatusProvider extends ChangeNotifier {
     _fraction = null;
     _statusLine = null;
     _rawError = null;
-    _phase =
-        pendingCount > 0 ? SyncPhase.waiting : SyncPhase.upToDate;
+    _phase = _idlePhase();
     _activityTimer?.cancel();
     _activityTimer = null;
     notifyListeners();
@@ -228,8 +299,7 @@ class SyncStatusProvider extends ChangeNotifier {
   void dismissError() {
     if (_rawError == null) return;
     _rawError = null;
-    _phase =
-        _pendingCount > 0 ? SyncPhase.waiting : SyncPhase.upToDate;
+    _phase = _idlePhase();
     notifyListeners();
   }
 

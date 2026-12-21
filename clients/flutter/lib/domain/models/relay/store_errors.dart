@@ -73,11 +73,31 @@ class NodeNotFoundError extends StoreError {
   const NodeNotFoundError(super.message, [super.opType]);
 }
 
+/// Envelope stamped with a subtree capability keyId lacking an active edit
+/// binding or touching outside the bound root (TS `SubtreeScopeError` parity).
+class SubtreeScopeError extends StoreError {
+  const SubtreeScopeError(super.message, [super.opType]);
+}
+
 /// property.set / class.property.set carried a value whose shape does not
 /// match the property schema's type (SCHEMA.md "Node-backed text
 /// properties": one-shape-per-type, fail-loud at the apply-time write path;
 /// PG6). Node-typed refs failing the schema's graph constraints
-/// (existence, targetClassFilter, datePrecision ceiling) throw this too.
+/// (targetClassFilter, datePrecision ceiling) throw this too; a MISSING ref
+/// target row throws [NodeNotFoundError] instead so remote apply parks it.
 class PropertyValueShapeError extends StoreError {
   const PropertyValueShapeError(super.message, [super.opType]);
+}
+
+/// Deterministic remote-pull halt with a language-neutral normative code
+/// (`decrypt_failed`). Cursor stays at the last durable page boundary and
+/// never advances over the failing page; never dispositioned.
+class RemotePullHaltException implements Exception {
+  const RemotePullHaltException(this.code, this.message);
+
+  final String code;
+  final String message;
+
+  @override
+  String toString() => 'RemotePullHaltException($code): $message';
 }

@@ -103,9 +103,8 @@ describe("WorkspaceClient realtime (MemoryRelay subscribe surface)", () => {
     const before = notifications;
     await clientB.createObject({ isEmbedded: false, name: "Live Page", id: pageId });
     await clientB.push();
-    // The realtime drain awaits decryption (async WebCrypto) — flush before
-    // the live-apply assertion.
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Await deterministic WS drain + any in-flight hello catch-up quiescence.
+    await clientA.whenRealtimeIdle();
 
     expect(clientA.getPage(pageId)).toBeDefined();
     expect(deriveDisplayName(clientA.getPage(pageId)!)).toBe("Live Page");
@@ -240,8 +239,8 @@ describe("worker wire protocol: realtime cases", () => {
     // inside the worker through the engine's realtime path.
     const deviceB = new MemoryTransport(relay);
     await deviceB.sendBatch(await sealTestEnvelopes([makeEnvelope("device-b", T0 + 10, "0192a000-0000-7000-8000-0000000000c1", "From B")]));
-    // The realtime drain awaits decryption — flush before the read.
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Await deterministic WS drain quiescence before the read.
+    await ctx.core!.whenRealtimeIdle?.();
 
     const listed = await send(ctx, "listPages", [], 4);
     expect(listed.error).toBeUndefined();

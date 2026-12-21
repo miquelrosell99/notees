@@ -1,0 +1,98 @@
+name: sync-conformance
+
+# Cross-client sync & projection conformance vectors
+# (`packages/protocol/conformance/sync/*.json`): the TypeScript reference
+# (`SyncEngine` + `@notees/store`) and Flutter (`SyncV2Service` + sqflite ffi)
+# must produce the exact same semantic digests, dispositions, cursors, and
+# `ProjectionHealth` over identical relay prefixes. Also verifies the corpus
+# sha256 manifest and keeps the corpus outside the wire-op `fixtures/` gate.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/protocol/conformance/sync/**'
+      - 'packages/protocol/src/**'
+      - 'packages/store/**'
+      - 'packages/sync/**'
+      - 'clients/flutter/lib/**'
+      - 'clients/flutter/test/sync_conformance_test.dart'
+      - 'clients/flutter/pubspec.lock'
+      - 'scripts/check-sync-conformance-manifest.mjs'
+      - '.github/workflows/sync-conformance.yml'
+  pull_request:
+    paths:
+      - 'packages/protocol/conformance/sync/**'
+      - 'packages/protocol/src/**'
+      - 'packages/store/**'
+      - 'packages/sync/**'
+      - 'clients/flutter/lib/**'
+      - 'clients/flutter/test/sync_conformance_test.dart'
+      - 'clients/flutter/pubspec.lock'
+      - 'scripts/check-sync-conformance-manifest.mjs'
+      - '.github/workflows/sync-conformance.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  manifest-and-ts:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Enable pnpm
+        run: corepack enable && corepack prepare pnpm@9.0.0 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Manifest sha256 gate
+        run: node scripts/check-sync-conformance-manifest.mjs
+
+      - name: Build packages (dev-condition dists for typecheck)
+        run: pnpm -r --workspace-concurrency=1 --filter "./packages/*" build
+
+      - name: Sync typecheck
+        run: pnpm --filter @notees/sync typecheck
+
+      - name: Run TS conformance vectors
+        run: pnpm --filter @notees/sync exec vitest run test/conformance.test.ts
+
+  flutter:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: beta
+          flutter-version: 3.50.0-0.4.pre
+
+      - name: Cache pub dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.pub-cache
+          key: ${{ runner.os }}-pub-cache-${{ hashFiles('clients/flutter/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pub-cache-
+
+      - name: Install Flutter dependencies and apply pub-cache patches
+        working-directory: clients/flutter
+        run: |
+          flutter pub get
+          python3 scripts/patch_kgp_plugins.py
+          python3 scripts/patch_mdi_icons.py
+
+      - name: Manifest sha256 gate
+        run: node scripts/check-sync-conformance-manifest.mjs
+
+      - name: Run Dart conformance vectors (identical files in place)
+        working-directory: clients/flutter
+        run: flutter test test/sync_conformance_test.dart

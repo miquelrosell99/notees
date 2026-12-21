@@ -1,13 +1,14 @@
 {
   "formatVersion": 1,
-  "storeSchemaVersion": 44,
+  "storeSchemaVersion": 45,
   "appMetaKeyPattern": "^workspace:[^:]+:activeKeyEpoch$",
   "excludedTables": [
     "local_op_log",
     "sync_state",
     "search_index",
     "search_index_docid",
-    "node_stats"
+    "node_stats",
+    "pending_dependency"
   ],
   "tables": [
     {
@@ -414,12 +415,19 @@
         "quarantined_at",
         "hlc_physical",
         "hlc_logical",
-        "actor_id"
+        "actor_id",
+        "envelope_json",
+        "relay_seq",
+        "error_class",
+        "disposition_kind",
+        "error_message",
+        "created_at",
+        "legacy_partial"
       ],
       "primaryKey": [
         "id"
       ],
-      "ddl": "CREATE TABLE quarantined_envelope (\n    id TEXT PRIMARY KEY,\n    workspace_id TEXT NOT NULL,\n    op_type TEXT NOT NULL,\n    error TEXT NOT NULL,\n    payload TEXT NOT NULL,\n    quarantined_at TEXT NOT NULL,\n    -- The envelope's LWW stamps (NULL on pre-v39 rows): a drained op\n    -- re-applies with its ORIGINAL winner identity (schema v39).\n    hlc_physical INTEGER,\n    hlc_logical INTEGER,\n    actor_id TEXT\n)"
+      "ddl": "CREATE TABLE quarantined_envelope (\n    id TEXT PRIMARY KEY,\n    workspace_id TEXT NOT NULL,\n    op_type TEXT NOT NULL,\n    error TEXT NOT NULL,\n    payload TEXT NOT NULL,\n    quarantined_at TEXT NOT NULL,\n    -- The envelope's LWW stamps (NULL on pre-v45 rows): full disposition\n    -- stamps for inspection and full-envelope replay records (v45).\n    hlc_physical INTEGER,\n    hlc_logical INTEGER,\n    actor_id TEXT,\n    envelope_json TEXT,\n    relay_seq INTEGER,\n    error_class TEXT,\n    disposition_kind TEXT,\n    error_message TEXT,\n    created_at INTEGER,\n    legacy_partial INTEGER NOT NULL DEFAULT 0\n)"
     },
     {
       "name": "subtree_capability",

@@ -705,6 +705,7 @@ export class MemoryRelay {
     const page = remaining.slice(0, limit);
     return {
       envelopes: page.map((row) => row.envelope),
+      seqs: Object.fromEntries(page.map((row) => [row.envelope.id, row.seq])),
       nextAfterSeq: page.length > 0 ? page[page.length - 1]!.seq : null,
       hasMore: remaining.length > page.length,
       restoreEpoch: this.epoch,

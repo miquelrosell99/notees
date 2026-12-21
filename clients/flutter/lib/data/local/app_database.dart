@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -48,6 +49,94 @@ Future<void> migrateRelayOutboxV52(DatabaseExecutor db) async {
   );
 }
 
+/// v53 remote materialization state — lockstep with `@notees/store` v45:
+/// - `pending_dependency` (durable remote NotFound parks; device-local,
+///   never serialized into canonical checkpoints, never in `relay_operations`
+///   dedupe until actually applied);
+/// - local `quarantined_envelope` (full-envelope terminal remote dispositions
+///   with canonical `error_class`/`disposition_kind`; canonical snapshot images
+///   still always carry an EMPTY `quarantined_envelope` and snapshot import
+///   resets local remote dispositions/parks);
+/// - `relay_operations.server_seq` (nullable relay seq) + `seq_source`
+///   (`'relay'` when exact seq known, `'local'` for local-authored rows,
+///   `'legacy_unknown'` for backfilled pre-v53 remote rows whose seq was not
+///   recorded — archive replay never pretends guessed order is relay seq).
+/// Guarded and idempotent for crash re-entry before user_version advances.
+Future<void> migrateRemoteMaterializationV53(DatabaseExecutor db) async {
+  final opCols = await db.rawQuery('PRAGMA table_info(relay_operations)');
+  final opNames = <String>{for (final r in opCols) r['name'] as String};
+  if (!opNames.contains('server_seq')) {
+    await db.execute('ALTER TABLE relay_operations ADD COLUMN server_seq INTEGER');
+  }
+  if (!opNames.contains('seq_source')) {
+    await db.execute('ALTER TABLE relay_operations ADD COLUMN seq_source TEXT');
+  }
+  await db.execute('''
+    UPDATE relay_operations
+       SET seq_source = CASE WHEN is_local = 1 THEN 'local' ELSE 'legacy_unknown' END
+     WHERE seq_source IS NULL
+  ''');
+
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS pending_dependency (
+      envelope_id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL,
+      envelope_json TEXT NOT NULL,
+      seq INTEGER NOT NULL,
+      missing_target_id TEXT,
+      last_error TEXT,
+      parked_generation INTEGER NOT NULL DEFAULT 0
+    )
+  ''');
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_pending_dependency_seq_id ON pending_dependency (seq, envelope_id)',
+  );
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS quarantined_envelope (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL,
+      op_type TEXT NOT NULL,
+      error TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      quarantined_at TEXT NOT NULL,
+      hlc_physical INTEGER,
+      hlc_logical INTEGER,
+      actor_id TEXT,
+      envelope_json TEXT,
+      relay_seq INTEGER,
+      error_class TEXT,
+      disposition_kind TEXT,
+      error_message TEXT,
+      created_at INTEGER,
+      legacy_partial INTEGER NOT NULL DEFAULT 0
+    )
+  ''');
+}
+
+/// Zone key carrying the active `DatabaseExecutor` (a `Transaction`) so
+/// repositories opened through [AppDatabase.executor] run inside the caller's
+/// open transaction instead of hitting the locked root `Database` handle.
+const String noteEsDbExecutorZoneKey = 'notees.dbExecutorZoneKey';
+
+/// Runs [body] with [executor] bound for [AppDatabase.executor] lookups in
+/// its async zone (nested callers restore the outer executor on return).
+Future<T> runWithDatabaseExecutor<T>(
+  DatabaseExecutor executor,
+  Future<T> Function() body,
+) =>
+    runZoned(body, zoneValues: <Object, Object>{noteEsDbExecutorZoneKey: executor});
+
+/// Runs a multi-statement unit on a `DatabaseExecutor`: inline on [executor]
+/// when it is already a `Transaction` (composing into the outer atomic unit),
+/// else as a root `Database.transaction`.
+extension NoteesExecutorTransaction on DatabaseExecutor {
+  Future<T> runExecutorTransaction<T>(Future<T> Function(Transaction txn) action) {
+    final self = this;
+    if (self is Transaction) return action(self);
+    return (self as Database).transaction(action);
+  }
+}
+
 /// Simple SQLite database for the offline queue and the sync outbox.
 ///
 /// The database is a singleton so all callers share the same connection and
@@ -72,10 +161,15 @@ class AppDatabase {
   factory AppDatabase.forWorkspace(String workspaceId) =>
       AppDatabase._internal('notees_workspace_$workspaceId.db');
 
+  /// Opens an independent database file named [dbName] inside the
+  /// application documents directory (isolated sessions/tests).
+  factory AppDatabase.named(String dbName) => AppDatabase._internal(dbName);
+
   /// Wraps an already-opened database for tests.
   factory AppDatabase.fromDatabase(Database db) {
     final instance = AppDatabase._internal(':memory: ');
     instance._db = db;
+    instance._explicitlyClosed = false;
     return instance;
   }
 
@@ -91,6 +185,10 @@ class AppDatabase {
   final String _dbName;
   Database? _db;
   Future<Database>? _opening;
+  bool _explicitlyClosed = false;
+
+  /// True after `close()` until the next open (`isClosed` in TS `Store`).
+  bool get isExplicitlyClosed => _explicitlyClosed;
 
   /// Whether the local SQLite database has a platform implementation.
   /// Android/iOS ride sqflite_sqlcipher (SQLCipher at rest); desktop
@@ -117,7 +215,16 @@ class AppDatabase {
   /// `databaseFactory`).
   static DatabaseFactory? debugDatabaseFactory;
 
+  /// Active transaction executor from [runWithDatabaseExecutor] when called
+  /// inside its zone, else the root [database] handle.
+  Future<DatabaseExecutor> get executor {
+    final scoped = Zone.current[noteEsDbExecutorZoneKey];
+    if (scoped is DatabaseExecutor) return Future.value(scoped);
+    return database;
+  }
+
   Future<Database> get database {
+    if (_explicitlyClosed) _explicitlyClosed = false;
     final open = _db;
     if (open != null) return Future.value(open);
     return _opening ??= _open().then((db) {
@@ -139,7 +246,7 @@ class AppDatabase {
       return factory.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 52,
+          version: 53,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
         ),
@@ -154,7 +261,7 @@ class AppDatabase {
       return ffi.databaseFactoryFfi.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 52,
+          version: 53,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
         ),
@@ -162,7 +269,7 @@ class AppDatabase {
     }
     return openDatabase(
       path,
-      version: 52,
+      version: 53,
       password: encryptionPassword,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -221,6 +328,7 @@ class AppDatabase {
     await _migrateV49(db);
     await _createNodeAsset(db);
     await _migrateV51(db);
+    await _migrateV53(db);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -381,12 +489,17 @@ class AppDatabase {
     if (oldVersion < 52) {
       await _migrateV52(db);
     }
+    if (oldVersion < 53) {
+      await _migrateV53(db);
+    }
   }
 
   /// v52 — durable outbox error classes + explicit envelope_id index column
   /// (nullable additive columns, backfilled from envelope JSON, non-unique
   /// index so legacy duplicates cannot fail migration; guarded and idempotent).
   Future<void> _migrateV52(Database db) => migrateRelayOutboxV52(db);
+
+  Future<void> _migrateV53(Database db) => migrateRemoteMaterializationV53(db);
 
   /// v51 — per-element LWW mark registers + pending out-of-order mark edits
   /// (lockstep with `@notees/store` v44).
@@ -1902,7 +2015,9 @@ class AppDatabase {
         op_type TEXT NOT NULL,
         payload TEXT NOT NULL,
         timestamp TEXT NOT NULL,
-        is_local INTEGER NOT NULL DEFAULT 0
+        is_local INTEGER NOT NULL DEFAULT 0,
+        server_seq INTEGER,
+        seq_source TEXT
       )
     ''');
     await db.execute(
@@ -2187,6 +2302,7 @@ class AppDatabase {
     await _migrateV48(db);
     await _migrateV49(db);
     await _createNodeAsset(db);
+    await _migrateV53(db);
   }
 
   Future<int> enqueue(String method, String payload) async {
@@ -2213,6 +2329,7 @@ class AppDatabase {
   }
 
   Future<void> close() async {
+    _explicitlyClosed = true;
     await _db?.close();
     _db = null;
   }

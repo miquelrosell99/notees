@@ -625,6 +625,16 @@ export function SyncDetailsModal({
             <dd>{snapshot.cursorSeq}</dd>
           </div>
           <div className="sync-details-row">
+            <dt>Local copy health</dt>
+            <dd>{snapshot.projectionHealth}</dd>
+          </div>
+          <div className="sync-details-row">
+            <dt>Remote set aside / deferred</dt>
+            <dd>
+              {snapshot.remoteQuarantined} set aside · {snapshot.remotePendingDependencies} deferred
+            </dd>
+          </div>
+          <div className="sync-details-row">
             <dt>Restore point</dt>
             <dd>
               {snapshot.serverSnapshot === null

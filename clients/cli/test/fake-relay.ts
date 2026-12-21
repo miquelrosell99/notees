@@ -179,6 +179,7 @@ export class FakeRelay {
       // EVERY non-empty page (the final page included), null only on 0 rows.
       return this.json({
         envelopes: page,
+        seqs: Object.fromEntries(page.map((e, i) => [e.id, afterSeq + i + 1])),
         nextAfterSeq: page.length > 0 ? nextAfterSeq : null,
         hasMore: nextAfterSeq < this.log.length,
         restoreEpoch: 0,

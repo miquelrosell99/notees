@@ -442,7 +442,17 @@ class AuthProvider extends ChangeNotifier {
     unawaited(
       sync.pull().then((_) async {
         if (status.isDisposed) return;
-        status.syncCompleted(pendingCount: await sync.pendingOutboxCount());
+        final pending = await sync.pendingOutboxCount();
+        final health = await sync.projectionHealth();
+        final remoteQ = await sync.remoteQuarantinedCount();
+        final remoteD = await sync.remoteDeferredCount();
+        if (status.isDisposed) return;
+        status.syncCompleted(
+          pendingCount: pending,
+          projectionHealth: health,
+          remoteQuarantined: remoteQ,
+          remoteDeferred: remoteD,
+        );
       }).catchError((Object e) {
         debugPrint('AuthProvider: workspace pull failed: $e');
         if (status.isDisposed) return;
@@ -484,6 +494,11 @@ class AuthProvider extends ChangeNotifier {
         if (service == null) return;
         try {
           _syncStatus.setPendingCount(await service.pendingOutboxCount());
+          _syncStatus.setRemoteMaterialization(
+            health: await service.projectionHealth(),
+            remoteQuarantined: await service.remoteQuarantinedCount(),
+            remoteDeferred: await service.remoteDeferredCount(),
+          );
         } catch (_) {
           // The count is awareness, not authority — a failed read waits for
           // the next store change.

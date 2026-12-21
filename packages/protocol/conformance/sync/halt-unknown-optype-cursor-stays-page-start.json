@@ -1,0 +1,128 @@
+{
+  "vectorVersion": 1,
+  "id": "halt-unknown-optype-cursor-stays-page-start",
+  "title": "Unknown opType halts pull fail-loud with envelope_validation at page boundary, zero dispositions, no upload",
+  "invariantRefs": [
+    1,
+    3,
+    5
+  ],
+  "workspaceId": "0192e000-0000-7000-8000-000000000001",
+  "actorId": "0192e000-0000-7000-8000-0000000000a1",
+  "keyB64u": "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dw",
+  "clientConfig": {
+    "catchUpLimit": 1,
+    "applySubBatchSize": 1,
+    "useSnapshotOnPull": false
+  },
+  "snapshot": null,
+  "initialEnvelopes": [
+    {
+      "id": "0192e000-0000-7000-8000-000000000101",
+      "protocolVersion": 4,
+      "workspaceId": "0192e000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192e000-0000-7000-8000-0000000000a1",
+      "deviceId": "conf-device",
+      "client": "web",
+      "hlc": {
+        "physical": 1735000000100,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192e000-0000-7000-8000-000000000101"
+      ],
+      "opType": "object.create",
+      "timestamp": "2024-12-24T00:26:40.100Z",
+      "payload": {
+        "objectId": "0192e000-0000-7000-8000-000000000101",
+        "isEmbedded": false,
+        "classIds": [],
+        "tagIds": [],
+        "contentAst": [
+          {
+            "type": "text",
+            "text": "page one node"
+          }
+        ]
+      }
+    },
+    {
+      "id": "0192e000-0000-7000-8000-000000005002",
+      "protocolVersion": 4,
+      "workspaceId": "0192e000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192e000-0000-7000-8000-0000000000a1",
+      "deviceId": "conf-device",
+      "client": "web",
+      "hlc": {
+        "physical": 1735000000200,
+        "logical": 0
+      },
+      "affectedNodeIds": [],
+      "opType": "future.unknownOp",
+      "timestamp": "2024-12-24T00:26:40.200Z",
+      "payload": {}
+    },
+    {
+      "id": "0192e000-0000-7000-8000-000000000102",
+      "protocolVersion": 4,
+      "workspaceId": "0192e000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192e000-0000-7000-8000-0000000000a1",
+      "deviceId": "conf-device",
+      "client": "web",
+      "hlc": {
+        "physical": 1735000000300,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192e000-0000-7000-8000-000000000102"
+      ],
+      "opType": "object.create",
+      "timestamp": "2024-12-24T00:26:40.300Z",
+      "payload": {
+        "objectId": "0192e000-0000-7000-8000-000000000102",
+        "isEmbedded": false,
+        "classIds": [],
+        "tagIds": [],
+        "contentAst": [
+          {
+            "type": "text",
+            "text": "never reached"
+          }
+        ]
+      }
+    }
+  ],
+  "midPullAppend": null,
+  "tamperEnvelopeIds": [],
+  "crashBeforeServingBeyondSeq": null,
+  "followUpPull": false,
+  "expected": {
+    "cursorSeq": 1,
+    "restoreEpoch": 0,
+    "projectionHealth": "behind",
+    "projectionHealthAtRelayEnd": "behind",
+    "semanticDigest": "3d0d91c16789cdf001939c549d5406e7f6c84ea6030cec1758422d95acab8981",
+    "dispositions": [],
+    "pendingDependencyIds": [],
+    "outbox": [],
+    "relay": {
+      "savedEnvelopeIdsInSeqOrder": [
+        "0192e000-0000-7000-8000-000000000101",
+        "0192e000-0000-7000-8000-000000005002",
+        "0192e000-0000-7000-8000-000000000102"
+      ],
+      "prunedEnvelopeCount": 0,
+      "latestSeqAtEnd": 3
+    },
+    "error": {
+      "code": "envelope_validation"
+    }
+  },
+  "expectedUpload": {
+    "snapshotUploadCount": 0,
+    "snapshotUploadsAllowed": false
+  }
+}

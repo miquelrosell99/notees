@@ -562,7 +562,7 @@ export class WorkerCore {
 
   /**
    * The replication forwarders (the read-replica worker's feed): wrap the
-   * store's applyMany/reset/restoreAsync/retryQuarantinedEnvelopes seams so
+   * store's applyMany/applyRemoteDeterministic/finalizeRemoteGeneration/reset/restore seams so
    * every envelope newly recorded in applied_envelope (fresh applies, LWW
    * losers, re-create carriers, quarantined and deferred-healed envelopes —
    * never pre-applied duplicates) and every wholesale state change reaches
@@ -654,24 +654,25 @@ export class WorkerCore {
       }
     };
 
+    const forwardCleanEnvelopes = (envelopes: readonly Envelope[]): void => {
+      if (!active || envelopes.length === 0) return;
+      const list = envelopes.slice();
+      forwardedBytes += JSON.stringify(list).length;
+      forwardedCount += list.length;
+      send({
+        type: "envelopes",
+        envelopes: list,
+        forwardedCount,
+        forwardedBytes,
+      });
+      checkLag();
+    };
     const originalApplyMany = store.applyMany.bind(store);
     store.applyMany = (
       inputs: unknown[],
       opts?: { quarantinePoisonOps?: boolean; prevalidated?: boolean; deferNotFoundOps?: boolean },
     ) => {
-      // Validate HERE (the writer's one validation per envelope — the same
-      // count as the unwrapped path, which validated inside applyMany) so
-      // the forwarded stream carries NORMALIZED envelopes: the schema's
-      // defaults (tagIds et al.) are applied by validation, and the
-      // replica's prevalidated fast path relies on them. applyMany then
-      // skips its own pass (prevalidated) — validation happens exactly
-      // once, at the trust boundary.
       const validated = inputs.map((input) => validateEnvelope(input));
-      // Envelopes not yet in applied_envelope BEFORE this batch: every one
-      // of them is newly recorded by writer applyMany (applied, LWW-loser,
-      // re-create carrier, quarantined, or deferred-healed) and the replica
-      // must see it to stay converged. Summary `ignored` alone is NOT an
-      // idempotency test — LWW losers and re-create carriers carry it too.
       const alreadyApplied = new Set<string>();
       for (let offset = 0; offset < validated.length; offset += 500) {
         const chunk = validated.slice(offset, offset + 500).map((env) => env.id);
@@ -682,7 +683,6 @@ export class WorkerCore {
         for (const row of rows) alreadyApplied.add(row.id);
       }
       const summaries = originalApplyMany(validated, { ...opts, prevalidated: true });
-      if (!active) return summaries;
       const seen = new Set<string>();
       const fresh: Envelope[] = [];
       for (const env of validated) {
@@ -690,18 +690,31 @@ export class WorkerCore {
         seen.add(env.id);
         fresh.push(env);
       }
-      if (fresh.length > 0) {
-        forwardedBytes += JSON.stringify(fresh).length;
-        forwardedCount += fresh.length;
-        send({
-          type: "envelopes",
-          envelopes: fresh,
-          forwardedCount,
-          forwardedBytes,
-        });
-        checkLag();
-      }
+      forwardCleanEnvelopes(fresh);
       return summaries;
+    };
+    // Deterministic remote apply: forward every envelope the writer actually
+    // clean-applied in EXACT apply order (direct + event-driven drains), so the
+    // replica replays the exact clean sequence and reaches identical semantic
+    // tables. Parked rows are not forwarded until they drain; terminal
+    // dispositions write zero semantic rows and are never forwarded.
+    const originalApplyRemoteDeterministic = store.applyRemoteDeterministic.bind(store);
+    store.applyRemoteDeterministic = (inputs, opts) => {
+      const outcome = originalApplyRemoteDeterministic(inputs, opts);
+      forwardCleanEnvelopes(outcome.applied.map((a) => a.envelope));
+      return outcome;
+    };
+    const originalDrainPendingDependencies = store.drainPendingDependencies.bind(store);
+    store.drainPendingDependencies = () => {
+      const out = originalDrainPendingDependencies();
+      forwardCleanEnvelopes(out.applied.map((a) => a.envelope));
+      return out;
+    };
+    const originalFinalizeRemoteGeneration = store.finalizeRemoteGeneration.bind(store);
+    store.finalizeRemoteGeneration = () => {
+      const out = originalFinalizeRemoteGeneration();
+      forwardCleanEnvelopes(out.applied.map((a) => a.envelope));
+      return out;
     };
     const originalReset = store.reset.bind(store);
     store.reset = () => {
@@ -711,18 +724,22 @@ export class WorkerCore {
     };
     const originalRestoreAsync = store.restoreAsync.bind(store);
     store.restoreAsync = async (bytes: Uint8Array) => {
-      // Forward only after the writer's restore succeeded — a failed restore
-      // never leaves the replica ahead of the writer on a discarded image.
       const result = await originalRestoreAsync(bytes);
-      if (active) send({ type: "restore", bytes: bytes.slice() });
+      if (active) send({ type: "restore", bytes: bytes.slice(), canonical: false });
+      return result;
+    };
+    const originalRestoreCanonicalAsync = store.restoreCanonicalAsync.bind(store);
+    store.restoreCanonicalAsync = async (bytes: Uint8Array) => {
+      const result = await originalRestoreCanonicalAsync(bytes);
+      if (active) send({ type: "restore", bytes: bytes.slice(), canonical: true });
       return result;
     };
     const originalRetryQuarantined = store.retryQuarantinedEnvelopes.bind(store);
     store.retryQuarantinedEnvelopes = (maxAttempts?: number): number => {
       const recovered = originalRetryQuarantined(maxAttempts);
-      // retryQuarantinedEnvelopes applies directly to the store tables (it
-      // never re-enters applyMany): forward an explicit replay trigger so
-      // the replica heals the same quarantined rows.
+      // Legacy `retryQuarantinedEnvelopes` wrapper retained for direct callers;
+      // SyncEngine pull no longer invokes it (deterministic drain/finalize run
+      // inside store transactions and are forwarded via their clean applies).
       if (active && recovered > 0) send({ type: "retryQuarantined" });
       return recovered;
     };
@@ -732,8 +749,12 @@ export class WorkerCore {
         active = false;
         clearInterval(ackTimer);
         store.applyMany = originalApplyMany;
+        store.applyRemoteDeterministic = originalApplyRemoteDeterministic;
+        store.drainPendingDependencies = originalDrainPendingDependencies;
+        store.finalizeRemoteGeneration = originalFinalizeRemoteGeneration;
         store.reset = originalReset;
         store.restoreAsync = originalRestoreAsync;
+        store.restoreCanonicalAsync = originalRestoreCanonicalAsync;
         store.retryQuarantinedEnvelopes = originalRetryQuarantined;
         port.onmessage = null;
         port.close();

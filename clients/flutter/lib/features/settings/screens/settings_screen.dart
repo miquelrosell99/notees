@@ -70,7 +70,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Checkpoint uploads are paused; normal sync keeps working',
+            'Checkpoint uploads are disabled; normal sync keeps working',
           ),
         ),
       );
@@ -84,7 +84,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             content: Text(
               uploaded
                   ? 'Snapshot uploaded'
-                  : 'Snapshot upload skipped — no checkpoint was uploaded',
+                  : 'Snapshot upload skipped — local copy is not fresh/verified at head or has unsent changes',
             ),
           ),
         );
@@ -449,8 +449,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: const Text('Upload workspace snapshot'),
                     subtitle: Text(
                       (auth.syncService?.snapshotUploadEnabled ?? false)
-                          ? 'Sends the local derived state to the relay so other devices can restore from it'
-                          : 'Paused while canonical checkpoints are being verified — normal sync is unaffected',
+                          ? 'Publishes a verified, fully synced checkpoint so other devices can restore faster'
+                          : 'Checkpoint uploads are disabled in this session — normal sync is unaffected',
                     ),
                     trailing: Icon(MdiIcons.chevronRight),
                     onTap: () => _uploadSnapshot(context),

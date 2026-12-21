@@ -23,6 +23,13 @@ export interface SendBatchResult {
 
 export interface CatchUpResponse {
   envelopes: WireEnvelope[];
+  /**
+   * Exact server-assigned seq per envelope id (additive; same map WS ops frames
+   * carry). Lets clients order/apply and park by exact relay seq without
+   * assuming contiguous seqs across pruned gaps. Cursor advancement still
+   * uses `nextAfterSeq` exclusively.
+   */
+  seqs?: Record<string, number>;
   /** Exclusive lower bound for the next page; covers the tail on the final page. */
   nextAfterSeq: number | null;
   hasMore: boolean;
@@ -144,6 +151,14 @@ export interface SyncPushProgress {
   total: number;
 }
 
+/** Remote materialization health of the local derived projection (never conflated with outbox state). */
+export type ProjectionHealth =
+  | "fresh"
+  | "behind"
+  | "quarantined"
+  | "restoring"
+  | "unavailable";
+
 /** Pull dimension of a sync cycle (remote materialization + remote quarantine count). */
 export interface SyncPullOutcome {
   success: boolean;
@@ -152,6 +167,10 @@ export interface SyncPullOutcome {
   latestSeq: number;
   /** Remote materialization quarantine count (quarantined_envelope) — never mixed with outbox quarantine. */
   quarantinedCount: number;
+  /** Derived projection health against the observed relay head. */
+  projectionHealth: ProjectionHealth;
+  /** Unresolved parked remote dependencies (pending_dependency count). */
+  pendingDependencyCount: number;
   error?: Error;
 }
 

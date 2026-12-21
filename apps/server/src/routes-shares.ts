@@ -232,7 +232,13 @@ export function registerPublicShareRoute(app: FastifyInstance, ctx: ServerContex
       throw new AppError(422, "validation_failed", "invalid live catch-up request");
     }
     const page = ctx.relay.catchUpByKeyId(row.workspaceId, row.keyId!, parsed.data.afterSeq, parsed.data.limit);
-    return { ...page, latestSeq: ctx.relay.latestSeq(row.workspaceId) };
+    return {
+      envelopes: page.envelopes,
+      nextAfterSeq: page.nextAfterSeq,
+      hasMore: page.hasMore,
+      totalRemaining: page.totalRemaining,
+      latestSeq: ctx.relay.latestSeq(row.workspaceId),
+    };
   });
 
   // Read-only Server-Sent Events stream of this subtree key's live envelopes.

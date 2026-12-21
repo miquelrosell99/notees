@@ -1428,7 +1428,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     // at the write path. The schema row (when known — property.set has no
     // schema FK) types the slot: shape/scalar mismatch, a date ref finer
     // than the schema's precision, a target outside the class filter, and a
-    // ref to a nonexistent node all fail loud; a legacy bare-uuid reference
+    // ref to a nonexistent node throws `NodeNotFoundError` (remote apply parks it); a legacy bare-uuid reference
     // or a numeric string normalizes to the canonical encoding. The
     // NORMALIZED value is what gets stored.
     // R3: the write fails loud when the target
@@ -1503,6 +1503,11 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     }
 
     await _cache.projectNodeProperties(objectId);
+    await _cache.rebuildEdges(
+      objectId,
+      at: envelope.timestamp,
+      workspaceId: envelope.workspaceId,
+    );
     return !dropped;
   }
 
@@ -1639,6 +1644,11 @@ List<String> _contentClassLinkIds(dynamic tokens) {
       );
     }
     await _cache.projectNodeProperties(objectId);
+    await _cache.rebuildEdges(
+      objectId,
+      at: envelope.timestamp,
+      workspaceId: envelope.workspaceId,
+    );
     return true;
   }
 
@@ -1776,6 +1786,11 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     }
 
     await _cache.projectNodeProperties(objectId);
+    await _cache.rebuildEdges(
+      objectId,
+      at: envelope.timestamp,
+      workspaceId: envelope.workspaceId,
+    );
     return true;
   }
 

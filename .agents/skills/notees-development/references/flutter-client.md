@@ -88,9 +88,44 @@ images follow `packages/protocol/conformance/snapshot/manifest-v1.json` (embedde
 zero device bookkeeping (`lib/data/local/canonical_snapshot.dart`). Restore refuses
 `storeSchemaVersion != 1` (including null) before blob download and verifies the full
 manifest after decrypt; any refusal leaves local rows, cursor, and outbox untouched.
-`SyncV2Service.snapshotUploadEnabled` stays default `false` until deterministic
-remote-purity health gates land. `test/canonical_snapshot_test.dart` pins the C11
-TS↔Flutter digest round-trip over `rich-v1.ops.json`.
+`SyncV2Service.snapshotUploadEnabled` defaults `true` behind the upload purity
+gates: `projectionHealth() == ProjectionHealth.fresh`, `verifiedSeq >= cursorSeq`,
+and zero unacknowledged `relay_outbox` rows (manual `uploadSnapshot()` returns
+`false` on any gate skip; `snapshotUploadEnabled: false` disables uploads only,
+never push/pull). `canonicalStoreSchemaVersion` tracks `@notees/store`
+`SCHEMA_VERSION` (currently 45); regenerate `manifest-v1.json` + embedded Dart
+base64 via `scripts/generate-canonical-snapshot-manifest.mts` on store schema bumps.
+`test/canonical_snapshot_test.dart` pins the TS↔Flutter digest round-trip over
+`rich-v1.ops.json`.
+
+## Deterministic remote apply & `ProjectionHealth` (DB v53)
+
+`RemoteDeterministicApplier` (`remote_deterministic_apply.dart`) + `disposition_policy.dart`
+are the 1:1 port of `Store.applyRemoteDeterministic` / `dispositions.ts`:
+`NodeNotFoundError` parks in `pending_dependency` (no `relay_operations` row until
+applied), non-validation `StoreError`s disposition atomically into local
+`quarantined_envelope` (full `envelope_json`, `relay_seq`, snake_case `error_class` =
+`disposition_kind`, deterministic timestamps, `relay_operations` dedupe row),
+drain runs to fixpoint in `(seq, envelope_id)` after EVERY clean apply, and
+generation-end `finalizeRemoteGeneration` terminalizes leftover parks to
+`not_found_unresolved` BEFORE WS drain and upload. Whole-page preflight decrypt +
+`validateRemoteEnvelopePreflight` (`isKnownOpType` + strict `validatePayload`)
+halts decrypt/schema/unknown-op failures at page-start cursor with zero page
+writes; `RemotePullHaltException('decrypt_failed')` tags decrypt halts. WS gaps
+never jump cursor (HTTP pull fills); `ProjectionHealth` is `behind` with parks,
+`quarantined` with dispositions at head, `fresh` when clean at target head.
+
+**sqflite rule:** repositories use `AppDatabase.executor` (zone override from
+`runWithDatabaseExecutor`) and `runExecutorTransaction` — inside a remote unit
+always wrap work in `rootDb.transaction((txn) => runWithDatabaseExecutor(txn, ...))`
+and NEVER touch `_database.database` or `db.batch()` inside it (root handle locks
+and `Database.batch` emits `BEGIN IMMEDIATE`; use `Transaction` executor). Local
+outbox quarantine and remote quarantine (`remoteQuarantinedCount()`) are separate
+counts. `SyncStatusProvider` exposes `SyncPhase.degraded` + explicit non-clean
+headlines whenever `projectionHealth != fresh`. Shared cross-client vectors live
+in `packages/protocol/conformance/sync/` (outside wire `fixtures/`) and run via
+`flutter test test/sync_conformance_test.dart` (paired with TS
+`packages/sync/test/conformance.test.ts` and `scripts/check-sync-conformance-manifest.mjs`).
 
 ## Outbox durability & push/pull state machine (DB v52)
 

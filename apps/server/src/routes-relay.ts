@@ -225,6 +225,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     const page = ctx.relay.catchUp(workspaceId, afterSeq, limit);
     return {
       envelopes: page.envelopes,
+      seqs: page.seqs,
       nextAfterSeq: page.nextAfterSeq,
       hasMore: page.hasMore,
       restoreEpoch: ctx.relay.restoreEpoch(workspaceId),

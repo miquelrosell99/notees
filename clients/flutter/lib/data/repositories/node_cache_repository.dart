@@ -214,7 +214,7 @@ class NodeCacheRepository {
 
   /// Sealed subtree capability binding (`workspace.capability.set`), stored as JSON in `sync_state`.
   Future<Map<String, dynamic>?> getSubtreeCapability(String workspaceId, String keyId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'sync_state',
       where: 'key = ?',
@@ -229,7 +229,7 @@ class NodeCacheRepository {
     String keyId,
     Map<String, dynamic> binding,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert(
       'sync_state',
       {'key': 'subtree_capability.$workspaceId.$keyId', 'value': jsonEncode(binding)},
@@ -241,7 +241,7 @@ class NodeCacheRepository {
   Future<({int lamport, ContentAst baseAst, List<TextElementId> baseAnchors, Map<String, MarkRegisterMap> pendingMarks})?> _readTextCrdtHeader(
     String nodeUuid,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'node_text_crdt_state',
       columns: ['lamport', 'base_ast', 'base_anchors', 'pending_marks'],
@@ -273,7 +273,7 @@ class NodeCacheRepository {
     List<TextElementId> baseAnchors, {
     Map<String, MarkRegisterMap> pendingMarks = const {},
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final sortedPending = <String, dynamic>{};
     for (final k in pendingMarks.keys.toList()..sort()) {
       sortedPending[k] = jsonDecode(serializeMarkRegisters(pendingMarks[k]!));
@@ -295,7 +295,7 @@ class NodeCacheRepository {
     bool deleted, {
     MarkRegisterMap? markRegs,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.rawInsert(
       'INSERT INTO node_text_crdt '
       '(node_id, elem_key, lamport, replica, idx, origin_key, atom_json, deleted, origin_known, mark_regs) '
@@ -329,7 +329,7 @@ class NodeCacheRepository {
   }
 
   Future<void> _tombstoneTextElement(String nodeUuid, TextElementId target) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final key = elementKey(target);
     final changed = await db.rawUpdate(
       'UPDATE node_text_crdt SET deleted = 1, atom_json = NULL, mark_regs = NULL WHERE node_id = ? AND elem_key = ?',
@@ -346,7 +346,7 @@ class NodeCacheRepository {
   }
 
   Future<List<TextElement>> _readLiveOrderedTextElements(String nodeUuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final liveRows = await db.query(
       'node_text_crdt',
       columns: ['elem_key', 'lamport', 'replica', 'idx', 'origin_key', 'atom_json', 'mark_regs'],
@@ -407,7 +407,7 @@ class NodeCacheRepository {
     final header = (await _readTextCrdtHeader(nodeUuid))!;
     final pending = <String, MarkRegisterMap>{for (final e in header.pendingMarks.entries) e.key: {...e.value}};
     final version = (hlc.physical, hlc.logical, replicaId);
-    final db = await _database.database;
+    final db = await _database.executor;
     final batchLamport = (payload['lamport'] as num).toInt();
     for (final rawEdit in payload['edits'] as List) {
       final edit = (rawEdit as Map).cast<String, dynamic>();
@@ -583,7 +583,7 @@ class NodeCacheRepository {
   }
 
   Future<String> dumpTextCrdt(String nodeUuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final header = await db.query('node_text_crdt_state', where: 'node_id = ?', whereArgs: [nodeUuid]);
     final elements = await db.query(
       'node_text_crdt',
@@ -597,7 +597,7 @@ class NodeCacheRepository {
 
   /// The workspace's monotonic active key epoch (`workspace.key.rotate` markers; 0 default).
   Future<int> getActiveKeyEpoch(String workspaceId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'sync_state',
       where: 'key = ?',
@@ -608,7 +608,7 @@ class NodeCacheRepository {
   }
 
   Future<void> setActiveKeyEpoch(String workspaceId, int epoch) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert(
       'sync_state',
       {'key': 'workspace_key_epoch.$workspaceId', 'value': '$epoch'},
@@ -617,7 +617,7 @@ class NodeCacheRepository {
   }
 
   Future<String?> getLastSync() async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'sync_state',
       where: 'key = ?',
@@ -628,7 +628,7 @@ class NodeCacheRepository {
   }
 
   Future<void> setLastSync(String? value) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     if (value == null) {
       await db.delete(
         'sync_state',
@@ -644,16 +644,16 @@ class NodeCacheRepository {
   }
 
   Future<void> upsert(Node node) async {
-    final db = await _database.database;
-    await db.transaction((txn) async {
+    final db = await _database.executor;
+    await db.runExecutorTransaction((txn) async {
       await _upsertNodeInTxn(txn, node);
       await _indexNodeInTxn(txn, node);
     });
   }
 
   Future<void> upsertMany(List<Node> nodes) async {
-    final db = await _database.database;
-    await db.transaction((txn) async {
+    final db = await _database.executor;
+    await db.runExecutorTransaction((txn) async {
       final batch = txn.batch();
       final now = DateTime.now().millisecondsSinceEpoch;
       for (final node in nodes) {
@@ -698,7 +698,7 @@ class NodeCacheRepository {
     DatabaseExecutor? executor,
   }) async {
     if (ids.isEmpty) return const [];
-    final db = executor ?? await _database.database;
+    final db = executor ?? await _database.executor;
     final rows = <Map<String, dynamic>>[];
     for (final batch in _idBatches(ids)) {
       final placeholders = List.filled(batch.length, '?').join(',');
@@ -714,13 +714,13 @@ class NodeCacheRepository {
       List.filled(count, '?').join(',');
 
   Future<void> deleteByUuid(String uuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.delete('node_cache', where: 'uuid = ?', whereArgs: [uuid]);
   }
 
   Future<void> deleteByUuids(List<String> uuids) async {
     if (uuids.isEmpty) return;
-    final db = await _database.database;
+    final db = await _database.executor;
     for (final batch in _idBatches(uuids)) {
       await db.rawDelete(
         'DELETE FROM node_cache WHERE uuid IN (${inClause(batch.length)})',
@@ -737,8 +737,8 @@ class NodeCacheRepository {
   Future<void> hardDelete(String uuid) async {
     final ids = await subtreeUuids(uuid);
     if (ids.isEmpty) return;
-    final db = await _database.database;
-    await db.transaction((txn) async {
+    final db = await _database.executor;
+    await db.runExecutorTransaction((txn) async {
       // Batched: the subtree can exceed SQLite's per-statement variable
       // cap on large pages (see [inClauseBatchSize]).
       Future<void> del(String column, String table) async {
@@ -789,7 +789,7 @@ class NodeCacheRepository {
   }
 
   Future<void> attachAsset(String uploadedAt, Map<String, dynamic> payload) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert('node_asset', {
       'node_id': payload['objectId'],
       'asset_id': payload['assetId'],
@@ -802,7 +802,7 @@ class NodeCacheRepository {
   }
 
   Future<void> detachAsset(String nodeId, String assetId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.delete(
       'node_asset',
       where: 'node_id = ? AND asset_id = ?',
@@ -811,7 +811,7 @@ class NodeCacheRepository {
   }
 
   Future<Node?> getByUuid(String uuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'node_cache',
       where: 'uuid = ?',
@@ -830,7 +830,7 @@ class NodeCacheRepository {
     DateTime day,
   ) async {
     final prefix = day.toIso8601String().substring(0, 10);
-    final db = await _database.database;
+    final db = await _database.executor;
     // Values are JSON-encoded in the column (a datetime rides as a quoted
     // ISO string) — strip the leading quote before the date-prefix match.
     final rows = await db.rawQuery(
@@ -864,7 +864,7 @@ class NodeCacheRepository {
     String schemaUuid,
     String value,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       'SELECT pv.node_uuid FROM property_value pv '
       'JOIN node_cache n ON n.uuid = pv.node_uuid '
@@ -882,7 +882,7 @@ class NodeCacheRepository {
     String value,
     String Function(String) normalize,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       'SELECT pv.node_uuid, pv.value FROM property_value pv '
       'JOIN node_cache n ON n.uuid = pv.node_uuid '
@@ -917,7 +917,7 @@ class NodeCacheRepository {
   /// Every decoded value on one schema across ACTIVE nodes — the citekey
   /// generator's collision set.
   Future<List<String>> allPropertyValues(String schemaUuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       'SELECT pv.value FROM property_value pv '
       'JOIN node_cache n ON n.uuid = pv.node_uuid '
@@ -931,7 +931,7 @@ class NodeCacheRepository {
   }
 
   Future<List<Node>> getAll({bool includeDeleted = false}) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'node_cache',
       where: includeDeleted ? null : 'is_deleted = 0',
@@ -940,8 +940,8 @@ class NodeCacheRepository {
   }
 
   Future<void> clear() async {
-    final db = await _database.database;
-    await db.transaction((txn) async {
+    final db = await _database.executor;
+    await db.runExecutorTransaction((txn) async {
       await txn.delete('node_cache');
       await txn.delete('search_index_fts');
       await txn.delete('search_index_fts_docid');
@@ -962,7 +962,7 @@ class NodeCacheRepository {
 
   /// Ids of [uuid] and its whole subtree (inclusive), via a parent walk.
   Future<List<String>> subtreeUuids(String uuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       '''
       WITH RECURSIVE subtree(uuid) AS (
@@ -999,7 +999,7 @@ class NodeCacheRepository {
     required String deletedAt,
     bool isPermanent = false,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert(
       'trash_root',
       {
@@ -1021,7 +1021,7 @@ class NodeCacheRepository {
   }
 
   Future<void> consumeTrashRoot(String nodeId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.delete('trash_root', where: 'node_id = ?', whereArgs: [nodeId]);
   }
 
@@ -1031,7 +1031,7 @@ class NodeCacheRepository {
   /// behavior the TS reference and GTK converged on when the retention
   /// tombstone was retired), ordered by node_id for deterministic replay.
   Future<List<String>> nonPermanentTrashRootIds() async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       'SELECT node_id FROM trash_root WHERE is_permanent = 0 ORDER BY node_id',
     );
@@ -1093,7 +1093,7 @@ class NodeCacheRepository {
       final restoredNodes = await readNodesFromSnapshotDatabase(snapshotDb, workspaceId);
       final db = await _database.database;
       await importCanonicalSnapshot(db, snapshotDb, workspaceId);
-      await db.transaction((txn) async {
+      await db.runExecutorTransaction((txn) async {
         await _indexNodesInTxn(
           txn,
           restoredNodes.where((n) => !n.isDeleted).toList(),
@@ -1627,7 +1627,7 @@ class NodeCacheRepository {
   /// (Revision 11): document chrome ⇔ a parentless or main-presenting
   /// non-class node.
   Future<List<Node>> getRecentPages({int limit = 10}) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'node_cache',
       where:
@@ -1642,7 +1642,7 @@ class NodeCacheRepository {
 
   /// Top-level pages with no parent. Excludes journal date pages.
   Future<List<Node>> getRootPages() async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'node_cache',
       where:
@@ -1662,7 +1662,7 @@ class NodeCacheRepository {
 
   /// Task nodes, optionally including completed ones.
   Future<List<Node>> getTasks({bool includeComplete = false}) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'node_cache',
       where: 'is_task = 1 AND is_deleted = 0 AND is_archived = 0',
@@ -1675,7 +1675,7 @@ class NodeCacheRepository {
 
   /// Active nodes directly carrying [classId], in display-name order.
   Future<List<Node>> getClassMembers(String classId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       'SELECT nc.payload FROM node_cache nc '
       'JOIN class_member_set cm ON cm.node_uuid = nc.uuid '
@@ -1689,7 +1689,7 @@ class NodeCacheRepository {
 
   /// Active members whose carried classes descend from [classId], deduped.
   Future<List<Node>> getClassMembersClosure(String classId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       'SELECT DISTINCT nc.payload FROM node_cache nc '
       'JOIN class_member_set cm ON cm.node_uuid = nc.uuid '
@@ -1707,7 +1707,7 @@ class NodeCacheRepository {
   /// class …0001 and the obsolete `page` class) that are not meaningful as
   /// user-facing class categories.
   Future<List<Node>> getClasses() async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'class_cache',
       where: 'active = 1',
@@ -1722,7 +1722,7 @@ class NodeCacheRepository {
 
   /// Number of active classes currently cached.
   Future<int> classCacheCount() async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final result = await db.rawQuery(
       'SELECT COUNT(*) AS count FROM class_cache WHERE active = 1',
     );
@@ -1734,7 +1734,7 @@ class NodeCacheRepository {
     String name, {
     String? excludingUuid,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'property_schema',
       columns: ['uuid'],
@@ -1747,7 +1747,7 @@ class NodeCacheRepository {
 
   /// Number of active property schemas currently cached.
   Future<int> propertySchemaCacheCount() async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final result = await db.rawQuery(
       'SELECT COUNT(*) AS count FROM property_schema WHERE active = 1',
     );
@@ -1757,7 +1757,7 @@ class NodeCacheRepository {
 
   /// A single class by UUID, or `null` if it is not cached.
   Future<Node?> getClassByUuid(String uuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'class_cache',
       where: 'uuid = ? AND active = 1',
@@ -1772,7 +1772,7 @@ class NodeCacheRepository {
   /// [Node] projection does not carry the field; class.update is
   /// presence-based on description (a patch without the key must keep it).
   Future<String?> classDescription(String uuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'class_cache',
       columns: ['description'],
@@ -1815,7 +1815,7 @@ class NodeCacheRepository {
     String? createdAt,
     String? updatedAt,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.rawInsert(
       'INSERT INTO class_cache '
       '(uuid, name, icon, color, description, parentless_role, display_template, extends_uuid, '
@@ -1850,7 +1850,7 @@ class NodeCacheRepository {
 
   /// Row-level LWW metadata for [uuid]'s node row, if any.
   Future<NodeRowMeta?> getRowMeta(String uuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'node_cache',
       columns: ['is_class', 'hlc_physical', 'hlc_logical', 'actor_id'],
@@ -1883,7 +1883,7 @@ class NodeCacheRepository {
   /// or carries no alias. The write-time cycle check walks chains through
   /// this; it reads the STORED column, never the incoming payload.
   Future<String?> aliasedNodeIdOf(String uuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'node_cache',
       columns: ['aliased_node_id'],
@@ -1923,7 +1923,7 @@ class NodeCacheRepository {
   /// restriction — "page" is not a class, so no column expresses it). The
   /// main page itself never lists.
   Future<List<String>> aliasNodeIdsOf(String nodeId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       '''WITH RECURSIVE alias_set(id) AS (
            SELECT ?
@@ -1941,7 +1941,7 @@ class NodeCacheRepository {
 
   /// The stored fractional position of [childUuid] under [parentUuid].
   Future<String?> childPosition(String parentUuid, String childUuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'node_cache',
       columns: ['position'],
@@ -1959,7 +1959,7 @@ class NodeCacheRepository {
     String parentUuid, {
     String? excludeChildUuid,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'node_cache',
       columns: ['position'],
@@ -1983,7 +1983,7 @@ class NodeCacheRepository {
     String afterPosition, {
     String? excludeChildUuid,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'node_cache',
       columns: ['position'],
@@ -2007,7 +2007,7 @@ class NodeCacheRepository {
     String beforePosition, {
     String? excludeChildUuid,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'node_cache',
       columns: ['position'],
@@ -2028,7 +2028,7 @@ class NodeCacheRepository {
 
   /// Winner row of the (node, class) membership pair, if any.
   Future<LwwWinner?> classMemberWinner(String nodeUuid, String classId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'class_member_set',
       columns: ['hlc_physical', 'hlc_logical', 'actor_id'],
@@ -2053,7 +2053,7 @@ class NodeCacheRepository {
     bool present,
     LwwWinner incoming,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert('class_member_set', {
       'node_uuid': nodeUuid,
       'class_id': classId,
@@ -2070,7 +2070,7 @@ class NodeCacheRepository {
   /// object.update/restore paths need to tell an archived class from an
   /// absent one.
   Future<bool?> classActiveState(String uuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'class_cache',
       columns: ['active'],
@@ -2088,7 +2088,7 @@ class NodeCacheRepository {
   /// rides the registry row, archival never clears it (the class_hierarchy
   /// closure is built from EVERY class row).
   Future<String?> classParentlessRole(String uuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'class_cache',
       columns: ['parentless_role'],
@@ -2107,7 +2107,7 @@ class NodeCacheRepository {
   /// [classParentlessRole]: the render contract rides the registry row,
   /// archival never clears it.
   Future<String?> classDisplayTemplate(String uuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'class_cache',
       columns: ['display_template'],
@@ -2160,7 +2160,7 @@ class NodeCacheRepository {
   Future<bool> classEffectivelyBlockFlagged(Iterable<String> classIds) async {
     final ids = classIds.toSet().toList()..sort();
     if (ids.isEmpty) return false;
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       'SELECT 1 AS hit FROM class_hierarchy ch '
       'JOIN class_cache c ON c.uuid = ch.ancestor_id '
@@ -2184,7 +2184,7 @@ class NodeCacheRepository {
   /// them stale. Parented nodes are untouched — the embedding flag branch
   /// decides their role.
   Future<void> rederiveParentlessNodePageBits(String classId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       'SELECT n.uuid AS uuid FROM node_cache n '
       'WHERE n.is_class = 0 AND n.parent_uuid IS NULL AND EXISTS ('
@@ -2209,7 +2209,7 @@ class NodeCacheRepository {
   /// members first, then any unlisted present members sorted by id
   /// (recomputeClassIds in the TS store appliers).
   Future<void> recomputeClassIds(String uuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'class_member_set',
       columns: ['class_id'],
@@ -2286,7 +2286,7 @@ class NodeCacheRepository {
   /// The stored user-defined class order for [uuid] (class.reorder,
   /// LWW-by-arrival); empty when never reordered.
   Future<List<String>> classOrderOf(String uuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'node_cache',
       columns: ['class_order'],
@@ -2305,7 +2305,7 @@ class NodeCacheRepository {
   /// Writes [uuid]'s full ordered class-member list (class.reorder applier;
   /// display-only LWW-by-arrival, convergent per op order).
   Future<void> setClassOrder(String uuid, List<String> classIds) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.update(
       'node_cache',
       {'class_order': jsonEncode(classIds)},
@@ -2318,7 +2318,7 @@ class NodeCacheRepository {
 
   /// Winner row of the (node, tag) membership pair, if any.
   Future<LwwWinner?> tagMemberWinner(String nodeUuid, String tagId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'tag_member_set',
       columns: ['hlc_physical', 'hlc_logical', 'actor_id'],
@@ -2342,7 +2342,7 @@ class NodeCacheRepository {
     bool present,
     LwwWinner incoming,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert('tag_member_set', {
       'node_uuid': nodeUuid,
       'tag_id': tagId,
@@ -2356,7 +2356,7 @@ class NodeCacheRepository {
   /// Recomputes [uuid]'s tag list from the tag OR-Set's present rows
   /// (sorted by id — recomputeTagIds in the TS store appliers).
   Future<void> recomputeTagIds(String uuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'tag_member_set',
       columns: ['tag_id'],
@@ -2417,7 +2417,7 @@ class NodeCacheRepository {
 
   /// All direct extends edges (class_id, parent_class_id), sorted.
   Future<List<(String, String)>> classExtendsEdges() async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       'SELECT class_id, parent_class_id FROM class_extends '
       'ORDER BY class_id, parent_class_id',
@@ -2429,7 +2429,7 @@ class NodeCacheRepository {
 
   /// Direct extenders recursively nested under their own direct parents.
   Future<List<ClassExtender>> getClassExtenders(String classUuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query('class_cache');
     final classes = {
       for (final row in rows) row['uuid'] as String: _classFromRow(row),
@@ -2466,8 +2466,8 @@ class NodeCacheRepository {
     String classId,
     List<String> parentClassIds,
   ) async {
-    final db = await _database.database;
-    await db.transaction((txn) async {
+    final db = await _database.executor;
+    await db.runExecutorTransaction((txn) async {
       await txn.delete(
         'class_extends',
         where: 'class_id = ?',
@@ -2486,7 +2486,7 @@ class NodeCacheRepository {
 
   /// True when [ancestorId] is in [classId]'s pre-write closure.
   Future<bool> hierarchyContains(String classId, String ancestorId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'class_hierarchy',
       columns: ['ancestor_id'],
@@ -2502,7 +2502,7 @@ class NodeCacheRepository {
   /// declaration (class.create) even before any setExtends runs — the TS
   /// store's `INSERT OR IGNORE` on the same pair.
   Future<void> insertClassHierarchySelfRow(String classId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert(
       'class_hierarchy',
       {'class_id': classId, 'ancestor_id': classId},
@@ -2523,7 +2523,7 @@ class NodeCacheRepository {
   /// source-library slice — an archived-by-default type still IS-A
   /// source). The default reads filter the bit; the closure never does.
   Future<void> rebuildClassHierarchy() async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final classes = await db.rawQuery(
       'SELECT uuid FROM class_cache ORDER BY uuid',
     );
@@ -2532,7 +2532,7 @@ class NodeCacheRepository {
     for (final (classId, parentId) in edges) {
       (parentsById[classId] ??= []).add(parentId);
     }
-    await db.transaction((txn) async {
+    await db.runExecutorTransaction((txn) async {
       await txn.delete('class_hierarchy');
       final batch = txn.batch();
       for (final row in classes) {
@@ -2589,7 +2589,7 @@ class NodeCacheRepository {
 
   /// Winner of a live row addressed by its element id, if any.
   Future<LwwWinner?> propertyValueWinnerById(String elementId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'property_value',
       columns: ['hlc_physical', 'hlc_logical', 'actor_id'],
@@ -2608,7 +2608,7 @@ class NodeCacheRepository {
 
   /// The full live row for [elementId] (PG5 element remove path), if any.
   Future<Map<String, dynamic>?> propertyValueRowById(String elementId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'property_value',
       where: 'id = ?',
@@ -2624,7 +2624,7 @@ class NodeCacheRepository {
     String schemaId,
     int idx,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'property_value_tombstone',
       columns: ['hlc_physical', 'hlc_logical', 'actor_id'],
@@ -2643,7 +2643,7 @@ class NodeCacheRepository {
 
   /// Winner of an element tombstone, if any (PG5 element remove path).
   Future<LwwWinner?> propertyElementTombstoneWinner(String elementId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'property_value_element_tombstone',
       columns: ['hlc_physical', 'hlc_logical', 'actor_id'],
@@ -2668,7 +2668,7 @@ class NodeCacheRepository {
     int idx,
     LwwWinner incoming,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert('property_value_tombstone', {
       'node_uuid': nodeUuid,
       'property_schema_id': schemaId,
@@ -2689,7 +2689,7 @@ class NodeCacheRepository {
     required String schemaId,
     required LwwWinner incoming,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert('property_value_element_tombstone', {
       'element_id': elementId,
       'node_uuid': nodeUuid,
@@ -2731,7 +2731,7 @@ class NodeCacheRepository {
     required String? metadataJson,
     required LwwWinner incoming,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert('property_value', {
       'id': id,
       'node_uuid': nodeUuid,
@@ -2756,7 +2756,7 @@ class NodeCacheRepository {
 
   /// Deletes a live row addressed by its element id.
   Future<void> deletePropertyValueById(String elementId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.delete(
       'property_value',
       where: 'id = ?',
@@ -2779,7 +2779,7 @@ class NodeCacheRepository {
     String? nodeUuid, [
     String? schemaId,
   ]) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final where = [
       if (nodeUuid != null) 'node_uuid = ?',
       if (schemaId != null) 'property_schema_id = ?',
@@ -2889,7 +2889,7 @@ class NodeCacheRepository {
   /// inactive (property values have no schema FK — arbitrary ids store
   /// unchecked). The carrier-trash guard keys off "text".
   Future<String?> propertySchemaTypeOf(String schemaId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'property_schema',
       columns: ['type'],
@@ -2908,7 +2908,7 @@ class NodeCacheRepository {
   Future<PropertySchemaValidationRow?> propertySchemaValidationRow(
     String schemaId,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'property_schema',
       columns: [
@@ -2979,7 +2979,7 @@ class NodeCacheRepository {
   ) async {
     final ids = classIds.toSet().toList()..sort();
     if (ids.isEmpty) return const [];
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       'SELECT DISTINCT ancestor_id FROM class_hierarchy '
       'WHERE class_id IN (${ids.map((_) => '?').join(',')})',
@@ -3010,7 +3010,9 @@ class NodeCacheRepository {
   /// row existence (any liveness — trash is a state, not an absence, so a
   /// trashed node still satisfies existence), the targetClassFilter via the
   /// extends-aware walk, and the date precision ceiling for datetime refs.
-  /// Throws [PropertyValueShapeError] on breach.
+  /// Throws [NodeNotFoundError] when the target row is absent (so remote apply
+  /// parks it as a dependency) and [PropertyValueShapeError] on a filter or
+  /// precision breach.
   Future<void> assertPropertyValueRefTarget(
     PropertySchemaValidationRow schema,
     String ref,
@@ -3018,7 +3020,7 @@ class NodeCacheRepository {
   ) async {
     final target = await getByUuid(ref);
     if (target == null) {
-      throw PropertyValueShapeError(
+      throw NodeNotFoundError(
         '$opType: value references node $ref, which does not exist',
         opType,
       );
@@ -3111,7 +3113,7 @@ class NodeCacheRepository {
   /// Direct extends parents of [classId] (the class_extends edge table —
   /// the closure table carries no distance, so shortest-path walks this).
   Future<List<String>> classExtendsParentsOf(String classId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'class_extends',
       columns: ['parent_class_id'],
@@ -3152,7 +3154,7 @@ class NodeCacheRepository {
   /// bare-uuid encoding: the unset-carrier exclusivity guard scans
   /// any owner/slot).
   Future<bool> propertyValueReferencesTarget(String target) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'property_value',
       columns: ['id'],
@@ -3235,7 +3237,7 @@ class NodeCacheRepository {
     String collectionId,
     String objectId,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'collection_member',
       columns: ['hlc_physical', 'hlc_logical', 'actor_id'],
@@ -3258,7 +3260,7 @@ class NodeCacheRepository {
     bool present,
     LwwWinner incoming,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert('collection_member', {
       'collection_id': collectionId,
       'object_id': objectId,
@@ -3271,7 +3273,7 @@ class NodeCacheRepository {
 
   /// Marks a class as deleted/inactive.
   Future<void> deleteClass(String uuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.update(
       'class_cache',
       {'active': 0},
@@ -3282,7 +3284,7 @@ class NodeCacheRepository {
 
   /// Updates the extends list for a class.
   Future<void> setClassExtends(String uuid, List<String> extendsUuids, {String? updatedAt}) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.update(
       'class_cache',
       {
@@ -3301,7 +3303,7 @@ class NodeCacheRepository {
     String workspaceId,
     String feature,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'workspace_feature',
       columns: ['hlc_physical', 'hlc_logical', 'actor_id'],
@@ -3329,7 +3331,7 @@ class NodeCacheRepository {
     LwwWinner incoming, {
     Map<String, dynamic>? settings,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert('workspace_feature', {
       'workspace_id': workspaceId,
       'feature': feature,
@@ -3350,7 +3352,7 @@ class NodeCacheRepository {
     String workspaceId,
     String feature,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'workspace_feature',
       columns: ['enabled', 'settings'],
@@ -3372,7 +3374,7 @@ class NodeCacheRepository {
   /// The current (winning) toggle state — an ABSENT row means ENABLED (F2:
   /// all families default ON; the empty table is the pre-toggle state).
   Future<bool> featureEnabledNow(String workspaceId, String feature) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'workspace_feature',
       columns: ['enabled'],
@@ -3390,7 +3392,7 @@ class NodeCacheRepository {
   /// wall-of-envelope timestamp here would diverge under reversed delivery
   /// of racing toggles (the TS reference's deriveFamilyClassBits contract).
   Future<void> setClassActive(String uuid, bool active) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.update(
       'class_cache',
       {'active': active ? 1 : 0},
@@ -3420,7 +3422,7 @@ class NodeCacheRepository {
     String workspaceId,
     String ref,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'external_ref',
       columns: ['node_id', 'hlc_physical', 'hlc_logical', 'actor_id'],
@@ -3468,7 +3470,7 @@ class NodeCacheRepository {
     String nodeId,
     LwwWinner incoming,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert('external_ref', {
       'ref': ref,
       'workspace_id': workspaceId,
@@ -3481,7 +3483,7 @@ class NodeCacheRepository {
 
   /// Take the live row down (the winning delete / the tombstone supersede).
   Future<void> deleteExternalRef(String workspaceId, String ref) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.delete(
       'external_ref',
       where: 'workspace_id = ? AND ref = ?',
@@ -3497,7 +3499,7 @@ class NodeCacheRepository {
     String ref,
     LwwWinner incoming,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert('external_ref_tombstone', {
       'ref': ref,
       'workspace_id': workspaceId,
@@ -3509,7 +3511,7 @@ class NodeCacheRepository {
 
   /// The winning set's tombstone supersede (the one-record invariant).
   Future<void> deleteExternalRefTombstone(String workspaceId, String ref) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.delete(
       'external_ref_tombstone',
       where: 'workspace_id = ? AND ref = ?',
@@ -3524,7 +3526,7 @@ class NodeCacheRepository {
   /// hard-deleted node's rows are purged, so the caller validates the
   /// target.
   Future<String?> resolveExternalRef(String workspaceId, String ref) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'external_ref',
       columns: ['node_id'],
@@ -3539,7 +3541,7 @@ class NodeCacheRepository {
     String workspaceId,
     String prefix,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'external_ref',
       columns: ['ref', 'node_id'],
@@ -3556,7 +3558,7 @@ class NodeCacheRepository {
   /// Every LIVE ref mapped to the node, sorted — a node may carry many
   /// refs (the same event synced from two providers lands two).
   Future<List<String>> externalRefsOf(String workspaceId, String nodeId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'external_ref',
       columns: ['ref'],
@@ -3588,7 +3590,7 @@ class NodeCacheRepository {
     required int hlcLogical,
     String? actorId,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert('card_review', {
       'card_id': cardId,
       'session_id': sessionId,
@@ -3610,7 +3612,7 @@ class NodeCacheRepository {
   /// lists n rows, and the card's current SRS state is the LATEST row's
   /// stateAfter. Empty for a card never reviewed (or an unknown id).
   Future<List<CardReviewRow>> listCardReviews(String cardId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'card_review',
       columns: [
@@ -3649,7 +3651,7 @@ class NodeCacheRepository {
     required String name,
     String? icon,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert('class_cache', {
       'uuid': uuid,
       'name': name,
@@ -3660,7 +3662,7 @@ class NodeCacheRepository {
 
   /// INSERT-or-ignore a property-schema row (the task-family seed-ensure).
   Future<void> insertPropertySchemaIfAbsent(PropertySchemaRow schema) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert(
       'property_schema',
       _propertySchemaToRow(schema),
@@ -3679,7 +3681,7 @@ class NodeCacheRepository {
     required String classId,
     required String schemaId,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert('class_property', {
       'class_id': classId,
       'property_schema_id': schemaId,
@@ -3693,7 +3695,7 @@ class NodeCacheRepository {
   /// Rows carrying a lexicographic `position` sort before legacy rows, which
   /// keep falling back to the numeric `sequence`.
   Future<List<Node>> getChildren(String parentUuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'node_cache',
       where: 'parent_uuid = ? AND is_deleted = 0 AND is_archived = 0',
@@ -3707,7 +3709,7 @@ class NodeCacheRepository {
 
   /// Archived nodes (the restorable "trash" set; deletes are hard deletes).
   Future<List<Node>> getArchived() async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'node_cache',
       where: 'is_archived = 1',
@@ -3720,7 +3722,7 @@ class NodeCacheRepository {
     String parentUuid,
     Set<String> ancestry,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       'WITH RECURSIVE tree(uuid, payload, parent_uuid, position, sequence, '
       'synced_at, depth, path) AS ('
@@ -3882,7 +3884,7 @@ class NodeCacheRepository {
   Future<List<Property>> getAssignableProperties(String uuid) async {
     final node = await getByUuid(uuid);
     if (node == null) return const [];
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'property_schema',
       where: 'active = 1',
@@ -3914,7 +3916,7 @@ class NodeCacheRepository {
     List<String> classUuids,
   ) async {
     if (classUuids.isEmpty) return const [];
-    final db = await _database.database;
+    final db = await _database.executor;
     final placeholders = classUuids.map((_) => '?').join(',');
     final rows = await db.rawQuery(
       'SELECT ps.* FROM property_schema ps '
@@ -3928,7 +3930,7 @@ class NodeCacheRepository {
 
   /// A single cached property schema by UUID.
   Future<Property?> getPropertySchema(String uuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'property_schema',
       where: 'uuid = ? AND active = 1',
@@ -3940,7 +3942,7 @@ class NodeCacheRepository {
   }
 
   Future<List<Property>> getPropertySchemas() async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'property_schema',
       where: 'active = 1',
@@ -3952,7 +3954,7 @@ class NodeCacheRepository {
   /// A single cached property schema row by UUID, including the fields the
   /// [Property] model does not expose (`required`, `defaultValue`, `computed`).
   Future<PropertySchemaRow?> getPropertySchemaRow(String uuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'property_schema',
       where: 'uuid = ? AND active = 1',
@@ -3965,7 +3967,7 @@ class NodeCacheRepository {
 
   /// Class-level property metadata for [classUuid].
   Future<List<ClassProperty>> getClassProperties(String classUuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       'SELECT c.name AS class_name, c.uuid AS class_uuid, ps.uuid AS property_uuid, '
       'ps.name AS property_name, ps.type AS property_type, cpe.sequence, '
@@ -4001,7 +4003,7 @@ class NodeCacheRepository {
 
   /// Direct class-property binding rows with their current flags.
   Future<List<ClassBinding>> getClassBindings(String classUuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       'SELECT c.uuid AS class_uuid, c.name AS class_name, '
       'ps.uuid AS property_uuid, ps.name AS property_name, ps.type AS property_type, '
@@ -4054,7 +4056,7 @@ class NodeCacheRepository {
 
   /// Active schemas eligible for binding to a class and not already bound.
   Future<List<Property>> getBindableProperties(String classUuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'property_schema',
       where: 'active = 1',
@@ -4113,7 +4115,7 @@ class NodeCacheRepository {
 
   /// Structured local search with filters.
   Future<List<Node>> searchWithFilters(SearchFilters filters) async {
-    final db = await _database.database;
+    final db = await _database.executor;
 
     // Start with text matches when a query is present.
     List<String> candidateUuids;
@@ -4156,7 +4158,7 @@ class NodeCacheRepository {
     int limit = 50,
     String? actorId,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       '''
       SELECT nc.payload
@@ -4177,7 +4179,7 @@ class NodeCacheRepository {
     String workspaceId, {
     String? actorId,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'user_favorite',
       columns: ['node_uuid'],
@@ -4195,7 +4197,7 @@ class NodeCacheRepository {
     String nodeUuid, {
     String? actorId,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       '''
       SELECT COALESCE(MAX(position), -1) AS pos
@@ -4220,7 +4222,7 @@ class NodeCacheRepository {
     String nodeUuid, {
     String? actorId,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.delete(
       'user_favorite',
       where: actorId != null
@@ -4235,10 +4237,10 @@ class NodeCacheRepository {
     List<String> nodeUuids, {
     String? actorId,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final now = DateTime.now().millisecondsSinceEpoch;
     final actor = actorId ?? '';
-    await db.transaction((txn) async {
+    await db.runExecutorTransaction((txn) async {
       if (nodeUuids.isEmpty) {
         // Matches the server applier: an empty list clears the actor's
         // favorites.
@@ -4305,7 +4307,7 @@ class NodeCacheRepository {
     String? deadlineDate,
     String? status,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert('task_completion', {
       'completion_id': completionId,
       'node_uuid': nodeUuid,
@@ -4322,7 +4324,7 @@ class NodeCacheRepository {
     String nodeUuid,
     String completionId,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.delete(
       'task_completion',
       where: 'completion_id = ?',
@@ -4332,7 +4334,7 @@ class NodeCacheRepository {
 
   /// Returns the most recent completion id for [nodeUuid], or null if none.
   Future<String?> getMostRecentTaskCompletionId(String nodeUuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'task_completion',
       columns: ['completion_id'],
@@ -4348,7 +4350,7 @@ class NodeCacheRepository {
   /// Number of completions recorded for [nodeUuid]; used to honor recurrence
   /// `end_after_count` when expanding occurrence dates.
   Future<int> getTaskCompletionCount(String nodeUuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       'SELECT COUNT(*) as count FROM task_completion WHERE node_uuid = ?',
       [nodeUuid],
@@ -4369,9 +4371,9 @@ class NodeCacheRepository {
     Map<String, dynamic>? rule,
     String? actorId,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final now = DateTime.now().toUtc().toIso8601String();
-    await db.transaction((txn) async {
+    await db.runExecutorTransaction((txn) async {
       await txn.delete(
         'task_recurrence',
         where: 'node_uuid = ?',
@@ -4395,7 +4397,7 @@ class NodeCacheRepository {
     String nodeUuid, {
     String? recurrenceId,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     if (recurrenceId != null && recurrenceId.isNotEmpty) {
       await db.delete(
         'task_recurrence',
@@ -4414,7 +4416,7 @@ class NodeCacheRepository {
 
   /// The recurrence rule currently stored for [nodeUuid], if any.
   Future<Map<String, dynamic>?> getTaskRecurrence(String nodeUuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'task_recurrence',
       columns: ['rule'],
@@ -4446,7 +4448,7 @@ class NodeCacheRepository {
     String? createdBy,
     String? createdAt,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert('node_user_share', {
       'workspace_id': workspaceId,
       'node_uuid': nodeUuid,
@@ -4471,7 +4473,7 @@ class NodeCacheRepository {
     String? nodeUuid,
     String? targetUserId,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     if (shareId != null && shareId.isNotEmpty) {
       await db.delete(
         'node_user_share',
@@ -4495,7 +4497,7 @@ class NodeCacheRepository {
     String userId, {
     int limit = 50,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       '''
       SELECT nc.payload
@@ -4605,7 +4607,7 @@ class NodeCacheRepository {
   static var snapshotBuildBatchSize = 500;
 
   Future<void> _populateV2Snapshot(Database db, String workspaceId) async {
-    await populateCanonicalSnapshot(db, await _database.database, workspaceId);
+    await populateCanonicalSnapshot(db, await _database.executor, workspaceId);
   }
 
   // === Class → property bindings + effective read model ====================
@@ -4617,7 +4619,7 @@ class NodeCacheRepository {
     String classId,
     String schemaId,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'class_property',
       columns: ['hlc_physical', 'hlc_logical', 'actor_id'],
@@ -4638,7 +4640,7 @@ class NodeCacheRepository {
   /// no binding row exists (never bound, or unset — the row is deleted on
   /// unset). Absent column reads as active (the column defaults to 1).
   Future<bool?> classPropertyBindingActive(String classId, String schemaId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'class_property',
       columns: ['active'],
@@ -4653,7 +4655,7 @@ class NodeCacheRepository {
   /// Every class binding of one schema, including its per-class flags.
   Future<List<({String classId, bool active, bool pinned, bool showInNodeRows})>>
   classPropertyBindingsForSchema(String schemaId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'class_property',
       columns: ['class_id', 'active', 'pinned', 'show_in_node_rows'],
@@ -4693,7 +4695,7 @@ class NodeCacheRepository {
     bool? pinned,
     bool? showInNodeRows,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final existing = await db.query(
       'class_property',
       where: 'class_id = ? AND property_schema_id = ?',
@@ -4729,7 +4731,7 @@ class NodeCacheRepository {
     String nodeUuid,
     String schemaId,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'node_property',
       columns: ['hlc_physical', 'hlc_logical', 'actor_id'],
@@ -4752,7 +4754,7 @@ class NodeCacheRepository {
     required String schemaId,
     required LwwWinner incoming,
   }) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert(
       'node_property',
       {
@@ -4772,7 +4774,7 @@ class NodeCacheRepository {
     String nodeUuid,
     String schemaId,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.delete(
       'node_property',
       where: 'node_uuid = ? AND property_schema_id = ?',
@@ -4785,7 +4787,7 @@ class NodeCacheRepository {
     String classId,
     String schemaId,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.delete(
       'class_property',
       where: 'class_id = ? AND property_schema_id = ?',
@@ -4801,7 +4803,7 @@ class NodeCacheRepository {
   /// per property, whatever class binds it), decoded from its JSON text.
   Future<List<({String propertySchemaId, dynamic defaultValue})>>
   classPropertyDefaultsOf(String classId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.rawQuery(
       'SELECT cp.property_schema_id AS sid, ps.default_value AS dv '
       'FROM class_property cp '
@@ -4822,7 +4824,7 @@ class NodeCacheRepository {
   /// (`effective(node, schema, idx) = authored ?? the schema's global default
   /// brought in by the winning ACTIVE binding`).
   Future<List<EffectiveProperty>> getEffectiveProperties(String nodeId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
 
     // 1. Authored rows through the PG5 visible-set derivation
     //    (property-values.ts visiblePropertyValueRows): live rows minus
@@ -4834,7 +4836,7 @@ class NodeCacheRepository {
     //     property) pair declarations. An assigned schema with no authored
     //     rows and no derived default synthesizes an empty row in step 5b.
     final assignedSchemaIds = <String>{
-      for (final row in await (await _database.database).query(
+      for (final row in await (await _database.executor).query(
         'node_property',
         columns: ['property_schema_id'],
         where: 'node_uuid = ?',
@@ -5220,7 +5222,7 @@ class NodeCacheRepository {
   /// Edge ids are deterministic (sha256 over source/type/target/verb/
   /// metadata/occurrence), so wipe -> replay converges to identical rows.
   Future<void> rebuildEdges(String sourceId, {String? at, String? workspaceId}) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final node = await getByUuid(sourceId);
     if (node == null) {
       // Node gone: drop everything this source ever derived.
@@ -5277,21 +5279,72 @@ class NodeCacheRepository {
 
     walk(contentTokensFromSource(node.name));
 
-    // Node-typed property values project into the edge index.
-    for (final row in await propertyValuesFor(sourceId)) {
-      final value = row.value;
-      if (value is Map<String, dynamic>) {
-        final target = value['nodeId'];
-        if (target is String && target.isNotEmpty) {
+    // Node-typed property values project into the edge index (1:1 with TS
+    // edges.ts pushRefEdge): value-shape keyed ({ nodeId } point or
+    // { start, end } range slots), date-chain ancestors implied, visible rows
+    // sorted by (schema, idx, id), verb = schemaId, causal hlc_physical stamp.
+    final propRows = await visiblePropertyValueRows(sourceId);
+    propRows.sort((a, b) {
+      final schemaDelta = (a['property_schema_id'] as String)
+          .compareTo(b['property_schema_id'] as String);
+      if (schemaDelta != 0) return schemaDelta;
+      final idxDelta = ((a['idx'] as num?)?.toInt() ?? 0) -
+          ((b['idx'] as num?)?.toInt() ?? 0);
+      if (idxDelta != 0) return idxDelta;
+      return (a['id'] as String).compareTo(b['id'] as String);
+    });
+
+    void pushRefEdge(String schemaId, Object? ref, String? metadata, int hlcPhysical) {
+      if (ref is! Map) return;
+      final target = ref['nodeId'];
+      if (target is! String || target.isEmpty) return;
+      desired.add(_DesiredEdge(
+        targetId: target,
+        type: 'property',
+        verb: schemaId,
+        metadata: metadata,
+        hlcPhysical: hlcPhysical,
+      ));
+      final parsed = parseDateNodeId(target);
+      if (parsed != null) {
+        final dt = DateTime(parsed.year, parsed.month, parsed.day);
+        if (parsed.precision == DateNodePrecision.day) {
           desired.add(_DesiredEdge(
-            targetId: target,
+            targetId: dateToMonthUuid(dt),
             type: 'property',
-            verb: row.schemaId,
-            metadata: row.metadata is Map<String, dynamic>
-                ? jsonEncode(row.metadata)
-                : null,
+            verb: schemaId,
+            metadata: metadata,
+            hlcPhysical: hlcPhysical,
           ));
         }
+        if (parsed.precision == DateNodePrecision.day ||
+            parsed.precision == DateNodePrecision.month) {
+          desired.add(_DesiredEdge(
+            targetId: dateToYearUuid(dt),
+            type: 'property',
+            verb: schemaId,
+            metadata: metadata,
+            hlcPhysical: hlcPhysical,
+          ));
+        }
+      }
+    }
+
+    for (final row in propRows) {
+      dynamic parsed;
+      try {
+        parsed = jsonDecode(row['value'] as String);
+      } catch (_) {
+        continue;
+      }
+      final schemaId = row['property_schema_id'] as String;
+      final metadata = row['metadata'] as String?;
+      final hlcPhysical = (row['hlc_physical'] as num?)?.toInt() ?? 0;
+      if (parsed is Map && parsed.containsKey('nodeId')) {
+        pushRefEdge(schemaId, parsed, metadata, hlcPhysical);
+      } else if (parsed is Map) {
+        pushRefEdge(schemaId, parsed['start'], metadata, hlcPhysical);
+        pushRefEdge(schemaId, parsed['end'], metadata, hlcPhysical);
       }
     }
 
@@ -5325,10 +5378,18 @@ class NodeCacheRepository {
           .map((b) => b.toRadixString(16).padLeft(2, '0'))
           .join();
       desiredIds.add(id);
-      final existingCreated = edge.type == 'property'
-          ? null
-          : (await db.query('edge', columns: ['created_at'], where: 'id = ?', whereArgs: [id]))
-              .firstOrNull?['created_at'] as String?;
+      final newCreated = edge.type == 'property'
+          ? (edge.hlcPhysical != null
+              ? DateTime.fromMillisecondsSinceEpoch(edge.hlcPhysical!, isUtc: true).toIso8601String()
+              : null)
+          : at;
+      final existingCreated = (await db.query('edge', columns: ['created_at'], where: 'id = ?', whereArgs: [id]))
+          .firstOrNull?['created_at'] as String?;
+      // Exact TS `COALESCE(MIN(edge.created_at, excluded.created_at), edge.created_at, excluded.created_at)`:
+      // MIN returns NULL when either side is NULL, then COALESCE picks the non-NULL side.
+      final String? mergedCreated = (existingCreated != null && newCreated != null)
+          ? (existingCreated.compareTo(newCreated) <= 0 ? existingCreated : newCreated)
+          : (existingCreated ?? newCreated);
       batch.insert(
         'edge',
         {
@@ -5339,12 +5400,7 @@ class NodeCacheRepository {
           'type': edge.type,
           'verb': edge.verb,
           'metadata': edge.metadata,
-          // Content-derived edges keep the EARLIEST applying timestamp
-          // (TS edges.ts `MIN(edge.created_at, excluded.created_at)`);
-          // property edges stay NULL so cross-order replays never diverge.
-          'created_at': edge.type == 'property'
-              ? null
-              : (existingCreated == null || (at != null && at.compareTo(existingCreated) < 0) ? at : existingCreated),
+          'created_at': mergedCreated,
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
@@ -5365,7 +5421,7 @@ class NodeCacheRepository {
 
   /// Edges pointing at [targetId] (backlinks), ordered deterministically.
   Future<List<Map<String, dynamic>>> backlinks(String targetId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     return db.query(
       'edge',
       where: 'target_id = ?',
@@ -5376,7 +5432,7 @@ class NodeCacheRepository {
 
   /// All edges derived from [sourceId] (outgoing references).
   Future<List<Map<String, dynamic>>> references(String sourceId) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     return db.query(
       'edge',
       where: 'source_id = ?',
@@ -5389,7 +5445,7 @@ class NodeCacheRepository {
 
   /// The last applied `node.updateContent` HLC for [uuid], if any.
   Future<Hlc?> getContentHlc(String uuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final rows = await db.query(
       'node_content_hlc',
       where: 'node_uuid = ?',
@@ -5405,7 +5461,7 @@ class NodeCacheRepository {
 
   /// Records [hlc] as the last applied content HLC for [uuid].
   Future<void> setContentHlc(String uuid, Hlc hlc) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert('node_content_hlc', {
       'node_uuid': uuid,
       'hlc_physical': hlc.physical,
@@ -5415,15 +5471,15 @@ class NodeCacheRepository {
 
   /// Indexes a single node, replacing any existing index rows for it.
   Future<void> indexNode(Node node) async {
-    final db = await _database.database;
-    await db.transaction((txn) async {
+    final db = await _database.executor;
+    await db.runExecutorTransaction((txn) async {
       await _indexNodeInTxn(txn, node);
     });
   }
 
   /// Removes all rows from the local search index.
   Future<void> clearSearchIndex() async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.delete('search_index');
   }
 
@@ -5433,7 +5489,7 @@ class NodeCacheRepository {
     final terms = tokenize(query).toList();
     if (terms.isEmpty) return const [];
 
-    final db = await _database.database;
+    final db = await _database.executor;
     final placeholders = terms.map((_) => '?').join(',');
     final rows = await db.rawQuery(
       '''
@@ -5454,8 +5510,8 @@ class NodeCacheRepository {
   /// Rebuilds the search index from every node currently in [node_cache].
   Future<void> reindexAll() async {
     final nodes = await getAll(includeDeleted: false);
-    final db = await _database.database;
-    await db.transaction((txn) async {
+    final db = await _database.executor;
+    await db.runExecutorTransaction((txn) async {
       await txn.delete('search_index');
       await txn.delete('search_index_fts');
       await txn.delete('search_index_fts_docid');
@@ -5466,7 +5522,7 @@ class NodeCacheRepository {
   /// Whether the search index is empty while the node cache has rows, which
   /// indicates a fresh table that needs backfilling.
   Future<bool> shouldReindexSearch() async {
-    final db = await _database.database;
+    final db = await _database.executor;
     final indexRows = await db.rawQuery(
       'SELECT COUNT(*) as count FROM search_index',
     );
@@ -6060,7 +6116,7 @@ class NodeCacheRepository {
   }
 
   Future<void> upsertPropertySchema(PropertySchemaRow schema) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert(
       'property_schema',
       _propertySchemaToRow(schema),
@@ -6069,7 +6125,7 @@ class NodeCacheRepository {
   }
 
   Future<void> deletePropertySchema(String uuid) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.update(
       'property_schema',
       {'active': 0},
@@ -6079,7 +6135,7 @@ class NodeCacheRepository {
   }
 
   Future<void> upsertClassPropertyEdge(ClassPropertyEdgeRow edge) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.insert(
       'class_property_edge',
       _classPropertyEdgeToRow(edge),
@@ -6091,7 +6147,7 @@ class NodeCacheRepository {
     String classUuid,
     String propertyUuid,
   ) async {
-    final db = await _database.database;
+    final db = await _database.executor;
     await db.delete(
       'class_property_edge',
       where: 'class_uuid = ? AND property_uuid = ?',
@@ -6103,8 +6159,8 @@ class NodeCacheRepository {
     String classUuid,
     List<String> orderedPropertyUuids,
   ) async {
-    final db = await _database.database;
-    await db.transaction((txn) async {
+    final db = await _database.executor;
+    await db.runExecutorTransaction((txn) async {
       for (var i = 0; i < orderedPropertyUuids.length; i++) {
         await txn.update(
           'class_property_edge',
@@ -6229,12 +6285,14 @@ class _DesiredEdge {
     required this.type,
     this.verb,
     this.metadata,
+    this.hlcPhysical,
   });
 
   final String? targetId;
   final String type;
   final String? verb;
   final String? metadata;
+  final int? hlcPhysical;
 }
 
 

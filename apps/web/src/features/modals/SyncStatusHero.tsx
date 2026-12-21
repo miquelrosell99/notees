@@ -56,6 +56,30 @@ function heroStateOf(
       spinning: true,
     };
   }
+  if (snapshot.projectionHealth === "quarantined") {
+    return {
+      icon: "mdi-cloud-alert",
+      tone: "warning",
+      headline: "Some remote changes could not be applied",
+      sub: [
+        `${snapshot.remoteQuarantined.toLocaleString()} remote operation(s) set aside — local edits on other items still work`,
+        live,
+      ].join(" · "),
+      spinning: false,
+    };
+  }
+  if (snapshot.projectionHealth === "restoring" || snapshot.projectionHealth === "behind") {
+    return {
+      icon: "mdi-sync",
+      tone: "primary",
+      headline: snapshot.projectionHealth === "restoring" ? "Restoring local copy…" : "Catching up local copy…",
+      sub:
+        snapshot.remotePendingDependencies > 0
+          ? `${snapshot.remotePendingDependencies} remote operation(s) waiting on earlier data`
+          : "Local copy is still catching up to the relay head",
+      spinning: true,
+    };
+  }
   const held =
     snapshot.quarantined > 0 || snapshot.parked > 0
       ? `${[

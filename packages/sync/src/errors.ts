@@ -57,3 +57,19 @@ export class SnapshotCheckpointError extends Error {
     this.detail = detail;
   }
 }
+
+/**
+ * Deterministic remote-pull halt: ciphertext failed authentication/decryption
+ * (`code: "decrypt_failed"`). Cursor stays at the last durable page boundary,
+ * local store and outbox untouched by the failing page; never dispositioned.
+ */
+export class RemotePullHaltError extends Error {
+  constructor(
+    readonly code: "decrypt_failed",
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = "RemotePullHaltError";
+  }
+}

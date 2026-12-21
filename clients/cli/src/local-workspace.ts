@@ -1163,6 +1163,18 @@ export class LocalWorkspace {
     return this.store.quarantinedEnvelopeCount();
   }
 
+  /** Parked unresolved remote dependencies (`pending_dependency`) — separate from remote quarantine and outbox. */
+  remoteDeferredCount(): number {
+    return this.store.pendingDependencyCount();
+  }
+
+  /** Remote materialization health of the local projection (never conflated with local outbox state). */
+  projectionHealth(): import("@notees/sync").ProjectionHealth {
+    if (this.store.isClosed) return "unavailable";
+    if (this.engine_ !== null) return this.engine_.getProjectionHealth();
+    return "behind";
+  }
+
   close(): void {
     this.mirrorChangeListeners.clear();
     this.mirrorEnvelopeListeners.clear();
@@ -1326,7 +1338,17 @@ export class LocalWorkspace {
     const nodes = (this.store.database.prepare("SELECT COUNT(*) AS n FROM node").get() as { n: number }).n;
     const { cursorSeq } = this.localCursor();
     const qualifiers: string[] = [`local store: ${nodes} nodes, cursor seq ${cursorSeq}`];
-    const details: Record<string, unknown> = { status: 404, localNodes: nodes, cursorSeq };
+    const details: Record<string, unknown> = {
+      status: 404,
+      localNodes: nodes,
+      cursorSeq,
+      projectionHealth: this.projectionHealth(),
+      remoteDeferred: this.remoteDeferredCount(),
+      remoteQuarantined: this.remoteQuarantinedCount(),
+    };
+    if (this.projectionHealth() !== "fresh") {
+      qualifiers.push(`projection health ${this.projectionHealth()}`);
+    }
     if (this.bootstrapSyncError !== null) {
       qualifiers.push(`initial sync failed — the store may be stale (${this.bootstrapSyncError})`);
       details.stale = true;

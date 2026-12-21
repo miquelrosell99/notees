@@ -29,9 +29,11 @@ import '../models/relay/property_value_shapes.dart';
 import '../models/relay/relay_requests.dart';
 import '../models/relay/store_errors.dart';
 import '../models/sync_v2.dart';
+import './disposition_policy.dart';
 import './hlc_clock.dart';
 import './keyring_crypto.dart';
 import './relay_appliers.dart';
+import './remote_deterministic_apply.dart';
 import './store_change_bus.dart';
 import './undo_capture.dart';
 import './undo_journal.dart';
@@ -71,17 +73,21 @@ class SyncV2Service {
     required this.dio,
     required this._clientId,
     this.serverless = false,
+    int? catchUpLimit,
+    int? applySubBatchSize,
     int? snapshotChunkThreshold,
     int? snapshotPartSize,
     int? snapshotUploadLimit,
     int? snapshotCompactThreshold,
     int? snapshotSelfHealBehindOps,
     bool Function()? autoUploadGate,
-    this.snapshotUploadEnabled = false,
+    this.snapshotUploadEnabled = true,
     this.onKeyEpochRotate,
     this.onDiagnostic,
     double Function()? outboxJitter,
   }) : _database = database,
+       _catchUpLimit = catchUpLimit ?? 1000,
+       _applySubBatchSize = applySubBatchSize ?? 0,
        _outbox = RelayOutboxRepository(database, jitter: outboxJitter),
        _watermarks = SyncWatermarkRepository(database),
        _cache = NodeCacheRepository(database),
@@ -104,6 +110,8 @@ class SyncV2Service {
   final RelayClient _relay;
   final Dio dio;
   final String _clientId;
+  final int _catchUpLimit;
+  final int _applySubBatchSize;
 
   /// Optional catch-up progress listener, invoked once per catch-up page
   /// with the envelopes applied so far and the total expected
@@ -131,6 +139,16 @@ class SyncV2Service {
   Future<void>? _pullFlight;
   bool get _pullInFlight => _pullFlight != null;
   final _wsBuffer = <_WsOpsFrame>[];
+  bool _wsDraining = false;
+  final AsyncMutex _remoteApplyMutex = AsyncMutex();
+  late final RemoteDeterministicApplier _remoteApplier = RemoteDeterministicApplier(
+    _database,
+    _cache,
+    _remoteApplyMutex,
+  );
+  bool _restoreInProgress = false;
+  int? _lastObservedRestoreEpoch;
+  int? _lastObservedHeadSeq;
   final _presence = StreamController<RemotePresence>.broadcast();
 
   /// Ephemeral remote carets, fanned out from the relay only.
@@ -192,10 +210,11 @@ class SyncV2Service {
   /// Optional listener fired with [lastRealtimeError] on every WS error.
   void Function(String error)? onRealtimeError;
 
-  /// Checkpoint upload gate. Defaults to false while the local snapshot
-  /// exporter is not a canonical full-schema image. Only affects snapshot
-  /// publishing — normal outbox flush, catch-up pull, and realtime apply run
-  /// identically regardless of this flag.
+  /// Checkpoint upload switch (default on). Even when true, checkpoints only
+  /// publish when `projectionHealth()` is `fresh` at head, `verifiedSeq >=
+  /// cursorSeq`, zero unacknowledged local outbox, and zero remote quarantine
+  /// or deferred rows — never from an incomplete or speculative store. Only
+  /// affects snapshot publishing; push/pull/realtime never depend on it.
   bool snapshotUploadEnabled;
 
   /// Offline (local-only) mode: the service never talks to the network.
@@ -569,19 +588,20 @@ class SyncV2Service {
   /// [_applyLocalAndRecord]). Idempotent, so the post-push re-apply and the
   /// server echo (recorded via replace) stay harmless.
   Future<void> _applyAndRecordLocal(List<OperationEnvelope> envelopes) async {
-    final appliers = RelayAppliers(_cache);
-    for (final envelope in envelopes) {
-      try {
-        await appliers.apply(envelope);
-        await _recordOperations([envelope], isLocal: true);
-      } on StoreError catch (e) {
-        debugPrint(
-          'SyncV2Service: local apply skipped ${envelope.id} '
-          '(${envelope.opType}): $e',
-        );
+    await _remoteApplyMutex.run(() async {
+      final appliers = RelayAppliers(_cache);
+      for (final envelope in envelopes) {
+        try {
+          await appliers.apply(envelope);
+          await _recordOperations([envelope], isLocal: true, seqSource: 'local');
+        } on StoreError catch (e) {
+          debugPrint(
+            'SyncV2Service: local apply skipped ${envelope.id} (${envelope.opType}): $e',
+          );
+        }
       }
-    }
-    _notifyStoreChanged();
+      _notifyStoreChanged();
+    });
   }
 
   /// The default-mirror sweep: for every binding of [classId] whose SCHEMA
@@ -911,23 +931,23 @@ class SyncV2Service {
   /// Per-page progress is reported through [onPullProgress]. After a
   /// successful pull the service best-effort auto-uploads a client snapshot
   /// when the web-parity gates pass ([_maybeAutoUploadSnapshot]).
-  Future<void> pull() {
+  Future<void> pull({bool ignoreSnapshot = false}) {
     if (serverless) return Future.value();
     // Coalesce concurrent callers (workspace-entry, connectivity/lifecycle,
     // pull-to-refresh, WS-hello) onto ONE flight: every caller awaits the
     // same pull instead of returning early while a background pull runs.
     final inFlight = _pullFlight;
     if (inFlight != null) return inFlight;
-    final flight = _runPull();
+    final flight = _runPull(ignoreSnapshot: ignoreSnapshot);
     _pullFlight = flight;
     return flight;
   }
 
-  Future<void> _runPull() async {
+  Future<void> _runPull({bool ignoreSnapshot = false}) async {
     try {
       final workspaceId = await getWorkspaceId();
       if (workspaceId == null) return;
-      final pulled = await _pullGeneration(workspaceId, requeuePending: true);
+      final pulled = await _pullGeneration(workspaceId, requeuePending: true, ignoreSnapshot: ignoreSnapshot);
       await _maybeAutoUploadSnapshot(pulled.meta, pulled.received);
       if (_rebuildRequested) {
         await runVerifiedRebuild();
@@ -950,13 +970,25 @@ class SyncV2Service {
     int depth = 0,
   }) async {
     final snapshot = await _relay.latestSnapshot(workspaceId);
+    _lastObservedRestoreEpoch = snapshot.restoreEpoch;
+    if (snapshot.latestSeq != null) {
+      final ls = snapshot.latestSeq!;
+      if (_lastObservedHeadSeq == null || ls > _lastObservedHeadSeq!) {
+        _lastObservedHeadSeq = ls;
+      }
+    }
     var localEpoch = await _watermarks.getRestoreEpoch(workspaceId);
 
     var resynced = false;
     if (snapshot.restoreEpoch != localEpoch) {
       // Server restored/rebuilt: park unsent ops (the outbox survives the
       // wipe), drop the derived state, and resync from seq 0.
-      await _cache.clear();
+      _restoreInProgress = true;
+      try {
+        await _cache.clear();
+      } finally {
+        _restoreInProgress = false;
+      }
       await _watermarks.resetWorkspace(workspaceId);
       await _watermarks.setReceived(
         workspaceId,
@@ -1090,7 +1122,12 @@ class SyncV2Service {
               'local store, cursor, and outbox left unchanged',
             );
           } else {
-            await _cache.restoreFromSnapshotFile(plainPath, workspaceId);
+            _restoreInProgress = true;
+            try {
+              await _cache.restoreFromSnapshotFile(plainPath, workspaceId);
+            } finally {
+              _restoreInProgress = false;
+            }
             _notifyStoreChanged();
             cursorSeq = snapshot.upToSeq ?? 0;
             // The restored image is upstream trust: its bytes may lag the
@@ -1118,7 +1155,6 @@ class SyncV2Service {
       }
     }
 
-    final appliers = RelayAppliers(_cache);
     var maxHlc = lastReceived;
     var appliedOps = 0;
 
@@ -1134,10 +1170,20 @@ class SyncV2Service {
         final legacyPage = await _relay.catchUpLegacy(
           workspaceId: workspaceId,
           afterSeq: cursorSeq,
+          limit: _catchUpLimit,
         );
         if (legacyPage.envelopes.isNotEmpty) {
           final opened = await _decryptLegacyForApply(legacyPage.envelopes);
-          final stats = await _applyOpenedEnvelopes(appliers, opened);
+          for (final e in opened) {
+            validateRemoteEnvelopePreflight(e);
+          }
+          final legacySeqs = <String, int>{
+            for (var i = 0; i < opened.length; i++) opened[i].id: legacyPage.envelopes[i].seq,
+          };
+          final stats = await _applyRemoteBatchDeterministic(
+            opened,
+            seqs: legacySeqs,
+          );
           appliedOps += stats.applied;
           if (stats.maxHlc.compareTo(maxHlc) > 0) maxHlc = stats.maxHlc;
         }
@@ -1151,10 +1197,15 @@ class SyncV2Service {
         if (next != null && next > cursorSeq) {
           final pageStart = cursorSeq;
           cursorSeq = next;
-          if (verifiedSeq >= pageStart) {
+          if (verifiedSeq >= pageStart &&
+              await _remoteApplier.remoteQuarantinedCount() == 0 &&
+              await _remoteApplier.countPendingDependenciesUpTo(cursorSeq) == 0) {
             verifiedSeq = cursorSeq;
             await _watermarks.setVerifiedSeq(workspaceId, verifiedSeq);
           }
+        }
+        if (_lastObservedHeadSeq == null || cursorSeq > _lastObservedHeadSeq!) {
+          _lastObservedHeadSeq = cursorSeq;
         }
         await _watermarks.setReceived(
           workspaceId,
@@ -1166,14 +1217,21 @@ class SyncV2Service {
       }
     }
 
-    // Apply and persist the cursor page by page: a mid-page throw then only
-    // re-fetches the remaining pages, and already-recorded envelope ids are
-    // deduped on apply.
+    // Apply and persist the cursor page by page: whole-page preflight
+    // (decrypt + payload/envelope validation) completes BEFORE any store
+    // write of the page, so a decrypt/validation halt leaves cursor at the
+    // page start and applies ZERO envelopes of the failing page. Sub-batches
+    // (`_applySubBatchSize`) only chunk store apply transactions of already
+    // validated plaintext and never change semantic outcomes.
+    final catchUpStartCursor = cursorSeq;
+    final catchUpStartVerified = verifiedSeq;
     while (true) {
       final response = await _relay.catchUp(
         workspaceId: workspaceId,
         afterSeq: cursorSeq,
+        limit: _catchUpLimit,
       );
+      _lastObservedRestoreEpoch = response.restoreEpoch;
       if (response.restoreEpoch != localEpoch) {
         // The server restored mid-pull: wipe and run one fresh generation.
         if (depth >= 1) {
@@ -1188,9 +1246,35 @@ class SyncV2Service {
         );
       }
       if (response.envelopes.isNotEmpty) {
-        final stats = await _applyServerEnvelopes(appliers, response.envelopes);
-        appliedOps += stats.applied;
-        if (stats.maxHlc.compareTo(maxHlc) > 0) maxHlc = stats.maxHlc;
+        final List<OperationEnvelope> plainPage;
+        try {
+          plainPage = await _decryptWireForApply(response.envelopes);
+        } on SecretBoxAuthenticationError catch (e) {
+          throw RemotePullHaltException('decrypt_failed', 'envelope decryption failed: $e');
+        } on FormatException catch (e) {
+          throw RemotePullHaltException('decrypt_failed', 'sealed envelope open failed: $e');
+        }
+        for (final e in plainPage) {
+          validateRemoteEnvelopePreflight(e);
+        }
+        final pageSeqs = <String, int>{
+          for (var i = 0; i < plainPage.length; i++)
+            plainPage[i].id: response.seqs[response.envelopes[i].id] ?? (cursorSeq + 1 + i),
+        };
+        final subSize = _applySubBatchSize > 1 ? _applySubBatchSize : plainPage.length;
+        for (var start = 0; start < plainPage.length; start += subSize) {
+          final end = start + subSize < plainPage.length ? start + subSize : plainPage.length;
+          final subPlain = plainPage.sublist(start, end);
+          final subSeqs = <String, int>{
+            for (final e in subPlain) e.id: pageSeqs[e.id]!,
+          };
+          final stats = await _applyRemoteBatchDeterministic(
+            subPlain,
+            seqs: subSeqs,
+          );
+          appliedOps += stats.applied;
+          if (stats.maxHlc.compareTo(maxHlc) > 0) maxHlc = stats.maxHlc;
+        }
       }
       onPullProgress?.call(
         SyncPullProgress(
@@ -1202,11 +1286,14 @@ class SyncV2Service {
       if (next != null && next > cursorSeq) {
         final pageStart = cursorSeq;
         cursorSeq = next;
-        // Catch-up pages verify content only as a contiguous extension of an
-        // already-verified base (`@notees/sync` verifiedSeq parity).
-        if (verifiedSeq >= pageStart) {
+        if (verifiedSeq >= pageStart &&
+            await _remoteApplier.remoteQuarantinedCount() == 0 &&
+            await _remoteApplier.countPendingDependenciesUpTo(cursorSeq) == 0) {
           verifiedSeq = cursorSeq;
           await _watermarks.setVerifiedSeq(workspaceId, verifiedSeq);
+        }
+        if (_lastObservedHeadSeq == null || cursorSeq > _lastObservedHeadSeq!) {
+          _lastObservedHeadSeq = cursorSeq;
         }
       }
       await _watermarks.setReceived(
@@ -1215,17 +1302,32 @@ class SyncV2Service {
         restoreEpoch: localEpoch,
         cursorSeq: cursorSeq,
       );
-      // On the final page nextAfterSeq is still set to the last envelope's
-      // seq, so the cursor persisted above covers the tail. A null cursor
-      // with hasMore would loop forever; break defensively.
       if (!response.hasMore || next == null) break;
     }
     _clock.update(maxHlc);
 
-    // A wiped replay (epoch resync or verified rebuild) that applied every
-    // surviving envelope with zero quarantines re-verified the head and may
-    // publish a fresh checkpoint.
-    if (replaying && verifiedSeq < cursorSeq && !hasQuarantinedEnvelopes) {
+    // Generation-end drain + terminalization at achieved head H, BEFORE
+    // buffered WS frames and BEFORE any checkpoint upload decision.
+    final fin = await _remoteApplier.finalizeRemoteGeneration();
+    for (final item in fin.applied) {
+      if (item.envelope.hlc.compareTo(maxHlc) > 0) maxHlc = item.envelope.hlc;
+      if (item.changed && item.envelope.opType == 'workspace.key.rotate') {
+        _notifyKeyRotate(item.envelope);
+      }
+    }
+    if (fin.applied.any((a) => a.changed)) {
+      _notifyStoreChanged();
+    }
+    if (fin.dispositions.isNotEmpty) {
+      debugPrint(
+        'SyncV2Service: ${fin.dispositions.length} remote disposition(s) recorded — projection not clean at head',
+      );
+    }
+
+    if ((replaying || catchUpStartVerified >= catchUpStartCursor) &&
+        verifiedSeq < cursorSeq &&
+        await _remoteApplier.remoteQuarantinedCount() == 0 &&
+        await _remoteApplier.pendingDependencyCount() == 0) {
       verifiedSeq = cursorSeq;
       await _watermarks.setVerifiedSeq(workspaceId, verifiedSeq);
     }
@@ -1247,25 +1349,88 @@ class SyncV2Service {
     return (meta: snapshot, received: maxHlc);
   }
 
-  /// Shared remote-apply path (catch-up pages and buffered WS ops frames):
-  /// dedupe against envelopes already applied from the server, apply through
-  /// the appliers, record, and track the HLC watermark. Locally produced
-  /// envelopes (is_local = 1) are NOT deduped here: they are applied to the
-  /// cache on flush, and re-applying the echo is harmless — the appliers are
-  /// row-LWW / first-create-wins idempotent.
-  ///
-  /// E2EE boundary (the single remote-apply chokepoint): `$e` envelopes are
-  /// decrypted before the appliers see them (a decrypt failure is real
-  /// corruption and throws). The wire path always holds a key — custody
-  /// resolves or refuses loud before a server-attached sync runs; only the
-  /// serverless local mode can see a null key, where a sealed envelope fails
-  /// loud instead of silently skipping (the data is present but unreadable).
-  Future<_ApplyStats> _applyServerEnvelopes(
-    RelayAppliers appliers,
-    List<WireEnvelope> envelopes,
-  ) async {
-    final batch = await _decryptWireForApply(envelopes);
-    return _applyOpenedEnvelopes(appliers, batch);
+  void _notifyKeyRotate(OperationEnvelope envelope) {
+    final newEpoch = envelope.payload['newEpoch'];
+    final currentEpoch = _keyringCrypto?.activeEpoch ?? _activeKeyEpoch;
+    if (newEpoch is int && newEpoch > currentEpoch) {
+      onKeyEpochRotate?.call(
+        newEpoch,
+        envelope.payload['reason'] as String? ?? 'manual',
+      );
+    }
+  }
+
+  /// Applies already-preflighted plaintext remote envelopes through
+  /// [RemoteDeterministicApplier] (shared by catch-up, legacy, and WS paths).
+  Future<_ApplyStats> _applyRemoteBatchDeterministic(
+    List<OperationEnvelope> plain, {
+    required Map<String, int> seqs,
+    bool advanceCursor = false,
+  }) async {
+    if (plain.isEmpty) {
+      return (applied: 0, maxHlc: const Hlc(physical: 0, logical: 0));
+    }
+    final generation = await _watermarks.getRestoreEpoch(plain.first.workspaceId);
+    final out = await _remoteApplier.applyBatch(
+      plain,
+      seqs: seqs,
+      generation: generation,
+    );
+    var maxHlc = const Hlc(physical: 0, logical: 0);
+    for (final e in plain) {
+      if (e.hlc.compareTo(maxHlc) > 0) maxHlc = e.hlc;
+    }
+    var changedCount = 0;
+    for (final item in out.applied) {
+      if (item.changed) {
+        changedCount++;
+        if (item.envelope.opType == 'workspace.key.rotate') {
+          _notifyKeyRotate(item.envelope);
+        }
+      }
+    }
+    if (changedCount > 0 || out.dispositions.isNotEmpty) {
+      _notifyStoreChanged();
+    }
+    if (out.dispositions.isNotEmpty) {
+      debugPrint(
+        'SyncV2Service: ${out.dispositions.length} remote envelope(s) dispositioned deterministically',
+      );
+    }
+
+    if (advanceCursor) {
+      final workspaceId = plain.first.workspaceId;
+      final priorCursor = await _watermarks.getCursorSeq(workspaceId);
+      var maxSeq = priorCursor;
+      var minNewSeq = 0x7fffffff;
+      for (final e in plain) {
+        final s = seqs[e.id];
+        if (s == null) continue;
+        if (s > maxSeq) maxSeq = s;
+        if (s > priorCursor && s < minNewSeq) minNewSeq = s;
+      }
+      if (maxSeq > priorCursor) {
+        final localEpoch = await _watermarks.getRestoreEpoch(workspaceId);
+        await _watermarks.setReceived(
+          workspaceId,
+          maxHlc,
+          restoreEpoch: localEpoch,
+          cursorSeq: maxSeq,
+        );
+        final verified = await _watermarks.getVerifiedSeq(workspaceId);
+        if (minNewSeq <= verified + 1 &&
+            verified < maxSeq &&
+            await _remoteApplier.remoteQuarantinedCount() == 0 &&
+            await _remoteApplier.pendingDependencyCount() == 0) {
+          await _watermarks.setVerifiedSeq(workspaceId, maxSeq);
+        }
+        if (_lastObservedHeadSeq == null || maxSeq > _lastObservedHeadSeq!) {
+          _lastObservedHeadSeq = maxSeq;
+        }
+      }
+    }
+    _clock.update(maxHlc);
+    return (applied: changedCount, maxHlc: maxHlc);
   }
 
   /// Preflight a decrypted snapshot SQLite image before restoring: rejects
@@ -1291,50 +1456,6 @@ class SyncV2Service {
     } finally {
       await db.close();
     }
-  }
-
-  Future<_ApplyStats> _applyOpenedEnvelopes(
-    RelayAppliers appliers,
-    List<OperationEnvelope> batch,
-  ) async {
-    var applied = 0;
-    var maxHlc = const Hlc(physical: 0, logical: 0);
-    final knownIds = await _appliedOperationIds(
-      batch.map((e) => e.id).toList(),
-    );
-    for (final envelope in batch) {
-      if (knownIds.contains(envelope.id)) continue;
-      if (envelope.opType == 'workspace.key.rotate') {
-        final newEpoch = envelope.payload['newEpoch'];
-        final currentEpoch = _keyringCrypto?.activeEpoch ?? _activeKeyEpoch;
-        if (newEpoch is int && newEpoch > currentEpoch) {
-          onKeyEpochRotate?.call(
-            newEpoch,
-            envelope.payload['reason'] as String? ?? 'manual',
-          );
-        }
-      }
-      try {
-        final didApply = await appliers.apply(envelope);
-        await _recordOperations([envelope], isLocal: false);
-        if (didApply) applied++;
-      } on StoreError catch (e) {
-        // Typed applier failure (cycle, move guard, placement CHECK,
-        // payload validation): fail loud, and do NOT consume the
-        // envelope id — a later pull re-applies it, and a wipe resyncs
-        // the prefix deterministically (mirrors the TS store, where a
-        // thrown apply rolls back with the dedupe record).
-        debugPrint(
-          'SyncV2Service: skipping ${envelope.id} (${envelope.opType}): $e',
-        );
-        continue;
-      }
-      if (envelope.hlc.compareTo(maxHlc) > 0) {
-        maxHlc = envelope.hlc;
-      }
-    }
-    if (applied > 0) _notifyStoreChanged();
-    return (applied: applied, maxHlc: maxHlc);
   }
 
   /// The E2EE boundary (the single decrypt chokepoint), shared by live
@@ -1535,10 +1656,9 @@ class SyncV2Service {
   /// Every (re)connect sends a fresh `hello`: a restoreEpoch change or a
   /// `latestSeq` ahead of the cursor triggers a catch-up pull; `ops` frames
   /// buffer while a pull runs and drain through the same apply path as
-  /// catch-up (op-id dedupe makes the overlap harmless). Live frames never
-  /// advance the seq cursor — the socket is an accelerator only; a dropped
-  /// socket is indistinguishable from a delayed one and the cursor covers
-  /// the gap on the next pull.
+  /// catch-up (op-id dedupe makes the overlap harmless). Live frames advance
+  /// the cursor only across contiguous seqs; a gap or unsequenced frame
+  /// triggers an HTTP catch-up pull rather than a cursor jump.
   void startRealtime({required String apiKey}) {
     if (serverless) return;
     final generation = ++_realtimeGeneration;
@@ -1613,6 +1733,10 @@ class SyncV2Service {
   }
 
   Future<void> _onWsHello(WsHelloInfo hello, String workspaceId) async {
+    _lastObservedRestoreEpoch = hello.restoreEpoch;
+    if (_lastObservedHeadSeq == null || hello.latestSeq > _lastObservedHeadSeq!) {
+      _lastObservedHeadSeq = hello.latestSeq;
+    }
     final localEpoch = await _watermarks.getRestoreEpoch(workspaceId);
     final cursor = await _watermarks.getCursorSeq(workspaceId);
     if (hello.restoreEpoch != localEpoch) {
@@ -1658,44 +1782,134 @@ class SyncV2Service {
   }
 
   Future<void> _drainWsBuffer() async {
-    if (_pullInFlight) return;
-    while (_wsBuffer.isNotEmpty && !_pullInFlight) {
-      final frame = _wsBuffer.removeAt(0);
-      try {
-        final envelopes = [
-          for (final raw in frame.envelopes) WireEnvelope.fromJson(raw),
-        ];
-        final stats = await _applyServerEnvelopes(
-          RelayAppliers(_cache),
-          envelopes,
-        );
-        if (stats.maxHlc.physical > 0) {
-          _clock.update(stats.maxHlc);
-        }
-        final workspaceId = await getWorkspaceId();
-        if (workspaceId != null && frame.seqs.isNotEmpty) {
-          final cursor = await _watermarks.getCursorSeq(workspaceId);
-          final verified = await _watermarks.getVerifiedSeq(workspaceId);
-          final frameSeqs = [
-            for (final env in envelopes)
-              if (frame.seqs[env.id] case final int seq) seq,
-          ];
-          if (frameSeqs.isNotEmpty) {
-            final minSeq = frameSeqs.reduce((a, b) => a < b ? a : b);
-            final rawMax = frameSeqs.reduce((a, b) => a > b ? a : b);
-            final maxSeq = rawMax < cursor ? rawMax : cursor;
-            if (minSeq <= verified + 1 && verified < maxSeq) {
-              await _watermarks.setVerifiedSeq(workspaceId, maxSeq);
+    if (_pullInFlight || _wsDraining) return;
+    _wsDraining = true;
+    int? lastGapRetryCursor;
+    try {
+      while (_wsBuffer.isNotEmpty && !_pullInFlight) {
+        final frames = _wsBuffer.toList(growable: false);
+        _wsBuffer.clear();
+        final byId = <String, ({WireEnvelope wire, int seq})>{};
+        final unsequenced = <WireEnvelope>[];
+        for (final frame in frames) {
+          for (final raw in frame.envelopes) {
+            final wire = WireEnvelope.fromJson(raw);
+            final seq = frame.seqs[wire.id];
+            if (seq == null) {
+              unsequenced.add(wire);
+              continue;
+            }
+            final prior = byId[wire.id];
+            if (prior == null || seq < prior.seq) {
+              byId[wire.id] = (wire: wire, seq: seq);
             }
           }
         }
-      } on FormatException catch (e) {
-        // Unparseable frame: drop the remaining buffer — unapplied frames
-        // never advanced the cursor, so the next pull re-fetches them
-        // through catch-up (legacy buffer-drop semantics).
-        _wsBuffer.clear();
-        debugPrint('SyncV2Service: dropping WS buffer after $e');
-        return;
+        final sorted = byId.values.toList()
+          ..sort((a, b) {
+            final c = a.seq.compareTo(b.seq);
+            return c != 0 ? c : a.wire.id.compareTo(b.wire.id);
+          });
+        final workspaceId = await getWorkspaceId();
+        if (workspaceId == null) return;
+        final cursorSeq = await _watermarks.getCursorSeq(workspaceId);
+        final futureSeqs = sorted
+            .map((item) => item.seq)
+            .where((s) => s > cursorSeq)
+            .toSet()
+            .toList()
+          ..sort();
+        var expected = cursorSeq + 1;
+        for (final s in futureSeqs) {
+          if (s < expected) continue;
+          if (s != expected) break;
+          expected++;
+        }
+        final contiguousMax = expected - 1;
+        final ready = sorted.where((item) => item.seq <= contiguousMax).toList();
+        final deferred = sorted.where((item) => item.seq > contiguousMax).toList();
+        final hasGap = deferred.isNotEmpty;
+
+        try {
+          if (ready.isNotEmpty) {
+            final readyWires = [for (final item in ready) item.wire];
+            final opened = await _decryptWireForApply(readyWires);
+            for (final e in opened) {
+              validateRemoteEnvelopePreflight(e);
+            }
+            final readySeqs = <String, int>{};
+            for (final item in ready) {
+              readySeqs[item.wire.id] = item.seq;
+            }
+            await _applyRemoteBatchDeterministic(
+              opened,
+              seqs: readySeqs,
+              advanceCursor: true,
+            );
+          }
+          if (unsequenced.isNotEmpty) {
+            final opened = await _decryptWireForApply(unsequenced);
+            for (final e in opened) {
+              validateRemoteEnvelopePreflight(e);
+            }
+            final c = await _watermarks.getCursorSeq(workspaceId);
+            final uSeqs = <String, int>{
+              for (var i = 0; i < opened.length; i++) opened[i].id: c + 1 + i,
+            };
+            await _applyRemoteBatchDeterministic(
+              opened,
+              seqs: uSeqs,
+              advanceCursor: false,
+            );
+          }
+        } catch (err) {
+          _wsBuffer.clear();
+          lastRealtimeError = err.toString();
+          onRealtimeError?.call(lastRealtimeError!);
+          return;
+        }
+
+        if (!hasGap) {
+          lastGapRetryCursor = null;
+          continue;
+        }
+
+        // Re-buffer deferred gap frames while HTTP pull fills the gap: an
+        // in-flight pull may have captured its page before they landed.
+        // Retry at most once per unchanged cursor — never spin on unclosable gaps.
+        _wsBuffer.insert(0, (
+          envelopes: [for (final item in deferred) item.wire.toJson()],
+          seqs: <String, int>{for (final item in deferred) item.wire.id: item.seq},
+        ));
+        if (lastGapRetryCursor != null && lastGapRetryCursor == cursorSeq) {
+          _wsBuffer.clear();
+          return;
+        }
+        lastGapRetryCursor = cursorSeq;
+
+        final inFlight = _pullFlight;
+        if (inFlight != null) {
+          try {
+            await inFlight;
+          } catch (_) {}
+        } else if (!_pullInFlight) {
+          try {
+            await pull();
+          } catch (err) {
+            lastRealtimeError = err.toString();
+            onRealtimeError?.call(lastRealtimeError!);
+          }
+        }
+      }
+    } on FormatException catch (e) {
+      _wsBuffer.clear();
+      lastRealtimeError = e.toString();
+      onRealtimeError?.call(lastRealtimeError!);
+      debugPrint('SyncV2Service: dropping WS buffer after $e');
+    } finally {
+      _wsDraining = false;
+      if (!_pullInFlight && _wsBuffer.isNotEmpty) {
+        unawaited(_drainWsBuffer());
       }
     }
   }
@@ -1816,6 +2030,12 @@ class SyncV2Service {
     await _drainWsBuffer();
   }
 
+  Future<int> _unacknowledgedOutboxRows() async {
+    final db = await _database.database;
+    final rows = await db.rawQuery('SELECT COUNT(*) AS n FROM relay_outbox');
+    return rows.first['n'] as int;
+  }
+
   /// Builds a derived-state snapshot from the local cache and uploads it
   /// to the relay (`PUT /snapshot/data`) when [snapshotUploadEnabled].
   /// Returns true only when an image was actually uploaded and the durable
@@ -1830,6 +2050,8 @@ class SyncV2Service {
     if (serverless) return false;
     final workspaceId = await getWorkspaceId();
     if (workspaceId == null) return false;
+    if (await projectionHealth() != ProjectionHealth.fresh) return false;
+    if (await _unacknowledgedOutboxRows() > 0) return false;
     final upToSeq = await _watermarks.getCursorSeq(workspaceId);
     final uploaded = await _uploadSnapshotPipeline(workspaceId, upToSeq);
     if (!uploaded) return false;
@@ -1863,15 +2085,22 @@ class SyncV2Service {
     if (serverless) return;
     final workspaceId = await getWorkspaceId();
     if (workspaceId == null) return;
-    if (hasQuarantinedEnvelopes) {
+    final health = await projectionHealth();
+    if (health != ProjectionHealth.fresh) {
       if (!_snapshotQuarantineReported) {
         _snapshotQuarantineReported = true;
         debugPrint(
-          'SyncV2Service: snapshot upload skipped: the local projection '
-          'carries quarantined envelopes — uploading would spread the '
-          'divergence. Wipe the local store to rehydrate cleanly.',
+          'SyncV2Service: snapshot upload skipped: projection health is '
+          '${health.name} (requires fresh) — checkpoints publish only from a '
+          'clean projection at head.',
         );
       }
+      return;
+    }
+    if (await _unacknowledgedOutboxRows() > 0) {
+      debugPrint(
+        'SyncV2Service: snapshot upload skipped: local outbox carries unacknowledged write(s) — checkpoints must reflect only the relay log.',
+      );
       return;
     }
     final cursorSeq = await _watermarks.getCursorSeq(workspaceId);
@@ -2022,12 +2251,64 @@ class SyncV2Service {
     }
   }
 
-  /// Whether the local projection carries quarantined envelopes. Mobile has
-  /// no quarantine concept today (failed envelopes are left unrecorded for
-  /// re-apply), so this is always false — the snapshot auto-upload's
-  /// quarantine gate (sync-engine.ts parity) plugs in here when a quarantine
-  /// list exists.
-  bool get hasQuarantinedEnvelopes => false;
+  /// Remote terminal dispositions (`quarantined_envelope`) — strictly separate
+  /// from local outbox quarantine (`relay_outbox` state `quarantined`).
+  Future<int> remoteQuarantinedCount() => _remoteApplier.remoteQuarantinedCount();
+
+  /// Parked unresolved remote dependencies (`pending_dependency`).
+  Future<int> remoteDeferredCount() => _remoteApplier.pendingDependencyCount();
+
+  Future<List<String>> remotePendingDependencyIds() =>
+      _remoteApplier.pendingDependencyIds();
+
+  Future<List<Map<String, Object?>>> remoteDispositionRows() =>
+      _remoteApplier.quarantinedRows();
+
+  Future<int> currentCursorSeq() async {
+    final ws = await getWorkspaceId();
+    return ws == null ? 0 : _watermarks.getCursorSeq(ws);
+  }
+
+  Future<int> verifiedSeqValue() async {
+    final ws = await getWorkspaceId();
+    return ws == null ? 0 : _watermarks.getVerifiedSeq(ws);
+  }
+
+  /// Remote materialization health of the local projection against [targetSeq]
+  /// (or the last observed relay head) — exact TS `SyncEngine.getProjectionHealth`
+  /// derivation over remote materialization state only.
+  Future<ProjectionHealth> projectionHealth({int? targetSeq}) async {
+    try {
+      if (_database.isExplicitlyClosed) {
+        return ProjectionHealth.unavailable;
+      }
+      if (_restoreInProgress) return ProjectionHealth.restoring;
+      final workspaceId = await getWorkspaceId();
+      if (workspaceId == null) return ProjectionHealth.behind;
+      if (await _watermarks.getRebuildPending(workspaceId)) {
+        return ProjectionHealth.restoring;
+      }
+      if (_lastObservedRestoreEpoch == null) {
+        return ProjectionHealth.behind;
+      }
+      final localEpoch = await _watermarks.getRestoreEpoch(workspaceId);
+      if (_lastObservedRestoreEpoch != localEpoch) {
+        return ProjectionHealth.behind;
+      }
+      if (await _remoteApplier.pendingDependencyCount() > 0) {
+        return ProjectionHealth.behind;
+      }
+      final cursorSeq = await _watermarks.getCursorSeq(workspaceId);
+      final target = targetSeq ?? _lastObservedHeadSeq;
+      if (target == null || cursorSeq < target) return ProjectionHealth.behind;
+      if (await _remoteApplier.remoteQuarantinedCount() > 0) {
+        return ProjectionHealth.quarantined;
+      }
+      return ProjectionHealth.fresh;
+    } catch (_) {
+      return ProjectionHealth.unavailable;
+    }
+  }
 
   static bool _allowAutoUpload() => true;
 
@@ -2056,18 +2337,6 @@ class SyncV2Service {
   /// composed with the unmetered heuristic, wired by the app layer. The
   /// explicit Settings trigger bypasses it.
   final bool Function() _autoUploadGate;
-
-  /// Ids from [ids] already recorded as applied from the server.
-  Future<Set<String>> _appliedOperationIds(List<String> ids) async {
-    if (ids.isEmpty) return const {};
-    final db = await _database.database;
-    final placeholders = ids.map((_) => '?').join(',');
-    final rows = await db.rawQuery(
-      'SELECT id FROM relay_operations WHERE is_local = 0 AND id IN ($placeholders)',
-      ids,
-    );
-    return rows.map((r) => r['id'] as String).toSet();
-  }
 
   /// Serverless flush: applies pending envelopes to the local derived cache
   /// without pushing them anywhere.
@@ -2618,9 +2887,11 @@ class SyncV2Service {
   Future<void> _recordOperations(
     List<OperationEnvelope> envelopes, {
     required bool isLocal,
+    int? serverSeq,
+    String? seqSource,
   }) async {
     if (envelopes.isEmpty) return;
-    final db = await _database.database;
+    final db = await _database.executor;
     final batch = db.batch();
     for (final envelope in envelopes) {
       batch.insert('relay_operations', {
@@ -2634,6 +2905,8 @@ class SyncV2Service {
         'payload': jsonEncode(envelope.payload),
         'timestamp': envelope.timestamp,
         'is_local': isLocal ? 1 : 0,
+        'server_seq': serverSeq,
+        'seq_source': seqSource ?? (isLocal ? 'local' : 'legacy_unknown'),
       }, conflictAlgorithm: ConflictAlgorithm.replace);
     }
     await batch.commit(noResult: true);

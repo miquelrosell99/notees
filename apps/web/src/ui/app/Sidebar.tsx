@@ -158,7 +158,9 @@ export function Sidebar({
       ? null
       : syncStatus.status === "error"
         ? "error"
-        : syncStatus.status === "syncing"
+        : syncStatus.status === "syncing" ||
+            syncStatus.projectionHealth === "behind" ||
+            syncStatus.projectionHealth === "restoring"
           ? "syncing"
           : syncBacklog > 0
             ? "backlog"
@@ -178,7 +180,13 @@ export function Sidebar({
   const syncStateLabel =
     snapshotUpload !== null
       ? "uploading snapshot"
-      : syncState === "backlog"
+      : syncStatus?.projectionHealth === "quarantined"
+        ? "remote conflicts"
+        : syncStatus?.projectionHealth === "restoring" && syncState === "idle"
+          ? "restoring"
+          : syncStatus?.projectionHealth === "behind" && syncState === "idle"
+            ? "catching up"
+            : syncState === "backlog"
         ? `${syncBacklog} waiting`
         : syncState === "idle"
           ? "up to date"

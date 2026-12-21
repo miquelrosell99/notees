@@ -190,7 +190,7 @@ void main() {
       expect(
         () => setValue(objectSchema, {'nodeId': target}),
         throwsA(
-          isA<PropertyValueShapeError>().having(
+          isA<NodeNotFoundError>().having(
             (e) => e.message,
             'message',
             contains('which does not exist'),
@@ -361,7 +361,7 @@ void main() {
       expect(
         () => setValue(rangeSchema, {'start': {'nodeId': ghost}, 'end': null}),
         throwsA(
-          isA<PropertyValueShapeError>().having(
+          isA<NodeNotFoundError>().having(
             (e) => e.message,
             'message',
             contains('does not exist'),
@@ -373,7 +373,7 @@ void main() {
           'start': null,
           'end': {'nodeId': ghost, 'time': '12:00'},
         }),
-        throwsA(isA<PropertyValueShapeError>()),
+        throwsA(isA<NodeNotFoundError>()),
       );
       // Open sides store fine (no ref to check).
       await setValue(rangeSchema, {'start': null, 'end': null});

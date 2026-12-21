@@ -69,6 +69,8 @@ export interface IngestResult {
 
 export interface CatchUpPage {
   envelopes: WireEnvelope[];
+  /** Exact server-assigned seq per envelope id (same map WS ops frames carry). */
+  seqs: Record<string, number>;
   nextAfterSeq: number | null;
   hasMore: boolean;
   totalRemaining: number;
@@ -315,8 +317,10 @@ export class RelayStorage {
       )
       .all(workspaceId, afterSeq, limit) as unknown as StoredEnvelope[];
     const last = rows[rows.length - 1];
+    const envelopes = rows.map(storedToEnvelope);
     return {
-      envelopes: rows.map(storedToEnvelope),
+      envelopes,
+      seqs: Object.fromEntries(envelopes.map((env, i) => [env.id, rows[i]!.seq])),
       nextAfterSeq: last ? last.seq : null,
       hasMore: totalRemaining > rows.length,
       totalRemaining,
@@ -340,8 +344,10 @@ export class RelayStorage {
       )
       .all(workspaceId, keyId, afterSeq, limit) as unknown as StoredEnvelope[];
     const last = rows[rows.length - 1];
+    const envelopes = rows.map(storedToEnvelope);
     return {
-      envelopes: rows.map(storedToEnvelope),
+      envelopes,
+      seqs: Object.fromEntries(envelopes.map((env, i) => [env.id, rows[i]!.seq])),
       nextAfterSeq: last ? last.seq : null,
       hasMore: totalRemaining > rows.length,
       totalRemaining,

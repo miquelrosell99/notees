@@ -33,6 +33,7 @@ export const CANONICAL_SNAPSHOT_EXCLUDED_TABLES = [
   "search_index",
   "search_index_docid",
   "node_stats",
+  "pending_dependency",
 ] as const;
 
 const EXCLUDED_TABLE_SET = new Set<string>(CANONICAL_SNAPSHOT_EXCLUDED_TABLES);
@@ -156,6 +157,10 @@ export function populateCanonicalImage(
   if (quarantined.n > 0) {
     throw new Error(`canonical snapshot refused: ${quarantined.n} quarantined remote envelope(s) present`);
   }
+  const pending = source.prepare("SELECT COUNT(*) AS n FROM pending_dependency").get() as { n: number };
+  if (pending.n > 0) {
+    throw new Error(`canonical snapshot refused: ${pending.n} pending remote dependency(ies) present`);
+  }
   target.exec(canonicalSnapshotDdl(manifest));
   const run = target.transaction(() => {
     for (const table of manifest.tables) {
@@ -254,7 +259,7 @@ export function inspectCanonicalSnapshotDb(
       reason: `snapshot carries non-canonical table(s): ${[...actualByName.keys()].join(", ")}`,
     };
   }
-  for (const table of ["quarantined_envelope", "local_op_log", "sync_state"]) {
+  for (const table of ["quarantined_envelope", "pending_dependency", "local_op_log", "sync_state"]) {
     const exists = db
       .prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?")
       .get(table) as { x: number } | undefined;
@@ -348,6 +353,51 @@ export function canonicalSemanticDigest(
       tables[table.name] = ids;
       continue;
     }
+    if (table.name === "app_meta") {
+      const rows = (db.prepare("SELECT key, value FROM app_meta ORDER BY key").all() as Array<{ key: string; value: string }>)
+        .filter((row) => SEMANTIC_APP_META_RE.test(row.key))
+        .map((row) => [row.key, row.value]);
+      tables[table.name] = rows;
+      continue;
+    }
+    const cols = table.columns.map(quoteIdent).join(", ");
+    const orderBy =
+      table.primaryKey.length > 0 ? ` ORDER BY ${table.primaryKey.map(quoteIdent).join(", ")}` : "";
+    const raw = db.prepare(`SELECT ${cols} FROM ${quoteIdent(table.name)}${orderBy}`).all() as unknown[];
+    let rows = raw.map((row) => {
+      const values = Array.isArray(row) ? row : table.columns.map((col) => (row as Record<string, unknown>)[col]);
+      return values.map(normalizeCell);
+    });
+    if (table.primaryKey.length === 0) {
+      rows = rows.sort((a, b) => {
+        const left = JSON.stringify(a);
+        const right = JSON.stringify(b);
+        return left < right ? -1 : left > right ? 1 : 0;
+      });
+    }
+    tables[table.name] = rows;
+  }
+  return createHash("sha256").update(JSON.stringify(tables)).digest("hex");
+}
+
+/**
+ * Language-neutral projection semantic digest for sync/replay conformance:
+ * hashes the canonical manifest's SEMANTIC tables only — excluding the
+ * device-local ledger/disposition tables `applied_envelope` and
+ * `quarantined_envelope` (verified separately via disposition lists) and
+ * non-semantic `app_meta` keys, with `pending_dependency` already excluded
+ * from the canonical manifest. Uses the exact same cell normalization and
+ * primary-key row ordering as `canonicalSemanticDigest`, so TS and Dart
+ * compute byte-identical digests on their local projection DBs regardless of
+ * local-author dedupe bookkeeping shape.
+ */
+export function computeProjectionSemanticDigest(
+  db: SqliteDB,
+  manifest: CanonicalSnapshotManifest,
+): string {
+  const tables: Record<string, unknown> = {};
+  for (const table of manifest.tables) {
+    if (table.name === "applied_envelope" || table.name === "quarantined_envelope") continue;
     if (table.name === "app_meta") {
       const rows = (db.prepare("SELECT key, value FROM app_meta ORDER BY key").all() as Array<{ key: string; value: string }>)
         .filter((row) => SEMANTIC_APP_META_RE.test(row.key))

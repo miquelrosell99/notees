@@ -49,7 +49,13 @@ import {
   type SearchSnippet,
 } from "./search.js";
 import { rebuildAllNodeStats, setNodeStatsDeferral } from "./stats.js";
-import { MoveGuardError, NotFoundError } from "./errors.js";
+import { MoveGuardError, NotFoundError, StoreError } from "./errors.js";
+import {
+  NOT_FOUND_UNRESOLVED_DISPOSITION,
+  dispositionErrorClass,
+  extractMissingTargetId,
+  isRemoteHaltError,
+} from "./dispositions.js";
 import {
   ALIAS_SOURCE_INDEX_DDL,
   CHILD_ORDER_CHILD_INDEX_DDL,
@@ -113,6 +119,59 @@ export interface NodeRow {
   hlc_physical: number;
   hlc_logical: number;
   actor_id: string | null;
+}
+
+export interface RemoteDispositionRecord {
+  envelope: Envelope;
+  errorClass: string;
+  dispositionKind: string;
+  message: string;
+}
+
+export interface RemoteApplyItemResult {
+  envelope: Envelope;
+  summary: ChangeSummary;
+  status: "applied" | "duplicate" | "parked" | "dispositioned";
+}
+
+export interface RemoteApplyOutcome {
+  /** 1:1 positional with input envelopes (summaries carry parked/disposition markers). */
+  results: RemoteApplyItemResult[];
+  /** Every envelope cleanly applied during this call (direct + drain, in exact apply order). */
+  applied: Array<{ envelope: Envelope; summary: ChangeSummary; fromDrain: boolean }>;
+  /** Every disposition recorded during this call (immediate non-NotFound + drain-time). */
+  dispositions: RemoteDispositionRecord[];
+}
+
+export interface RemoteFinalizeOutcome {
+  applied: Array<{ envelope: Envelope; summary: ChangeSummary; fromDrain: boolean }>;
+  dispositions: RemoteDispositionRecord[];
+  drainedCount: number;
+  terminalizedCount: number;
+}
+
+export interface PendingDependencyRow {
+  envelopeId: string;
+  workspaceId: string;
+  envelope: Envelope;
+  seq: number;
+  missingTargetId: string | null;
+  lastError: string | null;
+  parkedGeneration: number;
+}
+
+export interface QuarantinedDispositionRow {
+  id: string;
+  workspaceId: string;
+  opType: string;
+  relaySeq: number | null;
+  errorClass: string | null;
+  dispositionKind: string | null;
+  errorMessage: string | null;
+  envelopeJson: string | null;
+  legacyPartial: number;
+  quarantinedAt: string;
+  createdAt: number | null;
 }
 
 export interface SearchHit {
@@ -224,6 +283,8 @@ export class Store {
    */
   private appliedSeqCache: number | null = null;
   private cachedCanonicalManifest: CanonicalSnapshotManifest | null = null;
+  private savepointCounter = 0;
+  private closedFlag = false;
 
   /**
    * Low-level opening: wrap a backend's connections. A bare path string is
@@ -496,8 +557,8 @@ export class Store {
    * Apply envelopes in one transaction; already-applied ids are skipped.
    * Returns ChangeSummary entries positionally aligned 1:1 with `inputs`
    * even when deferred NotFound ops park and retry after the main pass.
-   * With `quarantinePoisonOps` (the REMOTE replay path used by the sync
-   * engine) a historical poison op is quarantined — recorded in
+   * With `quarantinePoisonOps` (legacy/direct batch replay callers; `SyncEngine`
+   * remote pull uses `applyRemoteDeterministic` instead) a historical poison op is quarantined — recorded in
    * `quarantined_envelope`, marked processed so the cursor advances — so one
    * poison op in the log history never bricks every fresh replay. Poison
    * covers two classes: ops failing the move guard from an older model era
@@ -665,8 +726,10 @@ export class Store {
       .prepare(
         `INSERT OR IGNORE INTO quarantined_envelope
            (id, workspace_id, op_type, error, payload, quarantined_at,
-            hlc_physical, hlc_logical, actor_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            hlc_physical, hlc_logical, actor_id,
+            envelope_json, relay_seq, error_class, disposition_kind,
+            error_message, created_at, legacy_partial)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, 0)`,
       )
       .run(
         env.id,
@@ -678,6 +741,10 @@ export class Store {
         env.hlc.physical,
         env.hlc.logical,
         env.actorId,
+        JSON.stringify(env),
+        "legacy_quarantined",
+        error,
+        Date.parse(env.timestamp),
       );
   }
 
@@ -709,17 +776,22 @@ export class Store {
       } catch {
         continue; // Unparseable row — the log copy is the authority; leave it.
       }
+      const fullRow = this.db
+        .prepare("SELECT envelope_json FROM quarantined_envelope WHERE id = ?")
+        .get(row.id) as { envelope_json: string | null } | undefined;
       const parsedAt = Date.parse(row.quarantinedAt);
       const physical = row.hlcPhysical ?? (Number.isNaN(parsedAt) ? 0 : parsedAt);
-      const env = {
-        id: row.id,
-        workspaceId: row.workspaceId,
-        opType: row.opType,
-        payload,
-        timestamp: row.quarantinedAt,
-        hlc: { physical, logical: row.hlcLogical ?? 0 },
-        actorId: row.actorId ?? "",
-      } as Envelope;
+      const env: Envelope = fullRow?.envelope_json
+        ? (JSON.parse(fullRow.envelope_json) as Envelope)
+        : ({
+            id: row.id,
+            workspaceId: row.workspaceId,
+            opType: row.opType,
+            payload,
+            timestamp: row.quarantinedAt,
+            hlc: { physical, logical: row.hlcLogical ?? 0 },
+            actorId: row.actorId ?? "",
+          } as Envelope);
       try {
         applyEnvelope(this.db, env);
         drop.run(row.id);
@@ -1718,6 +1790,7 @@ export class Store {
     if (canonical) rebuildAllNodeStats(next);
     this.db.close?.();
     this.db = next;
+    this.closedFlag = false;
     // The restored image is a converged snapshot by contract — its carried
     // window marker (if any) is stale metadata, not a wound to heal: drop
     // it without running the tail.
@@ -1735,6 +1808,7 @@ export class Store {
     this.db.close?.();
     try {
       this.db = this.backend.reset();
+      this.closedFlag = false;
       migrate(this.db, this.backend.ftsModule);
       scrubTrashTombstones(this.db);
     } catch (error) {
@@ -1743,8 +1817,400 @@ export class Store {
     }
   }
 
+  // --- deterministic remote apply, dependency parking & dispositions (store v45) -------
+
+  /** True once `close()` ran without a subsequent connection swap. */
+  get isClosed(): boolean {
+    return this.closedFlag;
+  }
+
+  /** Unique-name raw SQL savepoint — safe inside an outer db.transaction on every adapter (no nested fixed-name SAVEPOINT collision). */
+  private withSavepoint<T>(fn: () => T): T {
+    const sp = `store_sp_${++this.savepointCounter}`;
+    this.db.exec(`SAVEPOINT ${sp}`);
+    try {
+      const out = fn();
+      this.db.exec(`RELEASE ${sp}`);
+      return out;
+    } catch (error) {
+      this.db.exec(`ROLLBACK TO ${sp}`);
+      this.db.exec(`RELEASE ${sp}`);
+      throw error;
+    }
+  }
+
+  private insertDispositionEnvelope(
+    env: Envelope,
+    opts: { relaySeq: number | null; errorClass: string; dispositionKind: string; message: string },
+  ): void {
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO quarantined_envelope
+           (id, workspace_id, op_type, error, payload, quarantined_at,
+            hlc_physical, hlc_logical, actor_id,
+            envelope_json, relay_seq, error_class, disposition_kind,
+            error_message, created_at, legacy_partial)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+      )
+      .run(
+        env.id,
+        env.workspaceId,
+        env.opType,
+        opts.message,
+        JSON.stringify(env.payload),
+        env.timestamp,
+        env.hlc.physical,
+        env.hlc.logical,
+        env.actorId,
+        JSON.stringify(env),
+        opts.relaySeq,
+        opts.errorClass,
+        opts.dispositionKind,
+        opts.message,
+        Date.parse(env.timestamp),
+      );
+  }
+
+  /** Must run inside an open transaction. Returns applied (in apply order) and dispositions produced. */
+  private runDrainFixpointInTx(
+    applied: RemoteApplyOutcome["applied"],
+    dispositions: RemoteDispositionRecord[],
+    recordCursor: (env: Envelope) => void,
+  ): void {
+    const selectStmt = this.db.prepare(
+      "SELECT envelope_id, envelope_json, seq FROM pending_dependency ORDER BY seq ASC, envelope_id ASC",
+    );
+    const deleteStmt = this.db.prepare("DELETE FROM pending_dependency WHERE envelope_id = ?");
+    const updateStmt = this.db.prepare(
+      "UPDATE pending_dependency SET last_error = ?, missing_target_id = ? WHERE envelope_id = ?",
+    );
+    for (;;) {
+      const rows = selectStmt.all() as Array<{ envelope_id: string; envelope_json: string; seq: number }>;
+      if (rows.length === 0) return;
+      let progress = false;
+      for (const row of rows) {
+        const env = JSON.parse(row.envelope_json) as Envelope;
+        if (this.hasApplied(env.id)) {
+          deleteStmt.run(env.id);
+          progress = true;
+          continue;
+        }
+        try {
+          const summary = this.withSavepoint(() => applyEnvelope(this.db, env));
+          recordCursor(env);
+          deleteStmt.run(env.id);
+          applied.push({ envelope: env, summary, fromDrain: true });
+          progress = true;
+        } catch (err) {
+          if (isRemoteHaltError(err) || !(err instanceof StoreError)) throw err;
+          if (err instanceof NotFoundError) {
+            updateStmt.run(err.message, extractMissingTargetId(err), env.id);
+            continue;
+          }
+          const cls = dispositionErrorClass(err);
+          this.insertDispositionEnvelope(env, {
+            relaySeq: row.seq,
+            errorClass: cls,
+            dispositionKind: cls,
+            message: err.message,
+          });
+          recordCursor(env);
+          deleteStmt.run(env.id);
+          dispositions.push({ envelope: env, errorClass: cls, dispositionKind: cls, message: err.message });
+          progress = true;
+        }
+      }
+      if (!progress) return;
+    }
+  }
+
+  /**
+   * Deterministic remote apply of a batch in server `seq` order:
+   * - Every envelope validated BEFORE the transaction opens (`EnvelopeValidationError`
+   *   / zod schema / unknown `opType` throws before any write — halt cursor fail-loud).
+   * - Per envelope inside ONE outer batch transaction with per-envelope raw SAVEPOINT
+   *   rollback (failed `applyEnvelope` partial writes never leak):
+   *   - clean apply / duplicate → `applied_envelope` recorded (duplicates skip apply);
+   *   - `NotFoundError` → durable `pending_dependency` park (NOT in `applied_envelope`);
+   *   - other `StoreError` (non-`EnvelopeValidationError`) → `quarantined_envelope` row
+   *     with full `envelope_json`, `relay_seq`, `error_class`, `disposition_kind`,
+   *     `error_message`, deterministic `created_at`, and `applied_envelope` record;
+   *   - non-`StoreError` programming errors halt (rethrow, roll back batch transaction).
+   * - After EVERY cleanly applied input envelope, parked dependencies drain to fixpoint
+   *   in `(seq, envelope_id)` order (never at page/sub-batch boundaries). Drain applies
+   *   inside their own SAVEPOINTs; drain `NotFound` stays parked; drain non-NotFound
+   *   `StoreError` moves to `quarantined_envelope` deterministically.
+   */
+  applyRemoteDeterministic(
+    inputs: unknown[],
+    options: { prevalidated?: boolean; seqs?: Record<string, number>; fallbackStartSeq?: number; generation?: number } = {},
+  ): RemoteApplyOutcome {
+    const validated = inputs.map((input) => validateEnvelope(input));
+    const generation = options.generation ?? 0;
+    const indexed = validated.map((env, i) => {
+      const seq = options.seqs?.[env.id] ?? (options.fallbackStartSeq !== undefined ? options.fallbackStartSeq + i : undefined);
+      if (seq === undefined || !Number.isInteger(seq) || seq < 0) {
+        throw new Error(`applyRemoteDeterministic: missing relay seq for envelope ${env.id}`);
+      }
+      return { env, index: i, seq };
+    });
+    indexed.sort((a, b) => a.seq - b.seq || (a.env.id < b.env.id ? -1 : a.env.id > b.env.id ? 1 : 0));
+
+    const results: Array<RemoteApplyItemResult | undefined> = new Array(inputs.length);
+    const applied: RemoteApplyOutcome["applied"] = [];
+    const dispositions: RemoteDispositionRecord[] = [];
+    const cursorMax = new Map<string, number>();
+
+    const recordCursor = (env: Envelope): void => {
+      this.recordEnvelope(env.id, env.timestamp);
+      cursorMax.set(env.workspaceId, Math.max(cursorMax.get(env.workspaceId) ?? 0, this.appliedSeqCache ?? 0));
+      if (this.bulkDepth > 0) this.bulkDidApply = true;
+    };
+
+    const upsertPendingStmt = this.db.prepare(
+      `INSERT INTO pending_dependency
+         (envelope_id, workspace_id, envelope_json, seq, missing_target_id, last_error, parked_generation)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(envelope_id) DO UPDATE SET
+         last_error = excluded.last_error,
+         missing_target_id = excluded.missing_target_id`,
+    );
+
+    this.db.transaction(() => {
+      for (const item of indexed) {
+        const { env, seq: seqNum } = item;
+        if (this.hasApplied(env.id)) {
+          results[item.index] = {
+            envelope: env,
+            summary: { opType: env.opType, affectedNodeIds: [], ignored: true },
+            status: "duplicate",
+          };
+          continue;
+        }
+        try {
+          const summary = this.withSavepoint(() => applyEnvelope(this.db, env));
+          recordCursor(env);
+          results[item.index] = { envelope: env, summary, status: "applied" };
+          applied.push({ envelope: env, summary, fromDrain: false });
+          this.runDrainFixpointInTx(applied, dispositions, recordCursor);
+        } catch (err) {
+          if (isRemoteHaltError(err) || !(err instanceof StoreError)) throw err;
+          if (err instanceof NotFoundError) {
+            upsertPendingStmt.run(
+              env.id,
+              env.workspaceId,
+              JSON.stringify(env),
+              seqNum,
+              extractMissingTargetId(err),
+              err.message,
+              generation,
+            );
+            results[item.index] = {
+              envelope: env,
+              summary: { opType: env.opType, affectedNodeIds: [], ignored: true, parked: true, error: err.message },
+              status: "parked",
+            };
+          } else {
+            const cls = dispositionErrorClass(err);
+            this.insertDispositionEnvelope(env, {
+              relaySeq: seqNum,
+              errorClass: cls,
+              dispositionKind: cls,
+              message: err.message,
+            });
+            recordCursor(env);
+            dispositions.push({ envelope: env, errorClass: cls, dispositionKind: cls, message: err.message });
+            results[item.index] = {
+              envelope: env,
+              summary: {
+                opType: env.opType,
+                affectedNodeIds: [],
+                ignored: true,
+                quarantined: true,
+                dispositionKind: cls,
+                errorClass: cls,
+                error: err.message,
+              },
+              status: "dispositioned",
+            };
+          }
+        }
+      }
+      for (const [workspaceId, seq] of cursorMax) this.advanceCursor(workspaceId, seq);
+    })();
+
+    return { results: results.map((r) => r!), applied, dispositions };
+  }
+
+  /** Explicit dependency drain outside pull (fixpoint in `(seq, envelope_id)` order, one transaction). */
+  drainPendingDependencies(): { applied: RemoteApplyOutcome["applied"]; dispositions: RemoteDispositionRecord[] } {
+    const applied: RemoteApplyOutcome["applied"] = [];
+    const dispositions: RemoteDispositionRecord[] = [];
+    const cursorMax = new Map<string, number>();
+    const recordCursor = (env: Envelope): void => {
+      this.recordEnvelope(env.id, env.timestamp);
+      cursorMax.set(env.workspaceId, Math.max(cursorMax.get(env.workspaceId) ?? 0, this.appliedSeqCache ?? 0));
+      if (this.bulkDepth > 0) this.bulkDidApply = true;
+    };
+    this.db.transaction(() => {
+      this.runDrainFixpointInTx(applied, dispositions, recordCursor);
+      for (const [workspaceId, seq] of cursorMax) this.advanceCursor(workspaceId, seq);
+    })();
+    return { applied, dispositions };
+  }
+
+  /**
+   * Generation-end drain + terminalization at explicit head H (call after the
+   * last catch-up page, before WS frames and before any checkpoint upload):
+   * drain ready parked to fixpoint, then transition EVERY remaining parked
+   * row atomically to `quarantined_envelope` with disposition kind
+   * `not_found_unresolved` (full envelope JSON preserved) and record in
+   * `applied_envelope`. Pure function of prefix `1..H`.
+   */
+  finalizeRemoteGeneration(): RemoteFinalizeOutcome {
+    const applied: RemoteApplyOutcome["applied"] = [];
+    const dispositions: RemoteDispositionRecord[] = [];
+    let terminalizedCount = 0;
+    const cursorMax = new Map<string, number>();
+    const recordCursor = (env: Envelope): void => {
+      this.recordEnvelope(env.id, env.timestamp);
+      cursorMax.set(env.workspaceId, Math.max(cursorMax.get(env.workspaceId) ?? 0, this.appliedSeqCache ?? 0));
+      if (this.bulkDepth > 0) this.bulkDidApply = true;
+    };
+    this.db.transaction(() => {
+      this.runDrainFixpointInTx(applied, dispositions, recordCursor);
+      const remaining = this.db
+        .prepare("SELECT envelope_id, envelope_json, seq, last_error FROM pending_dependency ORDER BY seq ASC, envelope_id ASC")
+        .all() as Array<{ envelope_id: string; envelope_json: string; seq: number; last_error: string | null }>;
+      const deleteStmt = this.db.prepare("DELETE FROM pending_dependency WHERE envelope_id = ?");
+      for (const row of remaining) {
+        const env = JSON.parse(row.envelope_json) as Envelope;
+        if (!this.hasApplied(env.id)) {
+          const message = row.last_error ?? "unresolved dependency at generation head";
+          this.insertDispositionEnvelope(env, {
+            relaySeq: row.seq,
+            errorClass: NOT_FOUND_UNRESOLVED_DISPOSITION,
+            dispositionKind: NOT_FOUND_UNRESOLVED_DISPOSITION,
+            message,
+          });
+          recordCursor(env);
+          terminalizedCount += 1;
+          dispositions.push({
+            envelope: env,
+            errorClass: NOT_FOUND_UNRESOLVED_DISPOSITION,
+            dispositionKind: NOT_FOUND_UNRESOLVED_DISPOSITION,
+            message,
+          });
+        }
+        deleteStmt.run(env.id);
+      }
+      for (const [workspaceId, seq] of cursorMax) this.advanceCursor(workspaceId, seq);
+    })();
+    return { applied, dispositions, drainedCount: applied.length, terminalizedCount };
+  }
+
+  remoteQuarantinedCount(): number {
+    return (this.db.prepare("SELECT COUNT(*) AS n FROM quarantined_envelope").get() as { n: number }).n;
+  }
+
+  pendingDependencyCount(): number {
+    return (this.db.prepare("SELECT COUNT(*) AS n FROM pending_dependency").get() as { n: number }).n;
+  }
+
+  countPendingDependenciesUpTo(maxSeq: number): number {
+    return (
+      this.db.prepare("SELECT COUNT(*) AS n FROM pending_dependency WHERE seq <= ?").get(maxSeq) as { n: number }
+    ).n;
+  }
+
+  pendingDependencies(): PendingDependencyRow[] {
+    const rows = this.db
+      .prepare(
+        `SELECT envelope_id, workspace_id, envelope_json, seq, missing_target_id, last_error, parked_generation
+         FROM pending_dependency ORDER BY seq ASC, envelope_id ASC`,
+      )
+      .all() as Array<{
+      envelope_id: string;
+      workspace_id: string;
+      envelope_json: string;
+      seq: number;
+      missing_target_id: string | null;
+      last_error: string | null;
+      parked_generation: number;
+    }>;
+    return rows.map((row) => ({
+      envelopeId: row.envelope_id,
+      workspaceId: row.workspace_id,
+      envelope: JSON.parse(row.envelope_json) as Envelope,
+      seq: row.seq,
+      missingTargetId: row.missing_target_id,
+      lastError: row.last_error,
+      parkedGeneration: row.parked_generation,
+    }));
+  }
+
+  /** Rich full-envelope remote disposition rows (`quarantined_envelope`), ordered deterministically. */
+  remoteDispositions(): QuarantinedDispositionRow[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, workspace_id, op_type, relay_seq, error_class, disposition_kind,
+                error_message, envelope_json, legacy_partial, quarantined_at, created_at
+         FROM quarantined_envelope
+         ORDER BY COALESCE(relay_seq, -1) ASC, id ASC`,
+      )
+      .all() as Array<{
+      id: string;
+      workspace_id: string;
+      op_type: string;
+      relay_seq: number | null;
+      error_class: string | null;
+      disposition_kind: string | null;
+      error_message: string | null;
+      envelope_json: string | null;
+      legacy_partial: number;
+      quarantined_at: string;
+      created_at: number | null;
+    }>;
+    return rows.map((r) => ({
+      id: r.id,
+      workspaceId: r.workspace_id,
+      opType: r.op_type,
+      relaySeq: r.relay_seq,
+      errorClass: r.error_class,
+      dispositionKind: r.disposition_kind,
+      errorMessage: r.error_message,
+      envelopeJson: r.envelope_json,
+      legacyPartial: r.legacy_partial,
+      quarantinedAt: r.quarantined_at,
+      createdAt: r.created_at,
+    }));
+  }
+
+  /** Sorted ids of `affectedNodeIds` from remote disposition envelopes that intersect [nodeIds]. */
+  findQuarantinedAffectedOverlap(nodeIds: readonly string[]): string[] {
+    if (nodeIds.length === 0) return [];
+    const targets = new Set(nodeIds);
+    const overlap = new Set<string>();
+    const rows = this.db
+      .prepare("SELECT envelope_json FROM quarantined_envelope WHERE envelope_json IS NOT NULL")
+      .all() as Array<{ envelope_json: string }>;
+    for (const row of rows) {
+      try {
+        const env = JSON.parse(row.envelope_json) as { affectedNodeIds?: unknown };
+        if (!Array.isArray(env.affectedNodeIds)) continue;
+        for (const id of env.affectedNodeIds) {
+          if (typeof id === "string" && targets.has(id)) overlap.add(id);
+        }
+      } catch {
+        // Ignore unparseable legacy metadata rows.
+      }
+    }
+    return [...overlap].sort();
+  }
+
   close(): void {
     this.abandonBulk();
+    this.closedFlag = true;
     this.db.close?.();
   }
 }

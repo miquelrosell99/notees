@@ -1,0 +1,226 @@
+{
+  "vectorVersion": 1,
+  "id": "semantic-storeerror-dispositions-page10-sub4",
+  "title": "Non-NotFound StoreError dispositions (property_value_shape, move_guard) with later good ops still applying (page10-sub4)",
+  "invariantRefs": [
+    3,
+    5,
+    6
+  ],
+  "siblingGroup": "semantic-storeerror-dispositions-invariance",
+  "workspaceId": "0192e000-0000-7000-8000-000000000001",
+  "actorId": "0192e000-0000-7000-8000-0000000000a1",
+  "keyB64u": "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dw",
+  "clientConfig": {
+    "catchUpLimit": 10,
+    "applySubBatchSize": 4,
+    "useSnapshotOnPull": false
+  },
+  "snapshot": null,
+  "initialEnvelopes": [
+    {
+      "id": "0192e000-0000-7000-8000-000000000101",
+      "protocolVersion": 4,
+      "workspaceId": "0192e000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192e000-0000-7000-8000-0000000000a1",
+      "deviceId": "conf-device",
+      "client": "web",
+      "hlc": {
+        "physical": 1735000000100,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192e000-0000-7000-8000-000000000101"
+      ],
+      "opType": "object.create",
+      "timestamp": "2024-12-24T00:26:40.100Z",
+      "payload": {
+        "objectId": "0192e000-0000-7000-8000-000000000101",
+        "isEmbedded": false,
+        "classIds": [],
+        "tagIds": [],
+        "contentAst": [
+          {
+            "type": "text",
+            "text": "parent page"
+          }
+        ]
+      }
+    },
+    {
+      "id": "0192e000-0000-7000-8000-000000000102",
+      "protocolVersion": 4,
+      "workspaceId": "0192e000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192e000-0000-7000-8000-0000000000a1",
+      "deviceId": "conf-device",
+      "client": "web",
+      "hlc": {
+        "physical": 1735000000200,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192e000-0000-7000-8000-000000000102"
+      ],
+      "opType": "object.create",
+      "timestamp": "2024-12-24T00:26:40.200Z",
+      "payload": {
+        "objectId": "0192e000-0000-7000-8000-000000000102",
+        "isEmbedded": true,
+        "classIds": [],
+        "tagIds": [],
+        "contentAst": [
+          {
+            "type": "text",
+            "text": "child block"
+          }
+        ],
+        "parentId": "0192e000-0000-7000-8000-000000000101"
+      }
+    },
+    {
+      "id": "0192e000-0000-7000-8000-000000005003",
+      "protocolVersion": 4,
+      "workspaceId": "0192e000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192e000-0000-7000-8000-0000000000a1",
+      "deviceId": "conf-device",
+      "client": "web",
+      "hlc": {
+        "physical": 1735000000300,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192e000-0000-7000-8000-000000000501"
+      ],
+      "opType": "propertySchema.create",
+      "timestamp": "2024-12-24T00:26:40.300Z",
+      "payload": {
+        "propertySchemaId": "0192e000-0000-7000-8000-000000000501",
+        "name": "count",
+        "type": "number",
+        "multi": false
+      }
+    },
+    {
+      "id": "0192e000-0000-7000-8000-000000005004",
+      "protocolVersion": 4,
+      "workspaceId": "0192e000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192e000-0000-7000-8000-0000000000a1",
+      "deviceId": "conf-device",
+      "client": "web",
+      "hlc": {
+        "physical": 1735000000400,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192e000-0000-7000-8000-000000000101"
+      ],
+      "opType": "property.set",
+      "timestamp": "2024-12-24T00:26:40.400Z",
+      "payload": {
+        "objectId": "0192e000-0000-7000-8000-000000000101",
+        "propertySchemaId": "0192e000-0000-7000-8000-000000000501",
+        "value": "not-a-number",
+        "idx": 0
+      }
+    },
+    {
+      "id": "0192e000-0000-7000-8000-000000005005",
+      "protocolVersion": 4,
+      "workspaceId": "0192e000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192e000-0000-7000-8000-0000000000a1",
+      "deviceId": "conf-device",
+      "client": "web",
+      "hlc": {
+        "physical": 1735000000500,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192e000-0000-7000-8000-000000000101",
+        "0192e000-0000-7000-8000-000000000102"
+      ],
+      "opType": "object.move",
+      "timestamp": "2024-12-24T00:26:40.500Z",
+      "payload": {
+        "objectId": "0192e000-0000-7000-8000-000000000101",
+        "parentId": "0192e000-0000-7000-8000-000000000102"
+      }
+    },
+    {
+      "id": "0192e000-0000-7000-8000-000000000103",
+      "protocolVersion": 4,
+      "workspaceId": "0192e000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192e000-0000-7000-8000-0000000000a1",
+      "deviceId": "conf-device",
+      "client": "web",
+      "hlc": {
+        "physical": 1735000000600,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192e000-0000-7000-8000-000000000103"
+      ],
+      "opType": "object.create",
+      "timestamp": "2024-12-24T00:26:40.600Z",
+      "payload": {
+        "objectId": "0192e000-0000-7000-8000-000000000103",
+        "isEmbedded": false,
+        "classIds": [],
+        "tagIds": [],
+        "contentAst": [
+          {
+            "type": "text",
+            "text": "sibling after dispositions"
+          }
+        ]
+      }
+    }
+  ],
+  "midPullAppend": null,
+  "tamperEnvelopeIds": [],
+  "crashBeforeServingBeyondSeq": null,
+  "followUpPull": false,
+  "expected": {
+    "cursorSeq": 6,
+    "restoreEpoch": 0,
+    "projectionHealth": "quarantined",
+    "projectionHealthAtRelayEnd": "quarantined",
+    "semanticDigest": "e13f39a04958ccaf28a344db37dfd391ab1c941031af1fc8fb5a4083b3f419d5",
+    "dispositions": [
+      {
+        "id": "0192e000-0000-7000-8000-000000005004",
+        "kind": "property_value_shape",
+        "errorClass": "property_value_shape"
+      },
+      {
+        "id": "0192e000-0000-7000-8000-000000005005",
+        "kind": "move_guard",
+        "errorClass": "move_guard"
+      }
+    ],
+    "pendingDependencyIds": [],
+    "outbox": [],
+    "relay": {
+      "savedEnvelopeIdsInSeqOrder": [
+        "0192e000-0000-7000-8000-000000000101",
+        "0192e000-0000-7000-8000-000000000102",
+        "0192e000-0000-7000-8000-000000005003",
+        "0192e000-0000-7000-8000-000000005004",
+        "0192e000-0000-7000-8000-000000005005",
+        "0192e000-0000-7000-8000-000000000103"
+      ],
+      "prunedEnvelopeCount": 0,
+      "latestSeqAtEnd": 6
+    },
+    "error": null
+  },
+  "expectedUpload": {
+    "snapshotUploadCount": 0,
+    "snapshotUploadsAllowed": false
+  }
+}

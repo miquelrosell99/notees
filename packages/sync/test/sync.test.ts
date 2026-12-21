@@ -286,7 +286,7 @@ describe("cold catch-up maintenance", () => {
     ];
     await relay.ingest(await sealAll(envelopes));
     const device = makeDevice(relay, DEVICE_B, () => T0 + 1000);
-    const applySpy = vi.spyOn(device.store, "applyMany");
+    const applySpy = vi.spyOn(device.store, "applyRemoteDeterministic");
     const catchUpSpy = vi.spyOn(device.transport, "catchUp");
     const beginSpy = vi.spyOn(device.store, "beginBulk");
     const endSpy = vi.spyOn(device.store, "endBulk");
@@ -1263,11 +1263,11 @@ describe("catch-up sub-batching + block instrumentation", () => {
     const store = new Store();
     const transport = new MemoryTransport(relay);
     let applyManyCalls = 0;
-    const originalApplyMany = store.applyMany.bind(store);
-    store.applyMany = ((...args: Parameters<Store["applyMany"]>) => {
+    const originalApplyRemote = store.applyRemoteDeterministic.bind(store);
+    store.applyRemoteDeterministic = ((...args: Parameters<Store["applyRemoteDeterministic"]>) => {
       applyManyCalls += 1;
-      return originalApplyMany(...args);
-    }) as Store["applyMany"];
+      return originalApplyRemote(...args);
+    }) as Store["applyRemoteDeterministic"];
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_B), {
     crypto: testCrypto(),
       workspaceId: WS,
@@ -2313,7 +2313,7 @@ describe("realtime membership change-info", () => {
       classIds: [CLASS_X],
     });
     const wire = await crypto.encryptEnvelope(assignEnvelope);
-    engine.onRemoteBatch([wire], { [wire.id]: 42 });
+    engine.onRemoteBatch([wire], { [wire.id]: engine.getCursorSeq() + 1 });
     await flushRealtime(engine);
 
     expect(JSON.parse(store.getNode(NODE)!.class_ids)).toContain(CLASS_X);

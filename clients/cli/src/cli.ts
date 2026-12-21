@@ -2417,12 +2417,15 @@ async function syncStatus(ctx: CommandContext): Promise<void> {
       behind: Math.max(0, stats.latestSeq - cursorSeq),
       unpushed,
       remoteQuarantined,
+      remoteDeferred: session.remoteDeferredCount(),
+      projectionHealth: session.projectionHealth(),
     };
     emit(
       ctx,
       `server ${machine.server}: ${machine.envelopeCount} envelopes, head seq ${machine.latestSeq} (restoreEpoch ${machine.restoreEpoch})\n` +
         `local cursor: seq ${machine.localCursorSeq} — ${machine.behind} behind, ${unpushed} unpushed` +
         (remoteQuarantined > 0 ? `, ${remoteQuarantined} remote quarantined` : "") +
+        (machine.projectionHealth !== "fresh" ? `, projection ${machine.projectionHealth}` : "") +
         `\n`,
       machine,
     );
@@ -2465,6 +2468,8 @@ async function syncOnce(ctx: CommandContext): Promise<void> {
       behind: Math.max(0, stats.latestSeq - cursorSeq),
       unpushed: session.unpushedCount(),
       remoteQuarantined,
+      remoteDeferred: session.remoteDeferredCount(),
+      projectionHealth: session.projectionHealth(),
       pushWarning: session.pushWarning,
     };
     emit(
@@ -2472,6 +2477,7 @@ async function syncOnce(ctx: CommandContext): Promise<void> {
       `synced ${machine.server} (workspace ${workspaceId}): cursor seq ${machine.localCursorSeq}/` +
         `${machine.latestSeq}, ${machine.behind} behind, ${machine.unpushed} unpushed` +
         (remoteQuarantined > 0 ? `, ${remoteQuarantined} remote quarantined` : "") +
+        (machine.projectionHealth !== "fresh" ? `, projection ${machine.projectionHealth}` : "") +
         `\n`,
       machine,
     );

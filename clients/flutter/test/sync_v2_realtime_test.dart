@@ -66,6 +66,7 @@ void main() {
     late List<Map<String, dynamic>> catchUpCalls;
     late List<Map<String, dynamic>> httpCalls;
     var servedEpoch = 0;
+    final relayWires = <Map<String, dynamic>>[];
 
     Map<String, dynamic> createEnvelopeJson(String id, String objectId) => {
           'id': id,
@@ -116,21 +117,56 @@ void main() {
                   'hasSnapshot': false,
                   'restoreEpoch': servedEpoch,
                   'upToSeq': null,
+                  'latestSeq': relayWires.length,
+                  'legacyEnvelopeCount': 0,
+                  'legacyMaxSeq': 0,
                 },
                 statusCode: 200,
               ));
               return;
             }
+            if (options.path == '/relay/v2/batch' && options.method == 'POST') {
+              final envs = (options.data['envelopes'] as List)
+                  .cast<Map<dynamic, dynamic>>();
+              final saved = <String>[];
+              for (final e in envs) {
+                final wire = Map<String, dynamic>.from(e);
+                final id = wire['id'] as String;
+                saved.add(id);
+                if (!relayWires.any((w) => w['id'] == id)) {
+                  relayWires.add(wire);
+                }
+              }
+              handler.resolve(Response(
+                requestOptions: options,
+                data: {'savedCount': saved.length, 'savedIds': saved},
+                statusCode: 200,
+              ));
+              return;
+            }
             if (options.path == '/relay/v2/catch-up') {
-              catchUpCalls.add(Map<String, dynamic>.from(options.data as Map));
+              final body = Map<String, dynamic>.from(options.data as Map);
+              catchUpCalls.add(body);
+              final afterSeq = (body['afterSeq'] as num?)?.toInt() ?? 0;
+              final limit = (body['limit'] as num?)?.toInt() ?? 1000;
+              final remaining = <Map<String, dynamic>>[
+                for (var i = 0; i < relayWires.length; i++)
+                  if (i + 1 > afterSeq) relayWires[i],
+              ];
+              final page = remaining.take(limit).toList();
+              final seqs = <String, int>{};
+              for (final w in page) {
+                seqs[w['id'] as String] = relayWires.indexOf(w) + 1;
+              }
               handler.resolve(Response(
                 requestOptions: options,
                 data: {
-                  'envelopes': <Map<String, dynamic>>[],
-                  'nextAfterSeq': null,
-                  'hasMore': false,
+                  'envelopes': page,
+                  'nextAfterSeq': page.isEmpty ? null : seqs.values.last,
+                  'hasMore': remaining.length > page.length,
                   'restoreEpoch': servedEpoch,
-                  'totalRemaining': 0,
+                  'totalRemaining': remaining.length,
+                  'seqs': seqs,
                 },
                 statusCode: 200,
               ));
@@ -163,6 +199,7 @@ void main() {
       );
       catchUpCalls = [];
       httpCalls = [];
+      relayWires.clear();
       NodeCacheRepository.snapshotDbOpener =
           (path) => databaseFactoryFfi.openDatabase(
                 path,
@@ -229,28 +266,29 @@ void main() {
         'type': 'ops',
         'wsProtocolVersion': 2,
         'envelopes': [wsEnvelope.toJson()],
-        'seqs': {'0192a000-0000-7000-8000-000000000001': 9},
+        'seqs': {'0192a000-0000-7000-8000-000000000001': 1},
       }));
       await waitForAsync(
         () async => (await service.cache.getByUuid(node1)) != null,
         reason: 'ops frame applied',
       );
       await waitForAsync(
-        () async => (await (await database.database).query('relay_operations',
-                where: 'id = ?',
-                whereArgs: const ['0192a000-0000-7000-8000-000000000001']))
+        () async => (await (await database.database).query('sync_watermark',
+                where: 'workspace_id = ?',
+                whereArgs: const [workspaceId]))
             .isNotEmpty,
-        reason: 'drain finished (applied-envelope record)',
+        reason: 'drain finished (cursor watermark persisted)',
       );
       final node = await service.cache.getByUuid(node1);
       expect(node, isNotNull);
       expect(node!.isPage, isTrue);
-      // The live frame did NOT advance the catch-up cursor: no watermark
-      // row was written at all (an absent cursor reads as 0).
+      // A contiguous live frame (seq 1 from cursor 0) advances the cursor to
+      // its seq; a gapped frame would trigger HTTP catch-up instead.
       final db = await database.database;
       final wm = await db.query('sync_watermark',
           where: 'workspace_id = ?', whereArgs: const [workspaceId]);
-      expect(wm, isEmpty);
+      expect(wm, hasLength(1));
+      expect(wm.single['cursor_seq'], 1);
       // And it was recorded as applied from the server (echo dedupes).
       final ops = await db.query('relay_operations',
           where: 'id = ?',
@@ -328,6 +366,7 @@ void main() {
       service.startRealtime(apiKey: 'k');
       await pumpEventQueue();
       servedEpoch = 9;
+      relayWires.clear(); // server wipe cleared the epoch's envelope log too
       ws.serverSends(jsonEncode({
         'type': 'hello',
         'wsProtocolVersion': 2,
@@ -399,13 +438,14 @@ void main() {
         isPage: true,
       );
       await service.flush();
+      await service.pull();
 
       await service.uploadSnapshot();
 
       final put = httpCalls.firstWhere((c) => c['method'] == 'PUT');
       expect(put['path'], '/relay/v2/snapshot/data');
       expect(put['query']['workspaceId'], workspaceId);
-      expect(put['query']['upToSeq'], 0);
+      expect(put['query']['upToSeq'], 1);
       expect(put['query']['keyEpoch'], 0);
       expect(put['query'].containsKey('physical'), isFalse);
       final sealedBody = put['body']! as Uint8List;

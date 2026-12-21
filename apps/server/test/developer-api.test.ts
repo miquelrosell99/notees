@@ -49,6 +49,48 @@ describe("GET /api/operations", () => {
     expect(response.json().error.code).toBe("unauthenticated");
   });
 
+  it("catch-up returns exact per-envelope seqs map matching page rows and nextAfterSeq", async () => {
+    server = await makeTestServer();
+    const envelopes = [
+      testEnvelope({ workspaceId: server.ctx.defaultWorkspace, opType: "object.create", payload: { objectId: crypto.randomUUID() } }),
+      testEnvelope({ workspaceId: server.ctx.defaultWorkspace, opType: "object.create", payload: { objectId: crypto.randomUUID() } }),
+      testEnvelope({ workspaceId: server.ctx.defaultWorkspace, opType: "object.create", payload: { objectId: crypto.randomUUID() } }),
+    ];
+    expect((await ingest(server, envelopes)).statusCode).toBe(200);
+
+    const res = await server.app.inject({
+      method: "POST",
+      url: "/api/relay/v2/catch-up",
+      payload: { workspaceId: server.ctx.defaultWorkspace, afterSeq: 0, limit: 2 },
+      headers: server.authHeaders,
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as {
+      envelopes: Array<{ id: string }>;
+      seqs?: Record<string, number>;
+      nextAfterSeq: number;
+      hasMore: boolean;
+    };
+    expect(body.hasMore).toBe(true);
+    expect(body.envelopes).toHaveLength(2);
+    expect(body.seqs).toBeDefined();
+    expect(Object.keys(body.seqs!).sort()).toEqual(body.envelopes.map((e) => e.id).sort());
+    const seqValues = body.envelopes.map((e) => body.seqs![e.id]!);
+    expect(seqValues).toEqual([...seqValues].sort((a, b) => a - b));
+    expect(body.nextAfterSeq).toBe(Math.max(...seqValues));
+
+    const second = await server.app.inject({
+      method: "POST",
+      url: "/api/relay/v2/catch-up",
+      payload: { workspaceId: server.ctx.defaultWorkspace, afterSeq: body.nextAfterSeq, limit: 2 },
+      headers: server.authHeaders,
+    });
+    const body2 = second.json() as { envelopes: Array<{ id: string }>; seqs: Record<string, number>; nextAfterSeq: number; hasMore: boolean };
+    expect(body2.hasMore).toBe(false);
+    expect(body2.envelopes).toHaveLength(1);
+    expect(body2.seqs[body2.envelopes[0]!.id]).toBe(body2.nextAfterSeq);
+  });
+
   it("pages the relay log with the catch-up cursor shape", async () => {
     server = await makeTestServer();
     const envelopes = [

@@ -150,6 +150,12 @@ export interface ChangeSummary {
   quarantined?: boolean;
   /** The apply error, set for quarantined summaries. */
   error?: string;
+  /** Deterministic remote apply parked this envelope in `pending_dependency` (not applied, ignored: true). */
+  parked?: boolean;
+  /** Terminal remote disposition kind (snake_case `errorClass` or `not_found_unresolved`). */
+  dispositionKind?: string;
+  /** Canonical snake_case error class for a remote disposition. */
+  errorClass?: string;
 }
 
 function summary(opType: string, affectedNodeIds: string[] = [], ignored = false): ChangeSummary {

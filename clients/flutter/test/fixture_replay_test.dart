@@ -826,7 +826,7 @@ void main() {
               'propertySchemaId': schema,
               'value': {'nodeId': '0192a000-0000-7000-8000-00000000ffff'},
             }, 1700)),
-        throwsA(isA<PropertyValueShapeError>()),
+        throwsA(isA<NodeNotFoundError>()),
       );
       // …and a non-reference shape fails the type's shape check.
       expect(
@@ -941,7 +941,7 @@ void main() {
       expect(
         () => appliers.apply(
             set(when, {'start': {'nodeId': ghostDay}, 'end': null}, 9300)),
-        throwsA(isA<PropertyValueShapeError>()),
+        throwsA(isA<NodeNotFoundError>()),
       );
     });
 

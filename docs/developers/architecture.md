@@ -514,7 +514,7 @@ never records new intent there.
 
 Independent push/pull (`SyncResult`): `engine.sync()` / `engine.syncOnce()` run push and
 pull independently inside `inFlightSync` and report
-`{ pull: { success, cursorSeq, latestSeq, quarantinedCount, error? }, push: { success,
+`{ pull: { success, cursorSeq, latestSeq, quarantinedCount, projectionHealth, pendingDependencyCount, error? }, push: { success,
 acknowledgedIds, pendingIds, quarantinedIds, error? } }` (plus `onSyncResult` callback).
 Push failure NEVER suppresses pull: when pull succeeded `syncOnce` RESOLVES the `SyncResult`
 with `push.success: false` and engine status `"error"`. Pull failure never gets hidden by
@@ -537,20 +537,81 @@ recovery (whole-chunk 200 deletes outbox rows first, then best-effort local reco
 `remapWorkspace` (local-profile attach) preserves `validation` 4xx quarantines and resets
 other failed/quarantined rows to `pending` with cleared `error_class`/`next_retry_at`.
 
-**Seq cursor pull.** Catch-up pages (default 1000, server clamps [1, 10000]); each page is
-validated (`validateEnvelope` fails loud on unknown opTypes/newer protocol versions
-*before* the transaction opens), applied in sub-batches of 100 envelopes
-(`SyncEngineOptions.applySubBatchSize`) with a macrotask yield between sub-batches —
-one page used to be ONE uninterruptible store transaction, and on the embedding worker
-that synchronous stretch queued every read RPC (search included) behind it; the page
-cursor still advances once per page, so a crash mid-page replays idempotently from the
-last applied page. The realtime drain breathes the same way: with crypto off the drain
-loop runs on microtasks, and microtasks never release posted worker messages, so the
-loop yields a macrotask every 8 frames or 8 ms. The
-cursor, the received-HLC watermark, the snapshot-upload watermark, and the
+**Seq cursor pull & deterministic remote apply.** Catch-up pages (`catchUpLimit`,
+default 1000, server clamps [1, 10000]) return `envelopes` ascending by server
+`seq` plus the additive `seqs` map (`{ envelopeId: seq }`, also present on
+`MemoryRelay` and test fakes; `nextAfterSeq` alone advances the transport
+cursor — never `max(seqs)` jumps). **Whole-page preflight** decrypts every `$e`
+payload and runs `validateEnvelope` (envelope + strict payload schema + known
+`opType`) on the whole page BEFORE any store write of the page: a decrypt
+failure (`RemotePullHaltError` `code: "decrypt_failed"`) or schema/unknown-op
+failure (`EnvelopeValidationError` / zod error) halts the pull fail-loud with
+`cursorSeq` unchanged at the page's starting cursor, ZERO envelopes of that
+page in semantic tables / dispositions / `pending_dependency`, and no
+disposition row for the failing envelope. Sub-batches of `applySubBatchSize`
+(default 100) only chunk store apply transactions of already-validated
+plaintext (macrotask yield between sub-batches); `cursorSeq` advances once per
+completed page to `nextAfterSeq` and persists in `app_meta` under
+`sync:<workspaceId>:state` (`meta.ts`). `Store.applyRemoteDeterministic` sorts
+each slice by exact `seq` and applies each envelope under its own raw SQL
+SAVEPOINT inside the slice transaction:
+
+- clean apply or LWW/no-op success → `applied_envelope` recorded; duplicates
+  (`hasApplied`) skipped;
+- `NotFoundError` → durable park in **`pending_dependency`** (`envelope_json`
+  full envelope, exact `seq`, `missing_target_id`, `last_error`,
+  `parked_generation`), NOT in `applied_envelope` and NOT in
+  `quarantined_envelope` — table excluded from canonical snapshots and from
+  `computeProjectionSemanticDigest`;
+- other non-validation `StoreError` (after `translateSqliteError` maps raw
+  SQLite CHECK/other driver failures to `CheckConstraintError`/`StoreError`) →
+  immediate deterministic row in `quarantined_envelope` with `envelope_json`,
+  `relay_seq`, `error_class`, `disposition_kind` (`<errorClass>` snake_case:
+  `move_guard`, `cycle`, `system_extends_lock`, `locked_system_class`,
+  `unsupported_carrier`, `subtree_scope`, `property_value_shape`,
+  `check_constraint`, fallback `store_error`), `error_message`,
+  `quarantined_at = envelope.timestamp`, `created_at = epochMs(timestamp)`,
+  `legacy_partial = 0`, AND `applied_envelope` dedupe record. Non-`StoreError`
+  programming throws roll back the slice transaction and halt pull.
+- **Event-driven drain, never chunk-boundary drain:** after EVERY cleanly
+  applied input envelope, parked rows retry to fixpoint in `(seq, envelope_id)`
+  order (each retry in its own SAVEPOINT; drain `NotFound` stays parked, drain
+  non-`NotFound` `StoreError` transitions to its terminal `<errorClass>`
+  disposition). State and clean apply order after applying prefix `1..s` are
+  therefore pure prefix functions, invariant to `catchUpLimit`,
+  `applySubBatchSize`, bulk window, or snapshot-vs-from-0 path.
+- **Generation-end finalization:** after the last catch-up page (`hasMore ===
+  false`) and BEFORE buffered WS frames and BEFORE any checkpoint upload,
+  `finalizeRemoteGeneration()` drains to fixpoint once more, then atomically
+  moves every still-unresolved `pending_dependency` row to `quarantined_envelope`
+  with kind `not_found_unresolved` (full envelope JSON preserved). `SyncEngine`
+  no longer calls `retryQuarantinedEnvelopes()` during pull (the method remains
+  only for legacy direct-store tests). Dispositions surface non-fatally via
+  `callbacks.onError` formatted `quarantined remote <opType>: <message>` without
+  setting engine `status` to `"error"` — `ProjectionHealth` carries remote
+  completeness separately from transport status.
+- **`verifiedSeq`:** advances across a page only when contiguous
+  (`verifiedSeq >= pageStart`) with zero remote dispositions and zero parks up
+  to page end; at generation end it also catches up to `cursorSeq` when the
+  pull started from a locally verified base (`verifiedSeq >= cursorSeq` at page
+  loop start) and finished with zero dispositions and zero parks. Snapshot
+  restores always pin `verifiedSeq = 0` so upstream-trust bytes never re-upload.
+- **WS frames (`drainWsBuffer`):** buffered frames merge, dedupe by envelope
+  id, sort by `(seq, id)`; frames with `seqs` apply only the contiguous run
+  from `cursorSeq` and leave cursor advancement checked against
+  `verifiedSeq` + zero pending/dispositions; any gap beyond `contiguousMax`
+  drops the gapped accelerator frames and runs one HTTP `pull()` from cursor
+  rather than jumping the cursor. WS-parked dependencies stay in
+  `pending_dependency` (health `behind`) until drained by a later arriving
+  create or terminalized by the next HTTP pull's generation-end finalize. WS
+  envelopes missing from `seqs` apply via deterministic remote apply without
+  advancing cursor.
+
+The cursor, the received-HLC watermark, the snapshot-upload watermark, and the
 restoreEpoch persist in the store's
 `app_meta` table under `sync:<workspaceId>:state` (`meta.ts`); the `sync_state` table in
-the schema is a repurposed local-apply watermark, not the client cursor. The upload
+the schema is a repurposed local-apply watermark, not the client cursor.
+The upload
 watermark (`uploadedSnapshotHlc`) is durable so a short-lived client (a fresh engine per
 invocation, CLI-style) does not re-upload the whole projection after every restart when
 the relay's checkpoint carries a lower hlc than its own (a lagging device's upload, a
@@ -591,18 +652,24 @@ a plaintext server image is declined and the log replays) plus a catch-up from t
 the live edge, with the writer's read-idle-gated export as the offline/fallback path
 (brokered by the main thread; the bytes ride the replication channel, never the main
 thread). The writer is never asked to serialize its store on the primary path. The
-replica stays converged by the writer's replication feed: every envelope newly
-recorded in `applied_envelope` (anything not already applied on the writer before
-the batch — fresh applies, LWW losers, re-issued `object.create` membership
-carriers, quarantined and deferred-healed envelopes; pre-applied idempotent
-duplicates excluded) plus `reset`/`restore`/`retryQuarantined` control messages
-forwards over a dedicated MessageChannel. Filtering by summary `ignored` alone
-is wrong (re-create OR-Set adds return `ignored: true` for the duplicate node row
-yet change `class_ids`/`tag_ids`, flagged with `ChangeSummary.stateChanged`), and
-`Store.applyMany` guarantees its returned summaries align positionally 1:1 with
-inputs even when `deferNotFoundOps` parks and retries missing-target ops.
-`retryQuarantinedEnvelopes` bypasses `applyMany`, so the feed wrapper forwards an
-explicit `retryQuarantined` message and the replica runs the same drain.
+replica stays converged by the writer's replication feed: `installReplication`
+wraps `applyMany` (local echoes/direct batch applies, filtering envelopes
+already in `applied_envelope` before the call) plus
+`applyRemoteDeterministic`, `drainPendingDependencies`, and
+`finalizeRemoteGeneration` (forwarding every envelope the writer cleanly
+applied in EXACT apply order — direct and event-driven drain — via their
+`outcome.applied` lists). Parked rows are not forwarded until they drain;
+terminal dispositions write zero semantic rows (rolled back by SAVEPOINT) and
+are never forwarded, so replica semantic tables match writer semantic tables
+exactly. `reset`, `restoreAsync` (`canonical: false`), and
+`restoreCanonicalAsync` (`canonical: true`, previously bypassed because it
+called the private internal restore) also forward control messages; the
+replica handles `"restore"` with matching canonical/non-canonical restore,
+applies forwarded clean envelopes via `applyMany(prevalidated: true)` (any
+unexpected failure fails loud rather than silently diverging), and runs its
+relay cold catch-up through `applyRemoteDeterministic` + `finalizeRemoteGeneration`.
+The legacy `retryQuarantined` channel handler remains only as a harmless
+compatibility arm.
 
 **Causal read barrier (never cross-port FIFO assumptions).** The replication
 MessagePort and main's RPC port are different task sources — posted-message tasks
@@ -717,14 +784,116 @@ without touching the store, and a persisted `rebuildPending` flag clears so the 
 the sealed checkpoint + tail instead of replaying only the post-prune tail. Unpushed local
 intent remains durable in the separate outbox throughout, and its local echoes are
 re-applied immediately after `requeueParked` and before the post-rebuild push, so a failed
-or interrupted push never loses local work. Flutter additionally gates checkpoint **publishing** off by
-default (`SyncV2Service.snapshotUploadEnabled`, default `false`) — its canonical
-exporter/importer now round-trips `storeSchemaVersion = 1` (C11-verified against TS),
-and publishing stays default-off until deterministic remote-purity health (`ProjectionHealth`)
-lands — outbox push, catch-up pull, realtimeapply, and manual local rebuilds run identically either way, and Flutter's Settings snapshot
-row reports the paused state honestly instead of claiming an upload. Both
-clients implement the rebuild contract: `@notees/sync` and Flutter `SyncV2Service` (DB v49:
+or interrupted push never loses local work. Flutter checkpoint publishing defaults ON
+(`SyncV2Service.snapshotUploadEnabled`, default `true`) behind the same purity and
+health gates as TS (see below); setting it `false` disables only checkpoint
+publishing while outbox push, catch-up pull, realtime apply, and manual local
+rebuilds run identically (pinned by tests), and Settings snackbar/subtitle copy
+reports skipped/disabled state honestly. Both clients implement the rebuild contract:
+`@notees/sync` and Flutter `SyncV2Service` (DB v49:
 `LatestSnapshotResponse.isServerLogComplete`, `PrunedRebuildSkippedException`).
+
+### `ProjectionHealth` and separate remote vs outbox quarantine domains
+
+Remote materialization health is typed `ProjectionHealth = "fresh" | "behind" | "quarantined" | "restoring" | "unavailable"`
+(TS `SyncEngine.getProjectionHealth(targetHead?)`, Dart `SyncV2Service.projectionHealth({targetSeq})`).
+Derivation once restore/rebuild windows settle: `restoring` while a restore/reset
+swap or `rebuildPending` window is active; `unavailable` when the store is closed
+or unreadable; `behind` on epoch mismatch, unresolved `pending_dependency` rows
+(`pendingDependencyCount > 0`), or `cursorSeq < target` (including unobserved head
+target); `quarantined` when cursor reached target head with drain complete and
+`remoteQuarantinedCount > 0` (rows in `quarantined_envelope`, including
+`not_found_unresolved` terminalized rows); `fresh` when at target head with zero
+unresolved dependencies and zero remote dispositions. Local outbox state
+(`pending`/`failed`/`quarantined`/`parked` on TS, `relay_outbox.state` on Flutter)
+is a SEPARATE domain and is never folded into these health counts — status
+surfaces report both side by side.
+
+- **Checkpoint upload gate (TS and Flutter):** requires `projectionHealth === "fresh"`
+  (evaluated at the engine's observed head) AND `verifiedSeq >= cursorSeq` AND
+  zero unacknowledged local outbox rows (`unacknowledgedEnvelopes` / `relay_outbox`
+  row count) AND zero `quarantined_envelope` rows; canonical export
+  (`populateCanonicalImage` / `populateCanonicalSnapshot`) also refuses or omits
+  device bookkeeping and always emits an empty `quarantined_envelope`, while
+  Flutter's snapshot importer resets local `pending_dependency`, local
+  `quarantined_envelope`, and `is_local = 0` `relay_operations` rows so tail
+  catch-up re-applies cleanly from `upToSeq`.
+- **Web interactive UI:** local reads render in every store-readable state;
+  `SyncStatusSnapshot` carries additive `projectionHealth`, `remoteQuarantined`,
+  `remotePendingDependencies` alongside outbox `quarantined`, included in
+  `syncStatusEqual`. `SyncStatusHero`, sidebar footer label, and `SyncDetailsModal`
+  diagnostics label non-fresh states explicitly (never a bare "up to date").
+  `ClientContext.enqueueLocal` refuses writes when health is `restoring` or
+  `unavailable`, and refuses writes whose `affectedNodeIds` intersect
+  `store.findQuarantinedAffectedOverlap(...)` (from disposition full envelopes'
+  `affectedNodeIds`); unaffected local edits remain allowed in `behind`/`quarantined`.
+- **Flutter interactive UI:** `SyncStatusProvider` carries `projectionHealth`,
+  `remoteQuarantinedCount`, `remoteDeferredCount` and adds `SyncPhase.degraded`
+  whenever health is not `fresh` (idle, error-free), rendering explicit
+  non-"Up to date" headlines and `degraded` badge/sheet visuals (refresh wired
+  in `AuthProvider` on pull completion and store-change debounce).
+- **CLI:** `LocalWorkspace.projectionHealth()` and `remoteDeferredCount()` back
+  additive `projectionHealth` and `remoteDeferred` fields on `notees sync` and
+  `notees sync status --json` alongside `remoteQuarantined`, plus `projectionHealth`,
+  `remoteDeferred`, `remoteQuarantined` in `object get`/`children` 404 `error.details`.
+  (Full `fresh`-required CLI read/write barriers and `--allow-degraded` are a
+  later slice — current CLI reads keep their bootstrap-sync and miss-retry behavior.)
+
+**Flutter local schema v53 & transactional apply.** `AppDatabase` v53 (guarded
+idempotent `migrateRemoteMaterializationV53`, also called from `_onCreate`,
+`_onUpgrade`, and `initializeSchema`) adds `pending_dependency` (same columns as
+TS), a local 16-column `quarantined_envelope` table (never serialized into
+canonical images — `populateCanonicalSnapshot` still skips it), and nullable
+`relay_operations.server_seq` + `seq_source` (`'relay'` for exact relay seq,
+`'local'` for local-authored rows, `'legacy_unknown'` for backfilled pre-v53
+remote rows — archive replay never mistakes guessed HLC order for seq order).
+`RemoteDeterministicApplier` (`lib/domain/services/remote_deterministic_apply.dart`)
+mirrors TS `Store.applyRemoteDeterministic` + `finalizeRemoteGeneration`, including
+event-driven `(seq, id)` drain to fixpoint after every clean input apply and
+`NodeNotFoundError` parking. Per-envelope atomicity in sqflite relies on
+**zone-scoped executors** (`runWithDatabaseExecutor(txn, ...)` +
+`AppDatabase.executor` in `NodeCacheRepository` + `runExecutorTransaction`):
+calling `_database.database` or `db.batch()` inside `db.transaction` deadlocks or
+issues `BEGIN IMMEDIATE` (verified empirically — sqflite locks root `database`
+during a transaction and `batch()` emits `BEGIN IMMEDIATE`). Repository methods
+opened through `AppDatabase.executor` join the per-envelope `rootDb.transaction`
+so semantic writes and the `relay_operations` dedupe row commit or roll back
+together. A non-`StoreError` `DatabaseException` maps to `CheckConstraintError`
+(CHECK failure) or `StoreError` (`_applyApplier`), matching TS `translateSqliteError`.
+Own local echoes already in `relay_operations` with `is_local = 1` are deduped on
+server echo without re-applying but marked server-confirmed (`is_local = 0`,
+`server_seq`, `seq_source = 'relay'`). `disposition_policy.dart` is the 1:1 port
+of `packages/store/src/dispositions.ts` (`dispositionErrorClass`, halt/park
+predicates, `extractMissingTargetId`, `validateRemoteEnvelopePreflight` which
+rejects unknown/retired opTypes via `isKnownOpType` before `RelayAppliers` legacy
+ignore arms can run). Missing property-ref target existence now throws
+`NodeNotFoundError` (parks remotely) instead of `PropertyValueShapeError`,
+matching TS `assertRefTargetForSchema` `NotFoundError`.
+
+**Cross-client conformance corpus (`packages/protocol/conformance/sync/`).**
+Language-neutral `vectorVersion: 1` vectors (`manifest.json` sha256 + count pins,
+`README.md` normative spec for `computeProjectionSemanticDigest`/`projectionSemanticDigest`,
+disposition classes, halt codes, outbox `stateClass` mapping, and upload-gate
+fields) live OUTSIDE `packages/protocol/fixtures/` so the wire `fixture-drift`
+gate is untouched. They pin cross-stack deterministic materialization, sibling
+byte-identical `expected` invariance across `catchUpLimit`/`applySubBatchSize`/
+`useSnapshotOnPull`/crash-reopen variants, `not_found_unresolved` terminalization,
+non-`NotFound` dispositions with surviving sibling ops, property-ref parking,
+whole-page preflight halts on unknown opType / strict payload / tampered `$e`
+decrypt failures, and mid-pull relay head advances. Expected outcomes are
+hand-authored from contract rules and cross-checked against a pure spec
+scheduler in `scripts/generate-sync-conformance-vectors.mts` (construction/review
+only; tests and CI never regenerate expected digests — digest materializes the
+oracle's clean-apply sequence via primitive single-envelope `store.apply`).
+Runners: `packages/sync/test/conformance.test.ts` (TS `SyncEngine` + real store)
+and `clients/flutter/test/sync_conformance_test.dart` (Flutter `SyncV2Service` +
+sqflite ffi file DBs) both verify manifest sha256, execute every vector file,
+and assert identical fields. CI workflow `.github/workflows/sync-conformance.yml`
+runs `node scripts/check-sync-conformance-manifest.mjs` plus both runners.
+Building the corpus caught and fixed real Flutter applier bugs: missing
+`rebuildEdges` on `property.set`/`property.unset`/`property.empty` and divergent
+property-edge `created_at`/ref-range/date-ancestor rules (now 1:1 with TS
+`edges.ts`).
 
 **restoreEpoch.** A per-workspace server counter; a change tells clients the server was
 restored/rebuilt: park un-synced ops, wipe local state, resync from seq 0, requeue parked,

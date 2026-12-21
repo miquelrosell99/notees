@@ -63,6 +63,7 @@ class CatchUpResponse {
     required this.hasMore,
     required this.restoreEpoch,
     this.totalRemaining = 0,
+    this.seqs = const {},
   });
 
   final List<WireEnvelope> envelopes;
@@ -77,6 +78,9 @@ class CatchUpResponse {
   /// Number of envelopes with a seq greater than the request's `afterSeq`
   /// (including this page) — lets the UI render global catch-up progress.
   final int totalRemaining;
+
+  /// Additive per-envelope server seq map (`WIRE.md` `/catch-up` `seqs`).
+  final Map<String, int> seqs;
 
   factory CatchUpResponse.fromJson(Map<String, dynamic> json) => CatchUpResponse(
         envelopes: (json['envelopes'] as List<dynamic>? ?? const [])

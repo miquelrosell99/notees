@@ -169,6 +169,9 @@ const INITIAL_SYNC_STATUS: SyncStatusSnapshot = {
   pending: 0,
   failed: 0,
   quarantined: 0,
+  remoteQuarantined: 0,
+  remotePendingDependencies: 0,
+  projectionHealth: "unavailable",
   parked: 0,
   realtime: false,
   cursorSeq: 0,
@@ -194,6 +197,9 @@ export function syncStatusEqual(a: SyncStatusSnapshot, b: SyncStatusSnapshot): b
     a.pending === b.pending &&
     a.failed === b.failed &&
     a.quarantined === b.quarantined &&
+    a.remoteQuarantined === b.remoteQuarantined &&
+    a.remotePendingDependencies === b.remotePendingDependencies &&
+    a.projectionHealth === b.projectionHealth &&
     a.parked === b.parked &&
     a.realtime === b.realtime &&
     a.cursorSeq === b.cursorSeq &&

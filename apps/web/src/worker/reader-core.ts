@@ -70,7 +70,7 @@ import { NullTransport } from "./worker-core.js";
 /** Control + data messages the writer posts over the replication channel. */
 export type ReaderChannelMessage =
   | { type: "bootstrap"; bytes: Uint8Array; channelSeq?: number }
-  | { type: "restore"; bytes: Uint8Array; channelSeq?: number }
+  | { type: "restore"; bytes: Uint8Array; canonical?: boolean; channelSeq?: number }
   | { type: "reset"; channelSeq?: number }
   | {
       type: "envelopes";
@@ -284,14 +284,17 @@ export class ReaderCore {
       const page = await transport.catchUp(afterSeq, 1000);
       if (page.restoreEpoch !== meta.restoreEpoch) throw new EpochRestart();
       if (page.envelopes.length > 0) {
-        this.client.store.applyMany(await this.openEnvelopes(page.envelopes), {
-          quarantinePoisonOps: true,
-              deferNotFoundOps: true,
+        const opened = await this.openEnvelopes(page.envelopes);
+        const seqs: Record<string, number> = {};
+        opened.forEach((env, i) => {
+          seqs[env.id] = page.seqs?.[env.id] ?? afterSeq + 1 + i;
         });
+        this.client.store.applyRemoteDeterministic(opened, { seqs });
       }
       if (!page.hasMore || page.nextAfterSeq === null) break;
       afterSeq = page.nextAfterSeq;
     }
+    this.client.store.finalizeRemoteGeneration();
   }
 
   /** Open a catch-up page: every v4 wire envelope is sealed under the workspace key. */
@@ -470,14 +473,16 @@ export class ReaderCore {
     }
     switch (message.type) {
       case "restore":
-        await this.client.store.restoreAsync(message.bytes);
+        if (message.canonical) await this.client.store.restoreCanonicalAsync(message.bytes);
+        else await this.client.store.restoreAsync(message.bytes);
         break;
       case "reset":
         this.client.store.reset();
         break;
       case "retryQuarantined": {
-        // Mirror the writer's cross-page quarantine drain (forwarded control
-        // message): writer and replica heal the same quarantined rows.
+        // Legacy channel compatibility handler: the current writer's
+        // deterministic drain runs inside store transactions and forwards clean
+        // applies, so no new `retryQuarantined` control messages are emitted.
         const recovered = this.client.store.retryQuarantinedEnvelopes();
         if (recovered > 0) this.client.notifyFromInfo(undefined);
         break;
@@ -488,8 +493,6 @@ export class ReaderCore {
         // apply decisions, so re-validating buys nothing (the relay catch-up
         // path keeps full validation — that IS a trust boundary).
         const summaries = this.client.store.applyMany(message.envelopes, {
-          quarantinePoisonOps: true,
-          deferNotFoundOps: true,
           prevalidated: true,
         });
         // summaries are positionally aligned 1:1 with message.envelopes;

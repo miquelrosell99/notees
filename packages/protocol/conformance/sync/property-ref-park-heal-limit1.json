@@ -1,0 +1,160 @@
+{
+  "vectorVersion": 1,
+  "id": "property-ref-park-heal-limit1",
+  "title": "Missing node-ref property value parks (not shape-quarantined) and drains once target create lands (limit1)",
+  "invariantRefs": [
+    3,
+    5
+  ],
+  "siblingGroup": "property-ref-park-heal-invariance",
+  "workspaceId": "0192e000-0000-7000-8000-000000000001",
+  "actorId": "0192e000-0000-7000-8000-0000000000a1",
+  "keyB64u": "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dw",
+  "clientConfig": {
+    "catchUpLimit": 1,
+    "applySubBatchSize": 1,
+    "useSnapshotOnPull": false
+  },
+  "snapshot": null,
+  "initialEnvelopes": [
+    {
+      "id": "0192e000-0000-7000-8000-000000005001",
+      "protocolVersion": 4,
+      "workspaceId": "0192e000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192e000-0000-7000-8000-0000000000a1",
+      "deviceId": "conf-device",
+      "client": "web",
+      "hlc": {
+        "physical": 1735000000100,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192e000-0000-7000-8000-000000000502"
+      ],
+      "opType": "propertySchema.create",
+      "timestamp": "2024-12-24T00:26:40.100Z",
+      "payload": {
+        "propertySchemaId": "0192e000-0000-7000-8000-000000000502",
+        "name": "owner",
+        "type": "object",
+        "multi": false
+      }
+    },
+    {
+      "id": "0192e000-0000-7000-8000-000000000101",
+      "protocolVersion": 4,
+      "workspaceId": "0192e000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192e000-0000-7000-8000-0000000000a1",
+      "deviceId": "conf-device",
+      "client": "web",
+      "hlc": {
+        "physical": 1735000000200,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192e000-0000-7000-8000-000000000101"
+      ],
+      "opType": "object.create",
+      "timestamp": "2024-12-24T00:26:40.200Z",
+      "payload": {
+        "objectId": "0192e000-0000-7000-8000-000000000101",
+        "isEmbedded": false,
+        "classIds": [],
+        "tagIds": [],
+        "contentAst": [
+          {
+            "type": "text",
+            "text": "carrier"
+          }
+        ]
+      }
+    },
+    {
+      "id": "0192e000-0000-7000-8000-000000005003",
+      "protocolVersion": 4,
+      "workspaceId": "0192e000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192e000-0000-7000-8000-0000000000a1",
+      "deviceId": "conf-device",
+      "client": "web",
+      "hlc": {
+        "physical": 1735000000300,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192e000-0000-7000-8000-000000000101"
+      ],
+      "opType": "property.set",
+      "timestamp": "2024-12-24T00:26:40.300Z",
+      "payload": {
+        "objectId": "0192e000-0000-7000-8000-000000000101",
+        "propertySchemaId": "0192e000-0000-7000-8000-000000000502",
+        "value": {
+          "nodeId": "0192e000-0000-7000-8000-000000000105"
+        },
+        "idx": 0
+      }
+    },
+    {
+      "id": "0192e000-0000-7000-8000-000000000105",
+      "protocolVersion": 4,
+      "workspaceId": "0192e000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192e000-0000-7000-8000-0000000000a1",
+      "deviceId": "conf-device",
+      "client": "web",
+      "hlc": {
+        "physical": 1735000000050,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192e000-0000-7000-8000-000000000105"
+      ],
+      "opType": "object.create",
+      "timestamp": "2024-12-24T00:26:40.050Z",
+      "payload": {
+        "objectId": "0192e000-0000-7000-8000-000000000105",
+        "isEmbedded": false,
+        "classIds": [],
+        "tagIds": [],
+        "contentAst": [
+          {
+            "type": "text",
+            "text": "referenced target arrives later"
+          }
+        ]
+      }
+    }
+  ],
+  "midPullAppend": null,
+  "tamperEnvelopeIds": [],
+  "crashBeforeServingBeyondSeq": null,
+  "followUpPull": false,
+  "expected": {
+    "cursorSeq": 4,
+    "restoreEpoch": 0,
+    "projectionHealth": "fresh",
+    "projectionHealthAtRelayEnd": "fresh",
+    "semanticDigest": "e7bd25a4b980359725b84511a7c7b7b711bc298c883046f1e4383a8acd91af64",
+    "dispositions": [],
+    "pendingDependencyIds": [],
+    "outbox": [],
+    "relay": {
+      "savedEnvelopeIdsInSeqOrder": [
+        "0192e000-0000-7000-8000-000000005001",
+        "0192e000-0000-7000-8000-000000000101",
+        "0192e000-0000-7000-8000-000000005003",
+        "0192e000-0000-7000-8000-000000000105"
+      ],
+      "prunedEnvelopeCount": 0,
+      "latestSeqAtEnd": 4
+    },
+    "error": null
+  },
+  "expectedUpload": {
+    "snapshotUploadCount": 1,
+    "snapshotUploadsAllowed": true
+  }
+}

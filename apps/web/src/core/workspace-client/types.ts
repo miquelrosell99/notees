@@ -13,7 +13,7 @@ import {
   type DatePrecision,
 } from "@notees/domain";
 import type { ContentAst, ListStyle, WorkspaceFeature } from "@notees/protocol";
-import type { SnapshotUploadProgress, SyncConflict, SyncStatus, Transport } from "@notees/sync";
+import type { ProjectionHealth, SnapshotUploadProgress, SyncConflict, SyncStatus, Transport } from "@notees/sync";
 
 import type { QueueValueChange } from "../queue-detail.js";
 
@@ -39,6 +39,12 @@ export interface SyncStatusSnapshot {
   pending: number;
   failed: number;
   quarantined: number;
+  /** Remote terminal disposition count (quarantined_envelope) — separate from outbox `quarantined`. */
+  remoteQuarantined: number;
+  /** Parked unresolved remote dependency count (pending_dependency). */
+  remotePendingDependencies: number;
+  /** Remote materialization health of the local projection (never folded with outbox state). */
+  projectionHealth: ProjectionHealth;
   /** Ops parked by a server restore, awaiting re-push. */
   parked: number;
   realtime: boolean;
@@ -75,6 +81,9 @@ export const IDLE_SNAPSHOT: SyncStatusSnapshot = {
   pending: 0,
   failed: 0,
   quarantined: 0,
+  remoteQuarantined: 0,
+  remotePendingDependencies: 0,
+  projectionHealth: "unavailable",
   parked: 0,
   realtime: false,
   cursorSeq: 0,

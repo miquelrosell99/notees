@@ -28,7 +28,7 @@ import type { SqliteDB } from "./db.js";
 import { resolveEdgeTarget } from "./edges.js";
 import { dropSearchIndex, reindexAllSearch } from "./search.js";
 
-export const SCHEMA_VERSION = 44;
+export const SCHEMA_VERSION = 45;
 
 /**
  * The v35 memorization-card review history (SCHEMA.md "Memorization cards"):
@@ -574,18 +574,39 @@ CREATE TABLE IF NOT EXISTS quarantined_envelope (
     error TEXT NOT NULL,
     payload TEXT NOT NULL,
     quarantined_at TEXT NOT NULL,
-    -- The envelope's LWW stamps (NULL on pre-v39 rows): a drained op
-    -- re-applies with its ORIGINAL winner identity (schema v39).
+    -- The envelope's LWW stamps (NULL on pre-v45 rows): full disposition
+    -- stamps for inspection and full-envelope replay records (v45).
     hlc_physical INTEGER,
     hlc_logical INTEGER,
-    actor_id TEXT
+    actor_id TEXT,
+    envelope_json TEXT,
+    relay_seq INTEGER,
+    error_class TEXT,
+    disposition_kind TEXT,
+    error_message TEXT,
+    created_at INTEGER,
+    legacy_partial INTEGER NOT NULL DEFAULT 0
 );
 
--- Durable local op log: every locally-authored envelope is recorded here
--- before it can be pushed, and cleared when the server acknowledges it.
--- Unlike the engine's in-memory outbox, this survives reloads, so offline
--- work is never lost and can be pushed on the first later connection
--- (login). Remote-applied envelopes never enter this table.
+-- Remote dependency parking (device materialization bookkeeping — EXCLUDED
+-- from canonical snapshots, never marked applied in applied_envelope until
+-- drained): NotFoundError envelopes awaiting their target rows, drained in
+-- (seq, envelope_id) fixpoint order independent of page/sub-batch size.
+CREATE TABLE IF NOT EXISTS pending_dependency (
+    envelope_id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    envelope_json TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    missing_target_id TEXT,
+    last_error TEXT,
+    parked_generation INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_pending_dependency_seq_id ON pending_dependency (seq, envelope_id);
+
+-- Legacy pre-separate-outbox local op log: retained in schema for one-time
+-- copy migration into the separate durable outbox and downgrade rollback
+-- export only. SyncEngine never writes new local intent here.
 CREATE TABLE IF NOT EXISTS local_op_log (
     id TEXT PRIMARY KEY,
     envelope TEXT NOT NULL,
@@ -1666,6 +1687,38 @@ export function migrate(
     if (!headerColumns.some((c) => c.name === "pending_marks")) {
       db.exec("ALTER TABLE node_text_crdt_state ADD COLUMN pending_marks TEXT");
     }
+  }
+  // v44 -> v45: deterministic remote dependency parking + full-envelope
+  // dispositions. Columns guarded via PRAGMA table_info so crash re-entry is
+  // idempotent before user_version advances. Legacy rows lacking full envelope
+  // JSON are marked legacy_partial = 1 explicitly — never fabricated.
+  if (current < 45) {
+    const qCols = new Set(
+      (db.prepare("PRAGMA table_info(quarantined_envelope)").all() as Array<{ name: string }>).map((c) => c.name),
+    );
+    const addQ = (name: string, def: string): void => {
+      if (!qCols.has(name)) {
+        db.exec(`ALTER TABLE quarantined_envelope ADD COLUMN ${name} ${def}`);
+        qCols.add(name);
+      }
+    };
+    addQ("envelope_json", "TEXT");
+    addQ("relay_seq", "INTEGER");
+    addQ("error_class", "TEXT");
+    addQ("disposition_kind", "TEXT");
+    addQ("error_message", "TEXT");
+    addQ("created_at", "INTEGER");
+    addQ("legacy_partial", "INTEGER NOT NULL DEFAULT 0");
+    db.exec(`
+      UPDATE quarantined_envelope
+         SET legacy_partial = 1,
+             disposition_kind = COALESCE(disposition_kind, 'legacy_quarantined'),
+             error_class = COALESCE(error_class, 'legacy_quarantined'),
+             error_message = COALESCE(error_message, error),
+             created_at = COALESCE(created_at, CAST(strftime('%s', quarantined_at) AS INTEGER) * 1000)
+       WHERE envelope_json IS NULL;
+      CREATE INDEX IF NOT EXISTS idx_pending_dependency_seq_id ON pending_dependency (seq, envelope_id);
+    `);
   }
   db.pragma(`user_version = ${SCHEMA_VERSION}`);
 }
