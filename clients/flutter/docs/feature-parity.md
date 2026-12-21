@@ -51,7 +51,7 @@ not mean a feature is complete.
 | Multi-level sorting and generic group-by | Shipped — native sort/group sheets with ordered levels, directions, priority editing, remove/reset, searchable structural and non-text property fields, date zoom, multi-membership, no-value groups, and sorted collapsible list/card/table sections |
 | Ranked board order, card moves, and column chrome | Shipped — ordinary Board rank schema with device-local binding, deterministic ordering, midpoint/rebalance, drag and Alt-arrow moves, multi-select merges, None clearing, one-entry undo, effective/default select membership, persistent collapsed columns, synced select-column reorder, and non-blocking WIP limits |
 | Recurrence | Shipped — seeded event/task Repeat property, strict RR5 parsing/formatting and summaries, native interval/weekday/month-day/end editor, metadata-preserving writes, occurrence-based task reminders, and day-context occurrence moves/deletes with detached/continuation nodes, EXDATE/previous-occurrence UNTIL/whole-series scopes, and undo |
-| Advanced collection modes and day-context occurrence controls | In progress |
+| Advanced collection modes and day-context occurrence controls | 14-day native Agenda and occurrence move/delete scopes shipped; full day/week/month/year calendar surfaces remain |
 | Workspace administration, import/export | Partial/in progress |
 | Public static sealed snapshots | Shipped — local rendering, versioned AES-GCM envelope, expiry/view caps, native share/copy, digest-only history, revoke |
 | Live links, confidential shares, shared spaces, presence | In progress |
