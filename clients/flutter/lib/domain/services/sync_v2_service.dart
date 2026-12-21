@@ -51,6 +51,14 @@ class PrunedRebuildSkippedException extends SyncV2Exception {
   const PrunedRebuildSkippedException(super.message);
 }
 
+typedef PresenceSender =
+    bool Function({
+      required String? nodeId,
+      int? anchor,
+      int? head,
+      bool typing,
+    });
+
 /// Client-side relay sync orchestrator.
 ///
 /// Keeps the same public surface as the old vector-clock sync service but
@@ -118,6 +126,42 @@ class SyncV2Service {
   Future<void>? _pullFlight;
   bool get _pullInFlight => _pullFlight != null;
   final _wsBuffer = <_WsOpsFrame>[];
+  final _presence = StreamController<RemotePresence>.broadcast();
+
+  /// Ephemeral remote carets, fanned out from the relay only.
+  Stream<RemotePresence> get presence => _presence.stream;
+
+  @visibleForTesting
+  void emitPresenceForTest(RemotePresence presence) => _presence.add(presence);
+
+  @visibleForTesting
+  PresenceSender? presenceSenderOverride;
+
+  bool sendPresence({
+    required String? nodeId,
+    int? anchor,
+    int? head,
+    bool typing = false,
+  }) {
+    final override = presenceSenderOverride;
+    if (override != null) {
+      return override(
+        nodeId: nodeId,
+        anchor: anchor,
+        head: head,
+        typing: typing,
+      );
+    }
+    if (serverless) return false;
+    return _ws?.sendPresence(
+          nodeId: nodeId,
+          anchor: anchor,
+          head: head,
+          typing: typing,
+          deviceId: _clientId,
+        ) ??
+        false;
+  }
 
   /// Bumped on every start/stop so a start whose workspace lookup finishes
   /// after a stop can no-op (start→stop→start is safe mid-flight).
@@ -1298,6 +1342,7 @@ class SyncV2Service {
         onAck: (savedIds) {
           _runWsWork(_onWsAck(savedIds));
         },
+        onPresence: _presence.add,
         onError: (error) {
           lastRealtimeError = error.toString();
           onRealtimeError?.call(lastRealtimeError!);

@@ -54,7 +54,8 @@ not mean a feature is complete.
 | Advanced collection modes and day-context occurrence controls | 14-day native Agenda and occurrence move/delete scopes shipped; full day/week/month/year calendar surfaces remain |
 | Workspace administration, import/export | Partial/in progress |
 | Public static sealed snapshots | Shipped — local rendering, versioned AES-GCM envelope, expiry/view caps, native share/copy, digest-only history, revoke |
-| Live links, confidential shares, shared spaces, presence | In progress |
+| Live links, confidential shares, shared spaces | In progress |
+| Ephemeral collaborator presence | Shipped — debounced block caret/selection frames, inline peer chips and app-bar count, self-filtering, stale-peer expiry, and immediate blur/background/dispose cleanup over the existing memory-only WebSocket channel |
 | Features only designed on the web | Excluded from the shipped-parity claim and tracked separately |
 
 The register is updated with every parity slice. No row may move to “Shipped”

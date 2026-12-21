@@ -26,6 +26,7 @@ import '../../../shared/widgets/node_picker.dart';
 import './asset_block_widget.dart';
 import './ast_rich_text.dart';
 import './class_pills.dart';
+import './presence_indicator.dart';
 import './query_builder_sheet.dart';
 import './query_node_section.dart';
 import './tag_pills.dart';
@@ -188,8 +189,10 @@ class BlockTreeEditor extends StatefulWidget {
     required this.classNames,
     required this.dio,
     this.syncService,
+    this.presenceController,
     required this.focusedNode,
     required this.onFocus,
+    this.onBlur,
     required this.onDelete,
     required this.onMove,
     required this.onAddSibling,
@@ -247,8 +250,10 @@ class BlockTreeEditor extends StatefulWidget {
   final Map<String, String> classNames;
   final Dio dio;
   final SyncV2Service? syncService;
+  final PresenceController? presenceController;
   final BlockNode? focusedNode;
   final ValueChanged<BlockNode?> onFocus;
+  final ValueChanged<BlockNode>? onBlur;
   final ValueChanged<BlockNode> onDelete;
   final void Function(BlockNode moved, BlockNode target, DropPosition position)
   onMove;
@@ -634,6 +639,17 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
         onLongPress: () => widget.onEnterSelection?.call(node),
         behavior: HitTestBehavior.translucent,
         child: _buildReadOnlyContent(node, colors),
+      );
+    }
+
+    final presence = widget.presenceController;
+    if (presence != null && node.node.uuid.isNotEmpty) {
+      field = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          PresenceIndicator(controller: presence, nodeId: node.node.uuid),
+          field,
+        ],
       );
     }
 
@@ -1103,6 +1119,7 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
           // read-only rich-text view shows the latest content.
           final ast = AstBuilder.parseInline(node.controller.text);
           node.node = _copyNodeWithName(node.node, AstBuilder.serialize(ast));
+          widget.onBlur?.call(node);
         }
       });
       return focusNode;
