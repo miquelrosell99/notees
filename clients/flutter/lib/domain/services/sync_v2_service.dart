@@ -429,9 +429,11 @@ class SyncV2Service {
   /// engine's `enqueue` parity: the UI reflects the write right away, even
   /// offline, while the outbox row stays pending until the server acks.
   ///
-  /// A typed applier failure ([StoreError]) skips the apply with a log (the
-  /// live-apply rule; a permanently invalid op quarantines at push time)
-  /// — never swallowed silently.
+  /// A typed applier failure ([StoreError]) is FAIL-LOUD (the interactive
+  /// write path): the durable outbox row is recorded `failed` /
+  /// `local_guard` (a transient class that never quarantines — the guard is
+  /// often a not-yet-arrived dependency) and the error RETHROWS to the
+  /// caller — never a silently unapplied "successful" write.
   Future<OperationIntent> enqueue({
     required String type,
     required String nodeUuid,
@@ -587,6 +589,15 @@ class SyncV2Service {
   /// the push watermark (that advances only when the server acks, in
   /// [_applyLocalAndRecord]). Idempotent, so the post-push re-apply and the
   /// server echo (recorded via replace) stay harmless.
+  ///
+  /// Fail-loud local guard authoring (the interactive write path): a
+  /// [StoreError] from the local applier is recorded on the durable outbox
+  /// row (`failed` / `local_guard` — a transient class that never
+  /// quarantines; the guard is often a not-yet-arrived dependency) and then
+  /// RETHROWN to the caller — a local echo failure is never swallowed into a
+  /// silently unapplied "successful" write. The write intent itself survives
+  /// in the outbox and the next flush pushes it (the relay ack path re-applies
+  /// with its own bookkeeping guards).
   Future<void> _applyAndRecordLocal(List<OperationEnvelope> envelopes) async {
     await _remoteApplyMutex.run(() async {
       final appliers = RelayAppliers(_cache);
@@ -595,9 +606,8 @@ class SyncV2Service {
           await appliers.apply(envelope);
           await _recordOperations([envelope], isLocal: true, seqSource: 'local');
         } on StoreError catch (e) {
-          debugPrint(
-            'SyncV2Service: local apply skipped ${envelope.id} (${envelope.opType}): $e',
-          );
+          await _outbox.markLocalGuardFailed(envelope.id, e.toString());
+          rethrow;
         }
       }
       _notifyStoreChanged();
@@ -1536,7 +1546,8 @@ class SyncV2Service {
   /// fully offline, no relay/dio involvement. Mobile goes beyond the web
   /// client here: the web has no local archive and no manual rebuild (its
   /// rebuild is the restoreEpoch server round-trip); this replays the local
-  /// `relay_operations` log (server + local ops, HLC-ordered) through the
+  /// `relay_operations` log (server ops in recorded `server_seq` order, then
+  /// local/`legacy_unknown` rows in HLC order) through the
   /// same appliers live apply uses, so a keyed session decrypts `$e`
   /// payloads through the normal custody path.
   ///
@@ -1613,15 +1624,20 @@ class SyncV2Service {
   }
 
   /// The full durable archive for [workspaceId]: every applied envelope
-  /// (server + local), HLC-ordered with the rowid tiebreak for a
-  /// deterministic replay of same-HLC ops.
+  /// (server + local). Replay order is the relay-materialization order:
+  /// rows with an exact relay seq replay in `server_seq` order (the order
+  /// live pull applied them — relay seq, not HLC, disambiguates same-HLC
+  /// envelopes and cross-device clock skew); rows without one (local-authored
+  /// and pre-v53 `legacy_unknown` remote rows) replay AFTER, in HLC order
+  /// with the rowid tiebreak for a deterministic replay of same-HLC ops.
   Future<List<Map<String, dynamic>>> _operationsArchive(
     String workspaceId,
   ) async {
     final db = await _database.database;
     return db.rawQuery(
       'SELECT * FROM relay_operations WHERE workspace_id = ? '
-      'ORDER BY hlc_physical ASC, hlc_logical ASC, rowid ASC',
+      'ORDER BY (server_seq IS NULL) ASC, server_seq ASC, '
+      'hlc_physical ASC, hlc_logical ASC, rowid ASC',
       [workspaceId],
     );
   }

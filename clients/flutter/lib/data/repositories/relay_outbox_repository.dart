@@ -317,7 +317,7 @@ class RelayOutboxRepository {
     );
   }
 
-  /// Quarantine rows (ONLY deterministic 4xx singletons isolated by bisection
+/// Quarantine rows (ONLY deterministic 4xx singletons isolated by bisection
   /// or explicit local-corrupt quarantine). Never called by `markRetry`.
   Future<void> markQuarantined(
     List<int> ids,
@@ -336,6 +336,28 @@ class RelayOutboxRepository {
       },
       where: 'id IN (${ids.map((_) => '?').join(', ')})',
       whereArgs: ids,
+    );
+  }
+
+  /// Record a LOCAL apply guard failure on an interactive write (the
+  /// enqueue-time echo rejected the envelope). The durable intent survives
+  /// (the guard is frequently a not-yet-arrived dependency, not a bad op),
+  /// the row rests at `failed` / `local_guard` — a transient class that
+  /// retries on the next flush and NEVER quarantines — and the caller
+  /// rethrows the [StoreError] so the UI never reports an unapplied write
+  /// as success. No-op when the row is already gone (ack raced the echo).
+  Future<void> markLocalGuardFailed(String envelopeId, String error) async {
+    final db = await _database.database;
+    await db.update(
+      'relay_outbox',
+      {
+        'state': 'failed',
+        'last_error': 'local apply guard: $error',
+        'error_class': OutboxErrorClasses.localGuard,
+        'next_retry_at': null,
+      },
+      where: 'envelope_id = ?',
+      whereArgs: [envelopeId],
     );
   }
 

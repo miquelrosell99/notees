@@ -298,7 +298,7 @@ describe("live localCursor and sync/sync status truth", () => {
     });
     const logSpy = vi.spyOn(console, "log");
     const io = new Capture();
-    const code = await runCli(io, "--json", "object", "list", "--limit", "5");
+    const code = await runCli(io, "--json", "--allow-degraded", "object", "list", "--limit", "5");
     expect(code).toBe(EXIT.ok);
     const parsed = JSON.parse(io.stdoutText) as { objects: unknown[] };
     expect(Array.isArray(parsed.objects)).toBe(true);

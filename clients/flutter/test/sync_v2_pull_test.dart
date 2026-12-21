@@ -11,6 +11,7 @@ import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'test_wire.dart';
+import 'seed_cached_node.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -245,6 +246,7 @@ void main() {
       );
       await syncService.setWorkspaceId(workspaceId);
       syncService.workspaceKey = testWireKey;
+      await seedCachedNode(database, uuid: node1);
 
       await syncService.enqueue(type: 'update_content', nodeUuid: node1);
       await syncService.enqueue(type: 'update_node', nodeUuid: node1);
@@ -505,6 +507,7 @@ void main() {
       );
       await syncService.setWorkspaceId(workspaceId);
       syncService.workspaceKey = testWireKey;
+      await seedCachedNode(database, uuid: node1);
 
       await syncService.enqueue(type: 'delete', nodeUuid: node1);
 

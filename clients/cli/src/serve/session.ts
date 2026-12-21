@@ -76,7 +76,7 @@ export interface BridgeSession {
   readonly local: LocalWorkspace;
   /** FTS over the local derived store, filtered to the source class family. */
   searchSources(query: string, limit?: number): SearchResultItem[];
-  close(): void;
+  close(): Promise<void>;
 }
 
 export async function openBridgeSession(options: BridgeSessionOptions): Promise<BridgeSession> {
@@ -99,7 +99,15 @@ export async function openBridgeSession(options: BridgeSessionOptions): Promise<
       // serves the last synced projection (Word works with no network).
       bestEffortSync: true,
       onWarning: options.onWarning,
-    });
+        writeBarrier: false,
+});
+    // Realtime acceleration for the long-lived session (best-effort): remote
+    // frames apply live, so REST reads after a write converge without polls.
+    try {
+      local.engine?.startRealtime();
+    } catch {
+      // No realtime transport on this deployment — HTTP catch-up covers gaps.
+    }
   } catch (error) {
     releaseServeLock(lockPath);
     throw error;
@@ -197,14 +205,19 @@ export async function openBridgeSession(options: BridgeSessionOptions): Promise<
       }
       return results;
     },
-    close() {
+    async close(): Promise<void> {
       // Idempotent: a double close must not delete a lock a fresh bridge on
       // the same store has since acquired.
       if (closed) return;
       closed = true;
       clearInterval(syncTimer);
-      local.close();
-      releaseServeLock(lockPath);
+      try {
+        // Long-lived servers report acknowledgements through their own APIs
+        // (submitOps savedIds, REST responses) — no close-time barrier.
+        await local.close();
+      } finally {
+        releaseServeLock(lockPath);
+      }
     },
   };
 }

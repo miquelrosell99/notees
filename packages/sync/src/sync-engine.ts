@@ -38,6 +38,7 @@ import {
 import { detectConflicts, type SyncConflict } from "./conflicts.js";
 import { summarizeAppliedChanges, summarizeEnvelopes, mergeChangeInfo, type BatchChangeInfo } from "./change-info.js";
 import {
+  FreshnessError,
   PrunedRebuildSkippedError,
   RemotePullHaltError,
   SnapshotCheckpointError,
@@ -406,9 +407,18 @@ interface PushAccumulator {
  * explicit sync-now, workflow action audit) check `outcome.acknowledgedIds`
  * and `outcome.success` rather than treating local intent as saved.
  */
+export interface FreshnessTarget {
+  restoreEpoch: number;
+  latestSeq: number;
+  verifiedAtSeq: number;
+}
+
 export async function runPushForAck(engine: SyncEngine): Promise<SyncPushOutcome> {
   try {
-    return await engine.push();
+    // The ack barrier force-drains: a write that just failed with a fresh
+    // backoff must still be attempted now — the command's exit code reports
+    // THIS command's relay acknowledgement, not a future retry's.
+    return await engine.push(undefined, { force: true });
   } catch (error) {
     const err = asError(error);
     const attached = getPushOutcomeFromError(error) ?? engine.getLastPushOutcome();
@@ -993,10 +1003,10 @@ export class SyncEngine {
    * non-auth/non-429 4xx failures bisect recursively in order, quarantining
    * ONLY individually rejected singletons.
    */
-  push(onProgress?: (progress: SyncPushProgress) => void): Promise<SyncPushOutcome> {
+  push(onProgress?: (progress: SyncPushProgress) => void, options: { force?: boolean } = {}): Promise<SyncPushOutcome> {
     this.pushAgain = true;
     if (this.inFlightPush !== null) return this.inFlightPush;
-    const flight = this.runPushLoop(onProgress)
+    const flight = this.runPushLoop(onProgress, options)
       .catch((error: unknown) => {
         this.outbox.releaseInFlight();
         const err = asError(error);
@@ -1012,7 +1022,7 @@ export class SyncEngine {
     return flight;
   }
 
-  private async runPushLoop(onProgress?: (progress: SyncPushProgress) => void): Promise<SyncPushOutcome> {
+  private async runPushLoop(onProgress?: (progress: SyncPushProgress) => void, options: { force?: boolean } = {}): Promise<SyncPushOutcome> {
     const acknowledgedIds: string[] = [];
     const ackSet = new Set<string>();
     const quarantinedThisRun: string[] = [];
@@ -1042,7 +1052,7 @@ export class SyncEngine {
     try {
       do {
         this.pushAgain = false;
-        const due = this.outbox.due(this.now());
+        const due = this.outbox.due(this.now(), { ignoreRetryBackoff: options.force === true });
         if (due.length === 0) break;
         dueTarget = Math.max(dueTarget, sentTotal + due.length);
         for (let i = 0; i < due.length; ) {
@@ -1056,7 +1066,7 @@ export class SyncEngine {
           await this.sendChunkWithBisection(chunk, acc, onProgress);
         }
         passes += 1;
-      } while ((this.pushAgain || this.outbox.due(this.now()).length > 0) && passes < MAX_PUSH_PASSES);
+      } while ((this.pushAgain || this.outbox.due(this.now(), { ignoreRetryBackoff: options.force === true }).length > 0) && passes < MAX_PUSH_PASSES);
     } catch (error) {
       const partial = this.buildPushOutcome({
         acknowledgedIds,
@@ -2398,6 +2408,126 @@ export class SyncEngine {
     });
     this.inFlightSync = tracked;
     return tracked;
+  }
+
+  // --- freshness barriers (verified read/write planning boundaries) -----------------
+
+  /**
+   * Barrier target: the stable `(restoreEpoch, latestSeq)` observed at the
+   * relay and the local cursor that satisfied it. `verifiedAtSeq` is the
+   * cursorSeq the barrier achieved (callers thread it into read responses).
+   */
+  async ensureFresh(options: { metaPolls?: number; pollDelayMs?: number; maxRounds?: number } = {}): Promise<FreshnessTarget> {
+    const metaPolls = Math.max(1, options.metaPolls ?? 2);
+    const pollDelayMs = Math.max(0, options.pollDelayMs ?? 25);
+    const maxRounds = Math.max(1, options.maxRounds ?? 3);
+    let lastMeta: SnapshotMeta | null = null;
+    for (let round = 0; round < maxRounds; round++) {
+      // Epoch/head stability: the barrier target must not move underneath
+      // the verification — read the meta `metaPolls` times and require an
+      // identical (restoreEpoch, latestSeq) pair before pulling.
+      let stable: { restoreEpoch: number; latestSeq: number } | null = null;
+      for (let poll = 0; poll < metaPolls; poll++) {
+        const meta = await this.transport.getSnapshotMeta();
+        lastMeta = meta;
+        const candidate = { restoreEpoch: meta.restoreEpoch ?? 0, latestSeq: meta.latestSeq ?? 0 };
+        if (stable !== null && (stable.restoreEpoch !== candidate.restoreEpoch || stable.latestSeq !== candidate.latestSeq)) {
+          stable = null;
+          break;
+        }
+        stable = candidate;
+        if (poll + 1 < metaPolls && pollDelayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, pollDelayMs));
+        }
+      }
+      if (stable === null) continue;
+      await this.pull();
+      const health = this.getProjectionHealth(stable.latestSeq);
+      if (health === "fresh" && this.cursorSeq >= stable.latestSeq && this.restoreEpoch === stable.restoreEpoch) {
+        return { restoreEpoch: stable.restoreEpoch, latestSeq: stable.latestSeq, verifiedAtSeq: this.cursorSeq };
+      }
+    }
+    const health = this.getProjectionHealth(lastMeta?.latestSeq ?? undefined);
+    throw new FreshnessError(
+      health,
+      {
+        cursorSeq: this.cursorSeq,
+        latestSeq: lastMeta?.latestSeq ?? this.cursorSeq,
+        restoreEpoch: this.restoreEpoch,
+        observedRestoreEpoch: this.lastObservedRestoreEpoch,
+        pendingDependencyCount: this.getPendingDependencyCount(),
+        remoteQuarantinedCount: this.getRemoteQuarantinedCount(),
+      },
+      `freshness barrier failed: projection health is ${health} at relay head ${lastMeta?.latestSeq ?? "unknown"}`,
+    );
+  }
+
+  /**
+   * Synchronous read critical section: asserts the projection is `fresh`
+   * (optionally at an explicit barrier target) BEFORE running `work`. The
+   * callback MUST NOT perform network I/O — it is the critical section the
+   * barrier protects; any await inside can observe post-barrier state.
+   */
+  withFreshRead<T>(work: () => T, target?: FreshnessTarget): T {
+    const health = this.getProjectionHealth(target?.latestSeq);
+    if (health !== "fresh") {
+      throw new FreshnessError(
+        health,
+        {
+          cursorSeq: this.cursorSeq,
+          latestSeq: target?.latestSeq ?? this.lastObservedHeadSeq ?? this.cursorSeq,
+          restoreEpoch: this.restoreEpoch,
+          observedRestoreEpoch: this.lastObservedRestoreEpoch,
+          pendingDependencyCount: this.getPendingDependencyCount(),
+          remoteQuarantinedCount: this.getRemoteQuarantinedCount(),
+        },
+        `fresh read refused: projection health is ${health}`,
+      );
+    }
+    if (target !== undefined && (this.cursorSeq < target.latestSeq || this.restoreEpoch !== target.restoreEpoch)) {
+      throw new FreshnessError(
+        "behind",
+        {
+          cursorSeq: this.cursorSeq,
+          latestSeq: target.latestSeq,
+          restoreEpoch: this.restoreEpoch,
+          observedRestoreEpoch: this.lastObservedRestoreEpoch,
+          pendingDependencyCount: this.getPendingDependencyCount(),
+          remoteQuarantinedCount: this.getRemoteQuarantinedCount(),
+        },
+        "fresh read refused: cursor/epoch moved past the barrier target",
+      );
+    }
+    return work();
+  }
+
+  /** Enqueue a locally-authored envelope: durable outbox row + local echo. */
+  submitLocal(envelope: Envelope): void {
+    this.enqueue(envelope);
+    this.reportOutboxCounts();
+  }
+
+  /**
+   * Author → relay-acknowledgement seam for imperative tools: submits every
+   * envelope locally, pushes until the relay acknowledges (or the outcome is
+   * deterministic), and optionally throws when unacknowledged intent remains.
+   */
+  async submitAndAwaitAck(
+    envelopes: Envelope | readonly Envelope[],
+    options: { requireAcked?: boolean } = {},
+  ): Promise<SyncPushOutcome & { verified: boolean }> {
+    const list = Array.isArray(envelopes) ? [...envelopes] : [envelopes];
+    for (const envelope of list) this.submitLocal(envelope);
+    const outcome = await runPushForAck(this);
+    const verified = outcome.success;
+    if (options.requireAcked !== false && !verified) {
+      const error = new Error(
+        outcome.error?.message ?? `push did not acknowledge ${outcome.pendingIds.length} envelope(s)`,
+      ) as Error & { pushOutcome?: SyncPushOutcome };
+      error.pushOutcome = outcome;
+      throw error;
+    }
+    return { ...outcome, verified };
   }
 
   /**

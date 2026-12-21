@@ -119,8 +119,10 @@ export class FakeRelay {
 
     const responder = this.responders.find((r) => r.method === method && r.pattern.test(url.pathname));
     if (responder !== undefined) {
+      if (url.pathname === "/api/relay/v2/batch") console.error("FAKE-RELAY responder hit:", responder.status);
       return this.json(responder.body(url), responder.status);
     }
+    if (url.pathname === "/api/relay/v2/batch") console.error("FAKE-RELAY default batch handler");
 
     if (method === "GET" && /^\/api\/workspaces\/[^/]+\/keys$/.test(url.pathname)) {
       const custody = await buildFakeCustody();

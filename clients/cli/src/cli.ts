@@ -31,6 +31,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { FreshnessError } from "@notees/sync";
 import { createHash, randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -108,13 +109,15 @@ import { parseCslJson } from "./csl-json.js";
 import { parseKoreaderSidecar } from "./koreader.js";
 import { CliError, EXIT } from "./exit-codes.js";
 import {
+  dryRunPropertySet,
   executeBatchPropertySet,
   executeSinglePropertySet,
   parseSlotIndex,
   prevalidateBatchStructure,
+  valueShapeHintFor,
   type PropertySchemaDetail,
 } from "./property-write.js";
-import { ensureAccountPrivateSeed, openLocalWorkspace, probeMachineCustody, type KeySource, type LocalWorkspace } from "./local-workspace.js";
+import { ensureAccountPrivateSeed, mapSyncError, openLocalWorkspace, probeMachineCustody, type KeySource, type LocalWorkspace } from "./local-workspace.js";
 import {
   createSharedSpace,
   openSharedSpaceById,
@@ -173,6 +176,12 @@ interface GlobalOptions {
   key?: string;
   workspace?: string;
   profile?: string;
+  /** Queue local writes without pushing (durable outbox; no relay-ack barrier). */
+  offline?: boolean;
+  /** Verify the projection against the live relay head up front (`verifiedAtSeq` reported). */
+  live?: boolean;
+  /** Allow reads on a non-fresh projection instead of failing the barrier. */
+  allowDegraded?: boolean;
 }
 
 interface CommandContext {
@@ -189,6 +198,8 @@ interface CommandContext {
    * for a sync cycle.
    */
   local(): Promise<LocalWorkspace>;
+  /** Barrier target from the most recent `ensureFresh`/`--live` verification (for `verifiedAtSeq`). */
+  freshTarget?: import("@notees/sync").FreshnessTarget;
 }
 
 /** Surface a failed best-effort push without failing the (locally durable) write. */
@@ -196,6 +207,37 @@ async function warnIfPushPending(ctx: CommandContext, local: LocalWorkspace): Pr
   if (local.pushWarning !== null) {
     ctx.io.stderr.write(`warning: ${local.pushWarning} — the write is saved locally and will sync on the next successful \`notees sync\`\n`);
   }
+}
+
+/**
+ * Read-side freshness barrier for content reads: verifies the projection is
+ * `fresh` at the observed relay head before the read. Skipped for `--offline`
+ * and `--allow-degraded` (degraded reads proceed against the local store);
+ * `--live` already barriered at session open and reports `verifiedAtSeq`.
+ */
+async function ensureReadFresh(ctx: CommandContext, local: LocalWorkspace): Promise<void> {
+  if (ctx.opts.offline === true || ctx.opts.allowDegraded === true || ctx.opts.live === true) return;
+  try {
+    ctx.freshTarget = await local.ensureFresh();
+  } catch (error) {
+    throw error instanceof FreshnessError ? mapFreshnessFailure(error) : mapSyncError(error, ctx.client.server);
+  }
+}
+
+/** Freshness barrier failures become exit-1 domain errors with structured health detail. */
+function mapFreshnessFailure(error: FreshnessError): CliError {
+  return new CliError(
+    EXIT.domain,
+    `local projection is not fresh (health: ${error.health}) — run \`notees sync\` to heal, or re-read with --allow-degraded`,
+    {
+      projectionHealth: error.health,
+      cursorSeq: error.detail.cursorSeq,
+      latestSeq: error.detail.latestSeq,
+      restoreEpoch: error.detail.restoreEpoch,
+      pendingDependencyCount: error.detail.pendingDependencyCount,
+      remoteQuarantinedCount: error.detail.remoteQuarantinedCount,
+    },
+  );
 }
 
 /**
@@ -387,9 +429,11 @@ async function objectGet(
 ): Promise<void> {
   const format = parseContentFormat(options.format);
   const local = await ctx.local();
+  await ensureReadFresh(ctx, local);
   const body = await local.getObjectFresh(id);
   const object = withRenderedContent(local, body.object, format);
   const machine = {
+    ...(ctx.freshTarget !== undefined ? { verifiedAtSeq: ctx.freshTarget.verifiedAtSeq } : {}),
     object: options.groupBySchema === true ? { ...object, propertiesBySchema: groupPropertiesBySchema(object) } : object,
   };
   const wantsJson = ctx.opts.json === true || ctx.io.isTty !== true;
@@ -577,7 +621,18 @@ async function objectCreate(ctx: CommandContext, options: {
   stdin?: boolean;
   icon?: string;
   color?: string;
+  ifAbsent?: boolean;
+  ignoreCase?: boolean;
 }): Promise<void> {
+  if (options.ifAbsent === true) {
+    const classScope = options.class !== undefined && options.class.length > 0;
+    if (!classScope && options.parent === undefined) {
+      failUsage("object create --if-absent requires a collision scope: --parent <id> and/or --class <id> (without a scope a workspace-wide title match is too dangerous)");
+    }
+    if (options.name === undefined || options.name.length === 0) {
+      failUsage("object create --if-absent requires --name <title> (the exact flattened title to match)");
+    }
+  }
   let body: Record<string, unknown> = {};
   if (options.stdin === true) {
     if (options.contentFile !== undefined || options.contentStdin === true || options.content !== undefined) {
@@ -598,6 +653,56 @@ async function objectCreate(ctx: CommandContext, options: {
     failUsage(`--id expects a UUID (got "${options.id}")`);
   }
   const local = await ctx.local();
+  if (options.ifAbsent === true) {
+    // Freshness barrier on the read phase: the absence decision must be made
+    // against a verified head, never a stale projection (a stale empty read
+    // is precisely what turns --if-absent into a duplicate creator).
+    await ensureReadFresh(ctx, local);
+    const name = options.name!;
+    const classIds = options.class ?? [];
+    // Scope listing WITHOUT the FTS `q` path: exact flattened-title matching
+    // must not depend on tokenization (a punctuation-heavy title can escape
+    // the FTS index and falsely read as absence → duplicate creation). The
+    // listing is active-only (live nodes; trashed rows never match).
+    const listing = local.listObjects({
+      ...(options.parent !== undefined ? { parent: options.parent } : {}),
+      // A single-class scope narrows the SQL; a multi-class scope filters
+      // membership exactly below.
+      ...(classIds.length === 1 ? { class: classIds[0]! } : {}),
+      limit: 10_000,
+    });
+    const wanted = options.ignoreCase === true ? name.toLowerCase() : name;
+    const matches = listing.objects.filter((object) => {
+      if (typeof object.name !== "string") return false;
+      const candidate = options.ignoreCase === true ? object.name.toLowerCase() : object.name;
+      if (candidate !== wanted) return false;
+      if (classIds.length > 0) {
+        const carried = Array.isArray(object.classIds) ? object.classIds : [];
+        if (!classIds.every((id) => carried.includes(id))) return false;
+      }
+      if (options.parent !== undefined && object.parentId !== options.parent) return false;
+      return true;
+    });
+    if (matches.length > 1) {
+      const candidates = matches.map((match) => ({
+        id: match.id,
+        parentId: match.parentId ?? null,
+        classIds: Array.isArray(match.classIds) ? match.classIds : [],
+        name: match.name ?? null,
+      }));
+      throw new CliError(
+        EXIT.conflict,
+        `object create --if-absent: ${matches.length} live objects titled "${name}" in scope — refusing to pick one silently (see details.candidates)`,
+        { candidates },
+      );
+    }
+    if (matches.length === 1) {
+      const existing = matches[0]!;
+      // Zero ops enqueued — the existing object is returned as-is.
+      emit(ctx, `${String(existing.id)}\n`, { id: existing.id, created: false, object: existing });
+      return;
+    }
+  }
   const created = await local.createObject(
     { ...body, ...buildCreateBody(options), ...(contentAst !== undefined ? { contentAst } : {}) },
   );
@@ -609,12 +714,12 @@ async function objectCreate(ctx: CommandContext, options: {
       ...(options.color !== undefined ? { color: options.color } : {}),
     });
     await warnIfPushPending(ctx, local);
-    emit(ctx, `${created.id}\n`, { id: created.id, object: refreshed.object });
+    emit(ctx, `${created.id}\n`, { id: created.id, object: refreshed.object, ...(options.ifAbsent === true ? { created: true } : {}) });
     return;
   }
   await warnIfPushPending(ctx, local);
   // Non-json prints the new id only (script-friendly).
-  emit(ctx, `${created.id}\n`, created);
+  emit(ctx, `${created.id}\n`, { ...created, ...(options.ifAbsent === true ? { created: true } : {}) });
 }
 
 /**
@@ -743,6 +848,7 @@ async function objectChildren(ctx: CommandContext, id: string, options: {
 }): Promise<void> {
   const format = parseContentFormat(options.format);
   const local = await ctx.local();
+  await ensureReadFresh(ctx, local);
   const body = await local.getChildrenFresh(id);
   const all = body.children;
   if (options.count === true) {
@@ -1015,6 +1121,122 @@ async function objectUpdate(ctx: CommandContext, id: string, options: {
   const updated = await local.updateObject(id, body);
   await warnIfPushPending(ctx, local);
   emit(ctx, `${JSON.stringify(updated.object, null, 2)}\n`, updated, { jsonWhenPiped: true });
+}
+
+/**
+ * `notees object update --batch --stdin` — bulk field updates from a JSON
+ * array of `{ id | objectId, name?, content?, contentAst?, isEmbedded?, icon?, color? }`.
+ * Every entry is structurally pre-validated (exit 2 BEFORE ANY write — record
+ * shape, id presence, content grammar, field typing); valid entries then
+ * apply SEQUENTIALLY through the session write queue (input order preserved;
+ * `--jobs` governs validation/lookup parallelism only, never concurrent
+ * writes) and push ONCE at the end. Failure model matches `object create
+ * --batch` / `property set --batch`: per-item `failures` collected, exit 1
+ * when any fail unless `--stop-on-error` (later items marked skipped).
+ * All-or-nothing subtree builds remain `notees import tree`.
+ */
+async function objectUpdateBatch(ctx: CommandContext, options: {
+  jobs?: string;
+  stopOnError?: boolean;
+}): Promise<void> {
+  const raw = await readStdin(ctx.io);
+  let entries: unknown[];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) throw new Error("not an array");
+    entries = parsed;
+  } catch {
+    throw new CliError(EXIT.usage, "--batch expects a JSON array of { id | objectId, ...update fields } on stdin");
+  }
+  if (entries.length === 0) failUsage("--batch expects a non-empty JSON array");
+
+  // Structural pre-validation — any malformed entry exits 2 with zero writes.
+  const plans: { index: number; id: string; body: Record<string, unknown> }[] = [];
+  entries.forEach((entry, index) => {
+    if (!isRecord(entry)) failUsage(`--batch entry ${index} is not a JSON object`);
+    const id = typeof entry.id === "string" && entry.id.length > 0
+      ? entry.id
+      : typeof entry.objectId === "string" && entry.objectId.length > 0
+        ? entry.objectId
+        : undefined;
+    if (id === undefined) failUsage(`--batch entry ${index} requires a non-empty "id" (or "objectId")`);
+    const body: Record<string, unknown> = {};
+    if (entry.name !== undefined) {
+      if (typeof entry.name !== "string") failUsage(`--batch entry ${index}: "name" must be a string`);
+      if (entry.content !== undefined || entry.contentAst !== undefined) {
+        failUsage(`--batch entry ${index}: "name" and "content"/"contentAst" are mutually exclusive (--name becomes one text token; content carries the whole contentAst)`);
+      }
+      body.contentAst = [{ type: "text", text: entry.name }];
+    }
+    if (entry.content !== undefined && entry.contentAst !== undefined) {
+      failUsage(`--batch entry ${index}: "content" and "contentAst" are mutually exclusive`);
+    }
+    if (entry.contentAst !== undefined) {
+      assertContentAst(entry.contentAst, `--batch entry ${index} contentAst`);
+      body.contentAst = entry.contentAst;
+    }
+    if (entry.content !== undefined) {
+      if (typeof entry.content !== "string") failUsage(`--batch entry ${index}: "content" must be a JSON string of the contentAst token array`);
+      body.contentAst = parseContentAstOption(entry.content, `--batch entry ${index} content`);
+    }
+    if (entry.isEmbedded !== undefined) {
+      if (typeof entry.isEmbedded !== "boolean") failUsage(`--batch entry ${index}: "isEmbedded" must be a boolean`);
+      body.isEmbedded = entry.isEmbedded;
+    }
+    if (entry.icon !== undefined) {
+      if (typeof entry.icon !== "string") failUsage(`--batch entry ${index}: "icon" must be a string`);
+      body.icon = entry.icon;
+    }
+    if (entry.color !== undefined) {
+      if (typeof entry.color !== "string") failUsage(`--batch entry ${index}: "color" must be a string (preset token or #RRGGBB; "none" clears)`);
+      body.color = entry.color.toLowerCase() === "none" ? null : entry.color;
+    }
+    if (Object.keys(body).length === 0) {
+      failUsage(`--batch entry ${index} carries no update fields (one of: name, content, contentAst, isEmbedded, icon, color)`);
+    }
+    plans.push({ index, id, body });
+  });
+
+  const jobs = Number.parseInt(options.jobs ?? "8", 10);
+  if (!Number.isInteger(jobs) || jobs < 1 || jobs > 32) failUsage("--jobs must be an integer between 1 and 32");
+
+  const local = await ctx.local();
+  const updated: { index: number; id: string }[] = [];
+  const failures: { index: number; error: string }[] = [];
+  let stopped = false;
+  for (const plan of plans) {
+    if (stopped) {
+      failures.push({ index: plan.index, error: "skipped (--stop-on-error)" });
+      continue;
+    }
+    try {
+      await local.updateObject(plan.id, plan.body, { push: false });
+      updated.push({ index: plan.index, id: plan.id });
+    } catch (error) {
+      failures.push({ index: plan.index, error: error instanceof Error ? error.message : String(error) });
+      if (options.stopOnError === true) stopped = true;
+    }
+  }
+  await local.push();
+
+  const ids = updated.map((entry) => entry.id);
+  const machine = {
+    updated: ids.length,
+    ids,
+    failures: [...failures].sort((a, b) => a.index - b.index),
+  };
+  emit(ctx, ids.map((entryId) => `${entryId}\n`).join(""), machine);
+  if (failures.length > 0) {
+    const detail = machine.failures
+      .slice(0, 5)
+      .map((failure) => `#${failure.index}: ${failure.error}`)
+      .join("; ");
+    throw new CliError(
+      EXIT.domain,
+      `--batch: ${failures.length}/${entries.length} failed (${detail}${failures.length > 5 ? "; …" : ""})`,
+      machine,
+    );
+  }
 }
 
 /**
@@ -1296,6 +1518,7 @@ async function objectList(ctx: CommandContext, options: {
   let cursor = options.cursor;
   let nextCursor: string | null | undefined;
   const local = await ctx.local();
+  await ensureReadFresh(ctx, local);
   do {
     const body = await local.listObjects({ ...pageParams, ...(cursor !== undefined ? { cursor } : {}) });
     objects.push(...(body.objects as unknown as Array<Record<string, unknown>>));
@@ -1303,7 +1526,9 @@ async function objectList(ctx: CommandContext, options: {
     cursor = body.nextCursor ?? undefined;
   } while (options.all === true && cursor !== undefined);
   const renderedObjects = format !== undefined ? objects.map((object) => withRenderedContent(local, object, format)) : objects;
-  const machine = { objects: renderedObjects, nextCursor: options.all === true ? null : (nextCursor ?? null) };
+  const machine = {
+    ...(ctx.freshTarget !== undefined ? { verifiedAtSeq: ctx.freshTarget.verifiedAtSeq } : {}),
+    ...(ctx.freshTarget !== undefined ? { verifiedAtSeq: ctx.freshTarget.verifiedAtSeq } : {}), objects: renderedObjects, nextCursor: options.all === true ? null : (nextCursor ?? null) };
   if (format !== undefined && ctx.opts.json !== true) {
     emit(ctx, renderedBlocks(renderedObjects), machine);
     return;
@@ -1325,6 +1550,7 @@ async function search(ctx: CommandContext, queryText: string, options: { isClass
   // fail loud (exit 2) with the parser's message — never silently degraded
   // to a text search.
   const local = await ctx.local();
+  await ensureReadFresh(ctx, local);
   // Projection-readiness advisory (the reindex-observability slice): while
   // the server's derived projection rebuilds, freshly synced stores answer
   // incompletely — say so on stderr, never block the search.
@@ -1348,16 +1574,18 @@ async function search(ctx: CommandContext, queryText: string, options: { isClass
       ...(options.isClass !== undefined ? { isClass: options.isClass } : {}),
       ...(options.isEmbedded !== undefined ? { isEmbedded: options.isEmbedded } : {}),
     });
-    emit(ctx, `${JSON.stringify(body, null, 2)}\n`, body);
+    const machine = { ...body, ...(ctx.freshTarget !== undefined ? { verifiedAtSeq: ctx.freshTarget.verifiedAtSeq } : {}) };
+    emit(ctx, `${JSON.stringify(machine, null, 2)}\n`, machine);
     return;
   }
   const ast = await compileQueryLanguage(ctx, queryText, local);
   const body = (await local.runQueryAst(ast)) as { ids: string[]; rows: SearchRow[] };
   const rows = body.rows ?? [];
+  const machine = { ...body, ...(ctx.freshTarget !== undefined ? { verifiedAtSeq: ctx.freshTarget.verifiedAtSeq } : {}) };
   const human = rows.length === 0
     ? "no results\n"
     : `${rows.map((row) => `${row.name ?? row.id}  (${renderKindLabel(row)})`).join("\n")}\n`;
-  emit(ctx, human, body);
+  emit(ctx, human, machine);
 }
 
 interface SearchRow {
@@ -2401,6 +2629,8 @@ async function syncStatus(ctx: CommandContext): Promise<void> {
     storeDir: join(dirname(ctx.statePath), "stores"),
     statePath: ctx.statePath,
     stateKey: ctx.stateKey,
+    // `sync status` is a non-mutating report — it never owns the write-ack barrier.
+    writeBarrier: false,
   });
   try {
     const stats = await session.serverStats();
@@ -2430,7 +2660,7 @@ async function syncStatus(ctx: CommandContext): Promise<void> {
       machine,
     );
   } finally {
-    session.close();
+    await session.close();
   }
 }
 
@@ -2482,7 +2712,7 @@ async function syncOnce(ctx: CommandContext): Promise<void> {
       machine,
     );
   } finally {
-    session.close();
+    await session.close();
   }
 }
 
@@ -2518,7 +2748,7 @@ async function runServe(ctx: CommandContext, options: {
         ),
     });
   } catch (error) {
-    session.close();
+    await session.close();
     throw error;
   }
   if (config.tokenFile !== undefined) {
@@ -2526,13 +2756,13 @@ async function runServe(ctx: CommandContext, options: {
       writeFileSync(config.tokenFile, `${bridge.token}\n`, { mode: 0o600 });
     } catch (error) {
       await bridge.close();
-      session.close();
+      await session.close();
       throw error;
     }
   }
   const shutdown = async (): Promise<void> => {
     await bridge.close();
-    session.close();
+    await session.close();
   };
   process.once("SIGINT", () => void shutdown().finally(() => process.exit(0)));
   process.once("SIGTERM", () => void shutdown().finally(() => process.exit(0)));
@@ -3086,7 +3316,7 @@ async function objectPropertySet(
   id: string,
   schemaRef: string,
   value: string | undefined,
-  options: { idx?: string; force?: boolean; valueFile?: string; valueStdin?: boolean; rawValue?: boolean; offline?: boolean },
+  options: { idx?: string; force?: boolean; valueFile?: string; valueStdin?: boolean; rawValue?: boolean; dryRun?: boolean },
 ): Promise<void> {
   const fileValue = options.valueFile !== undefined || options.valueStdin === true;
   if (fileValue && value !== undefined) failUsage("positional <value> and --value-file/--value-stdin are mutually exclusive");
@@ -3105,6 +3335,30 @@ async function objectPropertySet(
   }
 
   const local = await ctx.local();
+  // --dry-run: the SAME pure value shape/scope/select validation the real
+  // write runs (zero writes: no enqueue, no push, no table mutation); an
+  // invalid value throws the exact real CliError shape so callers get
+  // identical messages without write-then-fail pollution.
+  if (options.dryRun === true) {
+    const outcome = dryRunPropertySet(local, {
+      objectId: id,
+      schemaId: schema.id,
+      schemaName: schema.name,
+      detail,
+      rawValue: parsed,
+      idx,
+      force: options.force === true,
+      prepareValue: preparePropertySetValue,
+    });
+    emit(
+      ctx,
+      `${JSON.stringify(outcome, null, 2)}\n`,
+      { ...outcome, dryRun: true },
+      { jsonWhenPiped: true },
+    );
+    return;
+  }
+  if (ctx.opts.offline === true) local.optOutWriteBarrier();
   const outcome = await executeSinglePropertySet(local, {
     objectId: id,
     schemaId: schema.id,
@@ -3113,7 +3367,7 @@ async function objectPropertySet(
     rawValue: parsed,
     idx,
     force: options.force === true,
-    offline: options.offline === true,
+    offline: ctx.opts.offline === true,
     prepareValue: preparePropertySetValue,
   });
 
@@ -3205,18 +3459,19 @@ async function objectPropertySetBatch(ctx: CommandContext, options: {
   if (options.atomic === true && options.stopOnError === true) {
     failUsage("--atomic and --stop-on-error are mutually exclusive");
   }
-  if (options.offline === true && options.verifyRemote === true) {
+  if (ctx.opts.offline === true && options.verifyRemote === true) {
     failUsage("--offline and --verify-remote are mutually exclusive");
   }
 
   // Structural + strict-idx pre-validation (throws exit 2 before ANY write).
   const structured = prevalidateBatchStructure(entries);
   const local = await ctx.local();
+  if (ctx.opts.offline === true) local.optOutWriteBarrier();
   const execution = await executeBatchPropertySet(local, structured, entries.length, {
     force: options.force === true,
     stopOnError: options.stopOnError === true,
     atomic: options.atomic === true,
-    offline: options.offline === true,
+    offline: ctx.opts.offline === true,
     verifyRemote: options.verifyRemote === true,
     prepareValue: preparePropertySetValue,
     getDetail: (schemaId) =>
@@ -3435,7 +3690,16 @@ async function propertyList(ctx: CommandContext): Promise<void> {
       : schema.scopeClassIds.map((id) => classNames.get(id) ?? id).join(", "),
     schema.id,
   ]);
-  emit(ctx, `${formatTable([["NAME", "TYPE", "MULTI", "SCOPE", "ID"], ...rows])}\n`, body);
+  // Additive-only: the machine envelope gains a per-schema `valueShape`
+  // discovery hint (accepted value shape per the store validator); the
+  // human table is unchanged.
+  const withHints = {
+    propertySchemas: body.propertySchemas.map((schema) => ({
+      ...schema,
+      valueShape: valueShapeHintFor(schema),
+    })),
+  };
+  emit(ctx, `${formatTable([["NAME", "TYPE", "MULTI", "SCOPE", "ID"], ...rows])}\n`, withHints);
 }
 
 async function propertyGet(ctx: CommandContext, schemaRef: string): Promise<void> {
@@ -3444,10 +3708,11 @@ async function propertyGet(ctx: CommandContext, schemaRef: string): Promise<void
   const local = await ctx.local();
   const body = local.getPropertySchema(schema.id) as unknown as { propertySchema: ApiPropertySchema };
   const eligibleClasses = await resolveEligibleClasses(ctx, body.propertySchema);
+  const valueShape = valueShapeHintFor(body.propertySchema);
   emit(
     ctx,
-    `${JSON.stringify({ ...body.propertySchema, eligibleClasses }, null, 2)}\n`,
-    { ...body, eligibleClasses },
+    `${JSON.stringify({ ...body.propertySchema, eligibleClasses, valueShape }, null, 2)}\n`,
+    { ...body, eligibleClasses, valueShape },
   );
 }
 
@@ -6013,7 +6278,7 @@ function ctxOf(command: Command, options: { allowMissingKey?: boolean } = {}): C
     stateKey,
   });
   let localPromise: Promise<LocalWorkspace> | null = null;
-  return {
+  const ctx: CommandContext = {
     io: (root.getOptionValue("__io") as CliIo | undefined) ?? defaultIo,
     opts,
     client,
@@ -6034,6 +6299,7 @@ function ctxOf(command: Command, options: { allowMissingKey?: boolean } = {}): C
             storeDir: join(dirname(statePath), "stores"),
             statePath,
             stateKey,
+            writeBarrier: opts.offline !== true,
             ...(opts.verbose === true ? { verbose: true } : {}),
             onDiagnostic: (message) => {
               const io = (root.getOptionValue("__io") as CliIo | undefined) ?? defaultIo;
@@ -6044,12 +6310,22 @@ function ctxOf(command: Command, options: { allowMissingKey?: boolean } = {}): C
               io.stderr.write(`warn: ${message}\n`);
             },
           });
+          if (opts.live === true) {
+            try {
+              ctx.freshTarget = await session.ensureFresh();
+            } catch (error) {
+              throw error instanceof FreshnessError
+                ? mapFreshnessFailure(error)
+                : mapSyncError(error, ctx.client.server);
+            }
+          }
           return session;
         })();
       }
       return localPromise;
     },
   };
+  return ctx;
 }
 
 // --- auth --------------------------------------------------------------------
@@ -6282,7 +6558,7 @@ async function unlockWorkspace(
     }
     return { workspaceId, keySource: session.keySource };
   } finally {
-    session.close();
+    await session.close();
   }
 }
 
@@ -6728,6 +7004,9 @@ function buildProgram(): Command {
     .option("--server <url>", "server base URL (env NOTEES_SERVER, else `notees config set server`; required if neither)")
     .option("--key <credential>", "operator key, user API key, or session token (env NOTEES_API_KEY)")
     .option("--workspace <name|id>", "workspace for the object API (env NOTEES_WORKSPACE, else `notees config set workspace`; default: the server's default workspace)", undefined)
+    .option("--offline", "queue local writes without pushing them (durable outbox; no relay-ack barrier)", false)
+    .option("--live", "verify the local projection against the live relay head before reading (reports verifiedAtSeq)", false)
+    .option("--allow-degraded", "allow reads on a non-fresh projection instead of failing the freshness barrier", false)
     .option("--profile <name>", "profile name for local state", "default")
     .exitOverride();
 
@@ -6776,9 +7055,12 @@ function buildProgram(): Command {
     .option("--batch", "read a JSON array of create bodies from stdin and create them all (see --jobs)", false)
     .option("--jobs <n>", "batch concurrency 1–32 (default 8; entries under one parent always stay in order)", "8")
     .option("--stop-on-error", "batch: abort the remaining entries on the first failure", false)
-    .action(async (options: { batch?: boolean; stdin?: boolean; jobs?: string; stopOnError?: boolean } & object, command: Command) => {
+    .option("--if-absent", "find-or-create by exact --name within the --parent/--class scope (requires one of them): 0 matches → create and report created:true; 1 → the existing id with created:false and zero ops; more → exit 4 conflict listing details.candidates (never picks one silently; non-json still prints the bare id)", false)
+    .option("--ignore-case", "--if-absent: match titles case-insensitively (default is exact case-sensitive match)", false)
+    .action(async (options: { batch?: boolean; stdin?: boolean; jobs?: string; stopOnError?: boolean; ifAbsent?: boolean; ignoreCase?: boolean } & object, command: Command) => {
       if (options.batch === true) {
         if (options.stdin === true) failUsage("--batch and --stdin are mutually exclusive");
+        if (options.ifAbsent === true) failUsage("--if-absent applies to single-object create, not --batch");
         await objectCreateBatch(ctxOf(command), options);
         return;
       }
@@ -6826,6 +7108,7 @@ function buildProgram(): Command {
         "LWW drop into a different value exits 4 with reason=lww_ignored; push failure exits non-zero with details.outbox and details.acknowledged=false; --offline queues locally (exit 0, acknowledged:false, verified:'local'). " +
         "Select schemas take an option id or label (labels resolve to option ids; unmatched fails loud unless --force stores verbatim, warning on stderr). " +
         "Use --value-file <path> or --value-stdin to bypass shell quoting (exact UTF-8, BOM stripped; --raw-value skips JSON parse). " +
+        "--dry-run validates shape/scope/select resolution and prints { valid: true, … } with zero writes (the exact real error on invalid). " +
         "--batch --stdin reads [{objectId, schema, value, idx?}] and pushes ONCE in input causal order (results/results[].ok/results[].acknowledged/results[].verified + verifiedCount/failedCount/failures; exit 0 only when all ok, else 1). " +
         "Batch pre-validation exit-2-before-any-write rule: JSON shape/schema-string/strict-idx errors always exit 2 with zero writes in BOTH modes; unknown/ambiguous schema name, missing node, or invalid value shape exits 2 with zero writes under --atomic, but is collected per item in default mode; --stop-on-error marks later items skipped with aborted:true. --jobs affects validation/lookup only, never concurrent push. --verify-remote pulls once after acks and checks converged slots (adds remoteVerified). Multi-node builds → `notees import tree`",
     )
@@ -6834,14 +7117,14 @@ function buildProgram(): Command {
     .option("--value-file <path>", "read the value from a UTF-8 file instead of the positional argument (JSON-parsed unless --raw-value; mutually exclusive with positional value)")
     .option("--value-stdin", "read the value from stdin instead of the positional argument (mutually exclusive with positional value and --value-file)", false)
     .option("--raw-value", "store the exact file/stdin/argument string without JSON parsing (so JSON-looking paths stay strings)", false)
-    .option("--offline", "explicit durable local queue mode: skip push, report acknowledged:false, verified:'local', exit 0 when local slot verified", false)
+    .option("--dry-run", "validate the value (shape, scope, select resolution) and print { valid: true, objectId, schemaId, idx, value } without writing anything (an invalid value fails with the exact real error)", false)
     .option("--batch", "read a JSON array of {objectId, schema, value, idx?} from stdin and set them verifiably (requires --stdin)", false)
     .option("--stdin", "with --batch: read the entries from stdin", false)
     .option("--jobs <n>", "batch validation/lookup parallelism 1–32 (default 8) — never concurrent push()", "8")
     .option("--atomic", "batch: all-or-nothing local write (any pre-validation failure exits 2 with zero writes; any apply failure rolls back all) — mutually exclusive with --stop-on-error", false)
     .option("--stop-on-error", "batch (default mode): stop at first failing item, mark later items skipped (aborted: true)", false)
     .option("--verify-remote", "after push acks, pull once and re-verify each slot on the converged store (adds remoteVerified; batch only, not with --offline)", false)
-    .action(async (id: string | undefined, schema: string | undefined, value: string | undefined, options: { idx?: string; force?: boolean; valueFile?: string; valueStdin?: boolean; rawValue?: boolean; offline?: boolean; batch?: boolean; stdin?: boolean; jobs?: string; atomic?: boolean; stopOnError?: boolean; verifyRemote?: boolean }, command: Command) => {
+    .action(async (id: string | undefined, schema: string | undefined, value: string | undefined, options: { idx?: string; force?: boolean; valueFile?: string; valueStdin?: boolean; rawValue?: boolean; dryRun?: boolean; offline?: boolean; batch?: boolean; stdin?: boolean; jobs?: string; atomic?: boolean; stopOnError?: boolean; verifyRemote?: boolean }, command: Command) => {
       if (options.batch === true) {
         if (id !== undefined || schema !== undefined || value !== undefined) {
           failUsage("--batch takes no positional arguments (entries come from --stdin)");
@@ -6849,6 +7132,7 @@ function buildProgram(): Command {
         if (options.valueFile !== undefined || options.valueStdin === true || options.rawValue === true) {
           failUsage("--value-file/--value-stdin/--raw-value apply to single property set, not --batch");
         }
+        if (options.dryRun === true) failUsage("--dry-run applies to single property set, not --batch (batch pre-validates every entry before any write)");
         if (options.stdin !== true) failUsage("--batch requires --stdin (the JSON array is read from stdin)");
         await objectPropertySetBatch(ctxOf(command), options);
         return;
@@ -6990,8 +7274,8 @@ function buildProgram(): Command {
       await objectUpsert(ctxOf(command), options);
     });
   object
-    .command("update <id>")
-    .description("update an object")
+    .command("update [id]")
+    .description("update an object (or many: --batch --stdin reads a JSON array of { id | objectId, ...fields })")
     .option("--name <name>", "new name")
     .option(
       "--content <json>",
@@ -7007,7 +7291,19 @@ function buildProgram(): Command {
     .addOption(new Option("--no-isEmbedded", "promote: standalone under the parent (the Page role)"))
     .option("--icon <icon>", "icon")
     .option("--color <color>", "color: preset token (red…gray) or #RRGGBB; 'none' clears")
-    .action(async (id: string, options: { name?: string; isEmbedded?: boolean; icon?: string; color?: string }, command: Command) => {
+    .option("--batch", "read a JSON array of { id | objectId, name?, content?, contentAst?, isEmbedded?, icon?, color? } from stdin and update them all (requires --stdin; entries pre-validate before ANY write — exit 2 on malformed input; per-item failures exit 1 unless --stop-on-error; updates serialize in input order and push once — --jobs is validation-only; all-or-nothing subtree builds → `notees import tree`)", false)
+    .option("--stdin", "with --batch: read the entries from stdin", false)
+    .option("--jobs <n>", "batch validation/lookup parallelism 1–32 (default 8) — never concurrent writes", "8")
+    .option("--stop-on-error", "batch: abort the remaining entries on the first failure", false)
+    .action(async (id: string | undefined, options: { name?: string; isEmbedded?: boolean; icon?: string; color?: string; batch?: boolean; stdin?: boolean; jobs?: string; stopOnError?: boolean }, command: Command) => {
+      if (options.batch === true) {
+        if (id !== undefined) failUsage("object update --batch takes no <id> argument (each entry carries its own id)");
+        if (options.stdin !== true) failUsage("--batch requires --stdin (the JSON array is read from stdin)");
+        await objectUpdateBatch(ctxOf(command), options);
+        return;
+      }
+      if (options.stdin === true) failUsage("--stdin requires --batch (for single updates use --content-stdin)");
+      if (id === undefined) failUsage("object update requires <id> (or --batch --stdin for many)");
       await objectUpdate(ctxOf(command), id, options);
     });
   object
@@ -7546,7 +7842,13 @@ function buildProgram(): Command {
       const ctx = ctxOf(command);
       await runShell({
         client: ctx.client,
-        openLocal: () => ctx.local(),
+        openLocal: async () => {
+          const local = await ctx.local();
+          // The shell reports acknowledgements through submitOps/submitOp
+          // (savedIds/savedCount) — no close-time write barrier here.
+          local.optOutWriteBarrier();
+          return local;
+        },
         io: ctx.io,
         json: ctx.opts.json === true,
         stdin: ctx.io.stdin,
@@ -7659,6 +7961,7 @@ function buildProgram(): Command {
     .action(async (options: { file: string; parent?: string; dryRun?: boolean; skipExisting?: boolean }, command: Command) => {
       const ctx = ctxOf(command);
       const local = await ctx.local();
+      await ensureReadFresh(ctx, local);
       const report = await runTreeImport(local, ctx.io, {
         file: options.file,
         ...(options.parent !== undefined ? { parent: options.parent } : {}),

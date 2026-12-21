@@ -186,13 +186,15 @@ export class Outbox {
    * Pushable entries: pending, or failed whose backoff has elapsed, ordered by
    * (hlc physical, logical, createdAt, id). `in_flight` rows hold an active
    * lease in this process and are excluded unless `includeInFlight` is passed.
+   * `ignoreRetryBackoff` treats every failed row as due (the ack barrier's
+   * force-drain — a fresh failure's backoff must not mask the write).
    */
-  due(now: number, options: { includeInFlight?: boolean } = {}): OutboxEntry[] {
+  due(now: number, options: { includeInFlight?: boolean; ignoreRetryBackoff?: boolean } = {}): OutboxEntry[] {
     const due: InternalEntry[] = [];
     for (const entry of this.entries.values()) {
       if (entry.state === "pending") due.push(entry);
       else if (entry.state === "in_flight" && options.includeInFlight === true) due.push(entry);
-      else if (entry.state === "failed" && entry.nextRetryAt !== null && entry.nextRetryAt <= now) {
+      else if (entry.state === "failed" && (options.ignoreRetryBackoff === true || (entry.nextRetryAt !== null && entry.nextRetryAt <= now))) {
         due.push(entry);
       }
     }

@@ -7,6 +7,8 @@ import 'package:notees/data/repositories/node_repository.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'seed_cached_node.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
@@ -121,6 +123,7 @@ void main() {
     });
 
     test('remove_tag maps to tag.unassign (2026-10-01 registry)', () async {
+      await seedCachedNode(database, uuid: taskUuid);
       await syncService.enqueue(
         type: 'remove_tag',
         nodeUuid: taskUuid,

@@ -715,7 +715,7 @@ export async function runShell(options: ShellOptions): Promise<number> {
   try {
     return await runShellWith(options, local);
   } finally {
-    local.close();
+    await local.close();
   }
 }
 

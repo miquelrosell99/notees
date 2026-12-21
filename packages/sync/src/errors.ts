@@ -73,3 +73,26 @@ export class RemotePullHaltError extends Error {
     this.name = "RemotePullHaltError";
   }
 }
+
+/**
+ * A freshness barrier could not establish `projectionHealth === "fresh"` at
+ * the observed relay head. Carries the failing health plus the structured
+ * detail surfaces need for `error.details` (cursor/head/epoch + counts).
+ */
+export class FreshnessError extends Error {
+  constructor(
+    readonly health: "fresh" | "behind" | "quarantined" | "restoring" | "unavailable",
+    readonly detail: {
+      cursorSeq: number;
+      latestSeq: number;
+      restoreEpoch: number;
+      observedRestoreEpoch: number | null;
+      pendingDependencyCount: number;
+      remoteQuarantinedCount: number;
+    },
+    message: string,
+  ) {
+    super(message);
+    this.name = "FreshnessError";
+  }
+}

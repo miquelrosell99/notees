@@ -16,6 +16,7 @@ import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'test_wire.dart';
+import 'seed_cached_node.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -248,6 +249,7 @@ void main() {
       final service = await buildService(buildDio());
       final repo = NodeRepository(dio: buildDio(), syncService: service);
       const nodeUuid = '20000000-0000-4000-8000-000000000001';
+      await seedCachedNode(database, uuid: nodeUuid);
 
       // Omitted color: only the rename lands, with no color key at all.
       await repo.updateNode(nodeUuid, name: 'Shopping');
@@ -346,6 +348,7 @@ void main() {
     test('archive maps to the v2 tombstone (object.delete permanent:false)',
         () async {
       final service = await buildService(buildDio());
+      await seedCachedNode(database, uuid: '20000000-0000-4000-8000-000000000001');
       await service.enqueue(
         type: 'archive',
         nodeUuid: '20000000-0000-4000-8000-000000000001',

@@ -66,6 +66,110 @@ export interface PropertySchemaDetail {
   options?: Array<{ id: string; label: string }> | null;
 }
 
+/**
+ * Additive `valueShape` discovery hint (`property get` / `property list`):
+ * the accepted wire value per schema type, derived from the SAME shapes the
+ * store validator enforces (`assertValueShapeForType` / `assertScalarShapeForType`),
+ * so a hint can never contradict the validator. `example` carries placeholder
+ * node ids (`<node-uuid>` / `<day-node-uuid>` / `<asset-node-uuid>`) where a
+ * live target is required — substitute a real id before validating.
+ */
+export interface ValueShapeHint {
+  /** The schema type the hint describes. */
+  type: string;
+  /** A value the schema accepts (placeholder ids where a live target is required). */
+  example: unknown;
+  /** Human description of the accepted shape. */
+  notes: string;
+}
+
+export function valueShapeHintFor(schema: {
+  type: string;
+  multi: boolean;
+  options?: Array<{ id: string; label: string }> | null;
+  targetClassFilter?: string[] | null;
+  datePrecision?: string | null;
+}): ValueShapeHint {
+  const firstOptionId = schema.options !== null && schema.options !== undefined && schema.options.length > 0
+    ? schema.options[0]!.id
+    : "<option-id>";
+  const multiNote = schema.multi === true
+    ? "Multi-valued: each write addresses one element — --idx OVERWRITES positional slot n (0-based, LWW; never appends); prefer elementId for concurrent edits."
+    : "Single-valued: --idx must be 0.";
+  switch (schema.type) {
+    case "text":
+      return {
+        type: "text",
+        example: "Plain text value",
+        notes:
+          'A string, or a node reference { "nodeId": "<node-uuid>" } (a typed link — the ref form rides the shape family; ' +
+          "a contentAst token array is NOT a value). " + multiNote,
+      };
+    case "email":
+      return { type: "email", example: "user@example.com", notes: "A string (an email address). " + multiNote };
+    case "number":
+      return {
+        type: "number",
+        example: 42,
+        notes: "A finite JSON number (a numeric string normalizes to a number; the schema's validationRules may bound min/max). " + multiNote,
+      };
+    case "boolean":
+      return { type: "boolean", example: true, notes: "A JSON boolean (true or false). " + multiNote };
+    case "select":
+      return {
+        type: "select",
+        example: firstOptionId,
+        notes:
+          "An option id (a stored option's id; the CLI also resolves an exact option label to its id — " +
+          "anything unmatched fails loud unless --force stores it verbatim). " + multiNote,
+      };
+    case "multi_select":
+      return {
+        type: "multi_select",
+        example: [firstOptionId],
+        notes:
+          "A JSON array of option ids (the CLI resolves exact labels to ids per element; --force stores unmatched elements verbatim). " +
+          multiNote,
+      };
+    case "datetime":
+      return {
+        type: "datetime",
+        example: { nodeId: "<day-node-uuid>" },
+        notes:
+          'A datetime point { "nodeId": "<date-node-uuid>", "time"?: "HH:MM" } or a range ' +
+          '{ "start": slot|null, "end": slot|null } — a bare date-node uuid string also normalizes to a point. ' +
+          '"time" requires a day-precision date anchor, never coarser. ' +
+          (schema.datePrecision != null ? `This schema's precision ceiling is "${schema.datePrecision}". ` : "") +
+          multiNote,
+      };
+    case "object":
+      return {
+        type: "object",
+        example: { nodeId: "<node-uuid>" },
+        notes:
+          'A node reference { "nodeId": "<node-uuid>" }' +
+          (schema.targetClassFilter != null && schema.targetClassFilter.length > 0
+            ? `; the target must carry one of the schema's allowed classes (extends-aware). `
+            : ". ") +
+          multiNote,
+      };
+    case "asset":
+      return {
+        type: "asset",
+        example: { nodeId: "<asset-node-uuid>" },
+        notes: 'A node reference { "nodeId": "<asset-node-uuid>" } pointing at an asset-class node (the type IS the filter). ' + multiNote,
+      };
+    case "image":
+      return {
+        type: "image",
+        example: "https://example.com/image.png",
+        notes: "Stored verbatim (the image type carries no value validation). " + multiNote,
+      };
+    default:
+      return { type: schema.type, example: null, notes: "No shape hint for this type (stored as given). " + multiNote };
+  }
+}
+
 export interface PropertySetPreparedValue {
   value: unknown;
   machineExtra?: Record<string, unknown>;

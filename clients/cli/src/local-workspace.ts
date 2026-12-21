@@ -93,6 +93,8 @@ import {
   type SharedSpaceMirrorCatchUp,
   type SharedSpaceMirrorCursor,
   type WorkspaceKeyring,
+  FreshnessError,
+  type FreshnessTarget,
 } from "@notees/sync";
 
 import { CliError, EXIT } from "./exit-codes.js";
@@ -111,6 +113,14 @@ export interface LocalWorkspaceOptions {
   workspaceId: string;
   /** Directory holding the per-workspace derived stores. */
   storeDir: string;
+  /**
+   * Write-ack barrier: when the session authored envelopes (any verb), a
+   * `close()` first pushes through to relay acknowledgement and fails loud
+   * (durable intent stays queued) when unacknowledged non-quarantined writes
+   * remain. `false` opts out (e.g. `--offline` or explicitly non-mutating
+   * surfaces like `sync status`).
+   */
+  writeBarrier?: boolean;
   /**
    * Directory holding the separate durable outbox SQLite files (outside
    * projection lifetime). Defaults to sibling `<dirname(storeDir)>/outbox`
@@ -751,7 +761,7 @@ async function workspaceCryptoFromMaster(
  * and anything thrown locally (an engine/apply TypeError included) is a
  * domain failure, never misreported as "cannot reach server".
  */
-function mapSyncError(error: unknown, server: string): CliError {
+export function mapSyncError(error: unknown, server: string): CliError {
   if (error instanceof TransportError) {
     if (error.code === "network_error" || error.status === 0) {
       return new CliError(EXIT.network, `cannot reach server at ${server} (${error.message})`, { code: error.code });
@@ -761,6 +771,38 @@ function mapSyncError(error: unknown, server: string): CliError {
   }
   if (error instanceof CliError) return error;
   return new CliError(EXIT.domain, `sync failed locally: ${error instanceof Error ? error.message : String(error)}`);
+}
+
+/**
+ * The one-shot write-ack barrier's failure: map an unacknowledged push
+ * outcome onto the exit-code contract (quarantined/409 → conflict,
+ * 401/403 → auth, other non-transient 4xx → domain, everything else —
+ * network/5xx/timeout/429/408 → network). The write itself is durable in
+ * the outbox; the message says so.
+ */
+export function pushAckError(outcome: SyncPushOutcome): CliError {
+  const rawStatus = (outcome.error as { status?: unknown } | undefined)?.status;
+  const status = typeof rawStatus === "number" ? rawStatus : undefined;
+  const exitCode =
+    outcome.quarantinedIds.length > 0
+      ? EXIT.conflict
+      : status === 401 || status === 403
+        ? EXIT.auth
+        : status === 409
+          ? EXIT.conflict
+          : status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429
+            ? EXIT.domain
+            : EXIT.network;
+  return new CliError(
+    exitCode,
+    `relay did not acknowledge ${outcome.pendingIds.length} local write(s) — the write is saved locally in the durable outbox and syncs on the next successful \`notees sync\``,
+    {
+      acknowledged: false,
+      acknowledgedIds: outcome.acknowledgedIds,
+      pendingIds: outcome.pendingIds,
+      quarantinedIds: outcome.quarantinedIds,
+    },
+  );
 }
 
 /** Fetch wrapper for coordination routes: a rejected fetch is exit 5 with its cause. */
@@ -903,6 +945,7 @@ export class LocalWorkspace {
     private crypto: CliCryptoProvider | undefined,
     private readonly refreshCrypto?: () => Promise<CliCryptoProvider>,
   ) {
+    this.writeBarrier = options.writeBarrier !== false;
     const outboxPath =
       options.outboxPath ??
       join(options.outboxDir ?? join(dirname(options.storeDir), "outbox"), `${options.workspaceId}.db`);
@@ -973,6 +1016,8 @@ export class LocalWorkspace {
   }
 
   private engine_: SyncEngine | null = null;
+  private wrote = false;
+  private writeBarrier: boolean;
   get engine(): SyncEngine {
     if (this.engine_ === null) {
       // E2EE-only: the engine requires the envelope crypto — a session
@@ -1115,9 +1160,11 @@ export class LocalWorkspace {
   }
 
   /**
-   * Push pending outbox ops, keeping best-effort non-throwing behavior for
-   * legacy callers while recording real ack results on `lastPushOutcome` /
-   * `pushWarning`. Verifiable callers use `pushOutcome()` directly.
+   * Push pending outbox ops. One-shot online sessions (writeBarrier on) FAIL
+   * LOUD on an unacknowledged push — a write command's exit code reports this
+   * command's relay acknowledgement, never a silent "queued" success;
+   * `--offline`, shell, and serve sessions opt out (writeBarrier off) and
+   * keep the best-effort `pushWarning` contract.
    */
   async push(): Promise<void> {
     const outcome = await this.pushOutcome();
@@ -1125,6 +1172,9 @@ export class LocalWorkspace {
       ? null
       : (outcome.error?.message ??
         `relay push incomplete (${outcome.pendingIds.length} pending, ${outcome.quarantinedIds.length} quarantined)`);
+    if (this.writeBarrier && !outcome.success) {
+      throw pushAckError(outcome);
+    }
   }
 
   /** Push outbox via the engine's serialized latch and return real relay ack results (never throws on transport failure). */
@@ -1175,14 +1225,54 @@ export class LocalWorkspace {
     return "behind";
   }
 
-  close(): void {
+  /**
+   * Close the session. With the write-ack barrier on (default), a session
+   * that authored envelopes pushes through to relay acknowledgement first —
+   * unacknowledged intent stays durable in the outbox and the close fails
+   * loud with the typed push outcome (`acknowledged`/`pending`/`quarantined`
+   * ids) instead of silently deferring. Store and outbox close afterwards.
+   */
+  async close(): Promise<void> {
     this.mirrorChangeListeners.clear();
     this.mirrorEnvelopeListeners.clear();
     try {
-      this.store.close();
+      if (this.writeBarrier && this.wrote && this.engine_ !== null) {
+        const outcome = await runPushForAck(this.engine_);
+        if (!outcome.success) {
+          throw pushAckError(outcome);
+        }
+      }
     } finally {
-      this.outboxPersistence.close();
+      try {
+        this.store.close();
+      } finally {
+        this.outboxPersistence.close();
+      }
     }
+  }
+
+  /** Sub-command-level `--offline` (e.g. verifiable `property set --offline`): disable the close-time write-ack barrier for this session. */
+  optOutWriteBarrier(): void {
+    this.writeBarrier = false;
+  }
+
+  /** Freshness barrier against the live relay head (throws `FreshnessError` when not `fresh`). */
+  async ensureFresh(options?: Parameters<SyncEngine["ensureFresh"]>[0]): Promise<FreshnessTarget> {
+    return this.engine.ensureFresh(options);
+  }
+
+  /** Synchronous read critical section guarded by the freshness barrier. */
+  withFreshRead<T>(work: () => T, target?: FreshnessTarget): T {
+    return this.engine.withFreshRead(work, target);
+  }
+
+  /** Author envelopes locally then push through to relay acknowledgement. */
+  async submitAndAwaitAck(
+    envelopes: import("@notees/protocol").Envelope | readonly import("@notees/protocol").Envelope[],
+    options?: { requireAcked?: boolean },
+  ): Promise<SyncPushOutcome & { verified: boolean }> {
+    this.wrote = true;
+    return this.engine.submitAndAwaitAck(envelopes, options);
   }
 
   // --- write seam -----------------------------------------------------------
@@ -1204,16 +1294,23 @@ export class LocalWorkspace {
   /** Apply + enqueue a prebuilt envelope; returns real push ack outcome when pushed. */
   async submitEnvelope(
     envelope: Envelope,
-    options: { push?: boolean | undefined } = {},
+    options: {
+      push?: boolean | undefined;
+    } = {},
   ): Promise<{ envelope: Envelope; pushResult: SyncPushOutcome | null }> {
+    this.wrote = true;
     this.engine.enqueue(envelope);
     if (options.push === false) return { envelope, pushResult: null };
     const pushResult = await this.pushOutcome();
+    if (this.writeBarrier && !pushResult.success) {
+      throw pushAckError(pushResult);
+    }
     return { envelope, pushResult };
   }
 
   /** Atomic bulk enqueue on the engine (outbox intent batch + one store transaction + rollback on failure). */
   enqueueMany(envelopes: Envelope[]): ChangeSummary[] {
+    this.wrote = true;
     return this.engine.enqueueMany(envelopes);
   }
 
@@ -1227,8 +1324,12 @@ export class LocalWorkspace {
     opType: string,
     payload: Record<string, unknown>,
     affectedNodeIds: string[],
-    options: { push?: boolean | undefined; offline?: boolean | undefined } = {},
+    options: {
+      push?: boolean | undefined;
+      offline?: boolean | undefined;
+    } = {},
   ): Promise<{ envelope: Envelope; summary: ChangeSummary; pushResult: SyncPushOutcome | null }> {
+    this.wrote = true;
     const envelope = this.makeEnvelope(opType, payload, affectedNodeIds);
     const summary = this.engine.enqueue(envelope);
     if (options.push === false || options.offline === true) {
@@ -1249,14 +1350,24 @@ export class LocalWorkspace {
    * The single content-write seam: stamps, persists to the durable outbox,
    * applies locally, and best-effort pushes (callers requiring relay ack use
    * submitWithSummary/pushOutcome and inspect pushResult). Returns the envelope for compatibility.
+   * With the write barrier on (one-shot online default), an unacknowledged
+   * push fails loud — the command's exit code reports this command's relay
+   * acknowledgement. Verifiable callers (property set) use submitWithSummary
+   * directly and map the outcome themselves.
    */
   async submit(
     opType: string,
     payload: Record<string, unknown>,
     affectedNodeIds: string[],
-    options: { push?: boolean | undefined } = {},
+    options: {
+      push?: boolean | undefined;
+    } = {},
   ): Promise<Envelope> {
-    const { envelope } = await this.submitWithSummary(opType, payload, affectedNodeIds, options);
+    this.wrote = true;
+    const { envelope, pushResult } = await this.submitWithSummary(opType, payload, affectedNodeIds, options);
+    if (pushResult !== null && this.writeBarrier && !pushResult.success) {
+      throw pushAckError(pushResult);
+    }
     return envelope;
   }
 
@@ -1922,6 +2033,7 @@ export class LocalWorkspace {
       return plan;
     });
     this.store.database.transaction(() => {
+      this.wrote = true;
       this.engine.enqueueMany(envelopes);
     })();
     if (options.push !== false) await this.push();
@@ -1929,14 +2041,18 @@ export class LocalWorkspace {
   }
 
   /** object.update from the retired REST patch body. */
-  async updateObject(id: string, body: Record<string, unknown>): Promise<{ object: unknown }> {
+  async updateObject(
+    id: string,
+    body: Record<string, unknown>,
+    options: { push?: boolean | undefined } = {},
+  ): Promise<{ object: unknown }> {
     const node = this.requireNode(id);
     let payload: Record<string, unknown> = { objectId: id, ...body };
     if (Array.isArray(body.contentAst) && node.is_class === 0) {
       const textSplice = this.store.getTextSplice(id, body.contentAst as ContentAst);
       if (textSplice !== null) payload = { ...payload, textSplice };
     }
-    await this.submit("object.update", payload, [id]);
+    await this.submit("object.update", payload, [id], options);
     return { object: this.fullObject(this.requireNode(id)) };
   }
 

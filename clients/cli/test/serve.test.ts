@@ -74,7 +74,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await bridge?.close();
-  session?.close();
+  await session?.close();
   await harness?.close();
   rmSync(harness?.dataDir ?? "", { recursive: true, force: true });
 });
@@ -145,7 +145,7 @@ describe("offline-first bootstrap", () => {
       syncIntervalMs: 3_600_000,
       onWarning: () => {},
     });
-    first.close();
+    await first.close();
     // Same store, unreachable server: the best-effort path warns and serves
     // the stale projection — never a fatal error.
     const offlineWarnings: string[] = [];
@@ -164,7 +164,7 @@ describe("offline-first bootstrap", () => {
       const hits = offline.searchSources("Dune");
       expect(hits.some((hit) => hit.title === "Dune" && hit.classKey === "book")).toBe(true);
     } finally {
-      offline.close();
+      await offline.close();
     }
   });
 
@@ -330,7 +330,7 @@ describe("store lock", () => {
     try {
       expect(stolen.searchSources("Dune").some((hit) => hit.title === "Dune")).toBe(true);
     } finally {
-      stolen.close();
+      await stolen.close();
     }
   });
 });
@@ -403,7 +403,7 @@ describe("hardening", () => {
     // <storeDir>/<workspaceId>.db, and a never-synced id has no store —
     // with the server unreachable that fails loud (exit 5), never serves.
     const workspaceId = defaultWorkspaceId();
-    session.close();
+    await session.close();
     const offline = await openBridgeSession({
       server: "http://127.0.0.1:1", // nothing listens here
       apiKey: harness.cliKey,
@@ -419,7 +419,7 @@ describe("hardening", () => {
       expect(results.some((r) => r.title === "Dune")).toBe(true);
       expect(warnings.some((w) => w.includes("initial sync failed"))).toBe(true);
     } finally {
-      offline.close();
+      await offline.close();
     }
     // Re-open the primary session for any later tests (same options as the
     // beforeAll hook, so the lock and the store dir line up exactly).

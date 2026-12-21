@@ -66,12 +66,22 @@ and the monorepo root's `docs/developers/development.md`.
    and `durableFileBackend.restore` stages temp + fsync + atomic rename (never
    unlink-then-write the main DB file). Outbox transient classes (network/timeout/
    5xx/429/auth/custody) NEVER quarantine; only bisected deterministic 4xx
-   singletons do. Verifiable `object property set` (default online ack + slot
-   read-back, `--offline` opt-out, exit 4 `lww_ignored`) and `--batch`
+   singletons do. One-shot online writes are relay-acknowledged by default
+   (`LocalWorkspace.submit`/`submitEnvelope`/`push` throw `pushAckError` on an
+   unacknowledged push; `runPushForAck` force-drains retry backoffs) — `--offline`,
+   shell, and serve opt out per-write. Content reads ride the `ensureFresh`
+   barrier with additive `verifiedAtSeq`; global `--live` / `--allow-degraded` /
+   `--offline` select the read policy. Verifiable `object property set`
+   (default online ack + slot read-back, `--offline` opt-out, exit 4
+   `lww_ignored`, `--dry-run` zero-write validation) and `--batch`
    (`--atomic` pre-validation exit 2 zero writes, `--verify-remote`,
    `--stop-on-error`) ride `clients/cli/src/property-write.ts` + pure
    `validatePropertySetInput`/`readPropertySlotForVerification` in `@notees/store`
-   — never bypass that seam with bare `setProperty`+`pushWarning`. Shell
+   — never bypass that seam with bare `setProperty`+`pushWarning`. `property
+   get`/`property list` carry the additive `valueShape` discovery hint;
+   `object create --if-absent [--ignore-case]` is scoped find-or-create
+   (exit 4 `details.candidates` on ambiguity); `object update --batch --stdin`
+   pre-validates all entries before any write. Shell
    `submitOps`/`submitOp` return relay-acked `savedIds`/`savedCount` only.
    Object/children/list/search/query rows carry additive `linkTarget` +
    `titleKind` (`"link"` when content is a sole mention); `object get`/`children`/
