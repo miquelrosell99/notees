@@ -1,6 +1,6 @@
 # 8. Sources management
 
-[Portfolio](../greenfield-proposal.md) · **Status:** PROPOSED · **Priority:**
+[Portfolio](plan.md) · **Status:** PROPOSED · **Priority:**
 behavior-preserving extraction before new features
 
 ## Goal and current-state evidence

@@ -1,6 +1,6 @@
 # 6. Share management
 
-[Portfolio](../greenfield-proposal.md) · **Status:** PROPOSED; consolidation and
+[Portfolio](plan.md) · **Status:** PROPOSED; consolidation and
 plaintext retirement are OWNER-GATED · **Priority:** security and migration
 review before code
 

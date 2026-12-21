@@ -1,6 +1,6 @@
 # 10. Task management
 
-[Portfolio](../greenfield-proposal.md) · **Status:** PROPOSED · **Priority:** next;
+[Portfolio](plan.md) · **Status:** PROPOSED · **Priority:** next;
 iOS remains owner-gated
 
 ## Goal and current-state evidence

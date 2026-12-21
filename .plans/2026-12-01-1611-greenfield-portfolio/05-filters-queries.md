@@ -1,6 +1,6 @@
 # 5. Filters and queries
 
-[Portfolio](../greenfield-proposal.md) · **Status:** PROPOSED · **Priority:**
+[Portfolio](plan.md) · **Status:** PROPOSED · **Priority:**
 foundation; independent test oracle first
 
 ## Goal and current-state evidence

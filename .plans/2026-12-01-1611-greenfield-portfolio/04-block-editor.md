@@ -1,6 +1,6 @@
 # 4. Block editor
 
-[Portfolio](../greenfield-proposal.md) · **Status:** PROPOSED · **Priority:**
+[Portfolio](plan.md) · **Status:** PROPOSED · **Priority:**
 characterization-led refactor; framework replacement is out of scope
 
 ## Goal and current-state evidence

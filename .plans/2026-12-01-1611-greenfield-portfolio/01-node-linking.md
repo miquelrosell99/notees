@@ -1,6 +1,6 @@
 # 1. Node linking
 
-[Portfolio](../greenfield-proposal.md) · **Status:** PROPOSED; typed-link target
+[Portfolio](plan.md) · **Status:** PROPOSED; typed-link target
 resolution remains owner-deferred · **Priority:** broken references first
 
 ## Goal and current-state evidence

@@ -1,6 +1,6 @@
 # 2. Graph view
 
-[Portfolio](../greenfield-proposal.md) · **Status:** PROPOSED; renderer replacement
+[Portfolio](plan.md) · **Status:** PROPOSED; renderer replacement
 is OWNER-GATED · **Priority:** refactor only when measured
 
 ## Goal and current-state evidence

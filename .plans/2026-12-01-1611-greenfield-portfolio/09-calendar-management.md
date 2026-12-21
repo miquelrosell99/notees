@@ -1,6 +1,6 @@
 # 9. Calendar management and integration
 
-[Portfolio](../greenfield-proposal.md) · **Status:** PROPOSED · **Priority:**
+[Portfolio](plan.md) · **Status:** PROPOSED · **Priority:**
 one-way completion first; two-way and RR5 expansion remain owner-gated
 
 ## Goal and current-state evidence

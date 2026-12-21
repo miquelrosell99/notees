@@ -1,6 +1,6 @@
 # 7. Contacts management
 
-[Portfolio](../greenfield-proposal.md) · **Status:** PROPOSED · **Priority:** first
+[Portfolio](plan.md) · **Status:** PROPOSED · **Priority:** first
 
 ## Goal and current-state evidence
 

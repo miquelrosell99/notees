@@ -23,11 +23,11 @@ specification.
 
 | Priority | Proposal | Reason |
 |---|---|---|
-| First | [Broken references](2026-12-01-1611-greenfield-portfolio/01-node-linking.md), [Contacts](2026-12-01-1611-greenfield-portfolio/07-contacts-management.md), [Calendar one-way completion](2026-12-01-1611-greenfield-portfolio/09-calendar-management.md) | Small user-facing completions with limited architectural churn |
-| Next | [Kanban](2026-12-01-1611-greenfield-portfolio/03-kanban-card-columns.md), [Tasks](2026-12-01-1611-greenfield-portfolio/10-task-management.md) | Useful feature completion after shared semantics are settled |
-| Foundation | [Filters and queries](2026-12-01-1611-greenfield-portfolio/05-filters-queries.md) | Independent reference tests and AST contracts benefit later surfaces |
-| Refactor when measured | [Sources](2026-12-01-1611-greenfield-portfolio/08-sources-management.md), [Block editor](2026-12-01-1611-greenfield-portfolio/04-block-editor.md) | Valuable consolidation, but behavior-preserving characterization must lead |
-| Owner-gated | [Graph renderer](2026-12-01-1611-greenfield-portfolio/02-graph-view.md), [Share consolidation](2026-12-01-1611-greenfield-portfolio/06-share-management.md) | High migration or replacement cost; approve only against explicit triggers |
+| First | [Broken references](01-node-linking.md), [Contacts](07-contacts-management.md), [Calendar one-way completion](09-calendar-management.md) | Small user-facing completions with limited architectural churn |
+| Next | [Kanban](03-kanban-card-columns.md), [Tasks](10-task-management.md) | Useful feature completion after shared semantics are settled |
+| Foundation | [Filters and queries](05-filters-queries.md) | Independent reference tests and AST contracts benefit later surfaces |
+| Refactor when measured | [Sources](08-sources-management.md), [Block editor](04-block-editor.md) | Valuable consolidation, but behavior-preserving characterization must lead |
+| Owner-gated | [Graph renderer](02-graph-view.md), [Share consolidation](06-share-management.md) | High migration or replacement cost; approve only against explicit triggers |
 
 ## Dependency register
 
@@ -68,13 +68,13 @@ specification.
 
 ## Proposals
 
-1. [Node linking](2026-12-01-1611-greenfield-portfolio/01-node-linking.md)
-2. [Graph view](2026-12-01-1611-greenfield-portfolio/02-graph-view.md)
-3. [Kanban / card columns](2026-12-01-1611-greenfield-portfolio/03-kanban-card-columns.md)
-4. [Block editor](2026-12-01-1611-greenfield-portfolio/04-block-editor.md)
-5. [Filters and queries](2026-12-01-1611-greenfield-portfolio/05-filters-queries.md)
-6. [Share management](2026-12-01-1611-greenfield-portfolio/06-share-management.md)
-7. [Contacts management](2026-12-01-1611-greenfield-portfolio/07-contacts-management.md)
-8. [Sources management](2026-12-01-1611-greenfield-portfolio/08-sources-management.md)
-9. [Calendar management and integration](2026-12-01-1611-greenfield-portfolio/09-calendar-management.md)
-10. [Task management](2026-12-01-1611-greenfield-portfolio/10-task-management.md)
+1. [Node linking](01-node-linking.md)
+2. [Graph view](02-graph-view.md)
+3. [Kanban / card columns](03-kanban-card-columns.md)
+4. [Block editor](04-block-editor.md)
+5. [Filters and queries](05-filters-queries.md)
+6. [Share management](06-share-management.md)
+7. [Contacts management](07-contacts-management.md)
+8. [Sources management](08-sources-management.md)
+9. [Calendar management and integration](09-calendar-management.md)
+10. [Task management](10-task-management.md)

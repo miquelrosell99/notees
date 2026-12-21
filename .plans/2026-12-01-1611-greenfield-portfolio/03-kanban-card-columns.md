@@ -1,6 +1,6 @@
 # 3. Kanban / card columns
 
-[Portfolio](../greenfield-proposal.md) · **Status:** PROPOSED · **Priority:** next
+[Portfolio](plan.md) · **Status:** PROPOSED · **Priority:** next
 
 ## Goal and current-state evidence
 
