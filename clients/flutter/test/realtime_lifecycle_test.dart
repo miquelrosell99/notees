@@ -205,6 +205,49 @@ void main() {
       expect(connectionUrls[1], isNot(contains(workspaceId)));
     });
 
+    test('presence uses the live socket without entering the outbox', () async {
+      final peers = <RemotePresence>[];
+      final subscription = service.presence.listen(peers.add);
+      addTearDown(subscription.cancel);
+      service.startRealtime(apiKey: 'k');
+      await waitFor(() => connections.length == 1, reason: 'connect');
+
+      expect(
+        service.sendPresence(
+          nodeId: node1,
+          anchor: 2,
+          head: 5,
+          typing: true,
+        ),
+        isTrue,
+      );
+      expect(jsonDecode(connections.single.sent.single), {
+        'type': 'presence',
+        'nodeId': node1,
+        'anchor': 2,
+        'head': 5,
+        'typing': true,
+        'deviceId': device,
+      });
+
+      connections.single.serverSends(jsonEncode({
+        'type': 'presence',
+        'workspaceId': workspaceId,
+        'actorId': '30000000-0000-4000-8000-000000000001',
+        'userId': null,
+        'displayName': 'Web peer',
+        'deviceId': 'web-device',
+        'nodeId': node1,
+        'anchor': 3,
+        'head': 3,
+        'at': 1234,
+      }));
+      await waitFor(() => peers.isNotEmpty, reason: 'presence stream');
+      expect(peers.single.displayName, 'Web peer');
+      expect(peers.single.nodeId, node1);
+      expect(await service.pendingOutboxCount(), 0);
+    });
+
     test('stop without start is a safe no-op', () async {
       await service.stopRealtime();
       expect(connections, isEmpty);
@@ -258,6 +301,7 @@ Future<void> waitForAsync(
 /// Scripted in-process [WsConnection].
 class FakeWsConnection implements WsConnection {
   final _incoming = StreamController<dynamic>();
+  final sent = <String>[];
   var _closed = false;
 
   @override
@@ -269,6 +313,7 @@ class FakeWsConnection implements WsConnection {
   @override
   void send(String data) {
     if (_closed) throw StateError('send on closed connection');
+    sent.add(data);
   }
 
   @override

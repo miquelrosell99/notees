@@ -54,6 +54,7 @@ import 'package:notees/data/local/app_database.dart';
 import 'package:notees/data/repositories/node_cache_repository.dart';
 import 'package:notees/data/repositories/node_repository.dart';
 import 'package:notees/data/repositories/pending_asset_repository.dart';
+import 'package:notees/data/repositories/relay_ws_client.dart';
 import 'package:notees/data/repositories/server_repository.dart';
 import 'package:notees/domain/models/relay/operation_payloads.dart';
 import 'package:notees/domain/models/contact_entry.dart';
@@ -401,7 +402,8 @@ Future<void> main() async {
     });
 
     if (env['NOTEES_AUDIT_SOURCES_ONLY'] != '1' &&
-        env['NOTEES_AUDIT_OCCURRENCE_ONLY'] != '1') {
+        env['NOTEES_AUDIT_OCCURRENCE_ONLY'] != '1' &&
+        env['NOTEES_AUDIT_PRESENCE_ONLY'] != '1') {
       await step('Contacts hub', () async {
       if (serverMode) return;
       final repo = NodeRepository(
@@ -574,7 +576,8 @@ Future<void> main() async {
     }
 
     if (env['NOTEES_AUDIT_SOURCES_ONLY'] != '1' &&
-        env['NOTEES_AUDIT_OCCURRENCE_ONLY'] != '1') {
+        env['NOTEES_AUDIT_OCCURRENCE_ONLY'] != '1' &&
+        env['NOTEES_AUDIT_PRESENCE_ONLY'] != '1') {
       await step('vCard import', () async {
       if (serverMode) return;
       final repo = NodeRepository(
@@ -756,7 +759,11 @@ Future<void> main() async {
     }
 
     await step('Sources hub', () async {
-      if (serverMode || env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1') return;
+      if (serverMode ||
+          env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1') {
+        return;
+      }
       final repo = NodeRepository(
         dio: auth.dio!,
         syncService: auth.syncService,
@@ -1596,7 +1603,11 @@ Future<void> main() async {
     }
 
     await step('Assets hub', () async {
-      if (serverMode || env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1') return;
+      if (serverMode ||
+          env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1') {
+        return;
+      }
       final repo = NodeRepository(
         dio: auth.dio!,
         syncService: auth.syncService,
@@ -1745,8 +1756,130 @@ Future<void> main() async {
       return;
     }
 
+    Future<void> verifyPresence(
+      Future<void> Function(String name, String size) captureAt,
+    ) async {
+      final blockText = find.descendant(
+        of: find.byType(NodeEditorScreen),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is RichText &&
+              widget.text.toPlainText().contains('Morning walk'),
+        ),
+      );
+      final sync = auth.syncService!;
+      final page = await NodeRepository(
+        dio: auth.dio!,
+        syncService: sync,
+      ).fetchPageContent(dateToDayUuid(DateTime.now()));
+      final morning = page.node.children.firstWhere(
+        (node) => node.name.contains('Morning walk'),
+      );
+      final workspaceId = await sync.getWorkspaceId();
+      final previousSender = sync.presenceSenderOverride;
+      final presenceSent = <Map<String, dynamic>>[];
+      sync.presenceSenderOverride = ({
+        required String? nodeId,
+        int? anchor,
+        int? head,
+        bool typing = false,
+      }) {
+        presenceSent.add({
+          'nodeId': nodeId,
+          'anchor': anchor,
+          'head': head,
+          'typing': typing,
+        });
+        return true;
+      };
+      RemotePresence peer({bool left = false}) => RemotePresence(
+        workspaceId: workspaceId!,
+        actorId: 'audit-remote-actor',
+        userId: null,
+        displayName: 'Audit peer',
+        deviceId: 'audit-web-device',
+        nodeId: morning.uuid,
+        anchor: 8,
+        head: 14,
+        typing: true,
+        left: left,
+        at: DateTime.now().millisecondsSinceEpoch,
+      );
+      try {
+        await tester.tap(blockText.first);
+        await tester.pump(const Duration(milliseconds: 250));
+        sync.emitPresenceForTest(peer());
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Audit peer'), findsOneWidget);
+        expect(find.byKey(const ValueKey('presence-count')), findsOneWidget);
+        expect(
+          presenceSent.any((frame) => frame['nodeId'] == morning.uuid),
+          isTrue,
+          reason: 'focusing the block publishes its real uuid',
+        );
+        await captureAt('02-presence', '390x844');
+        await captureAt('02-presence-tablet', '768x1024');
+        await captureAt('02-presence-wide', '1440x900');
+        sync.emitPresenceForTest(peer(left: true));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Audit peer'), findsNothing);
+        expect(find.byKey(const ValueKey('presence-count')), findsNothing);
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(presenceSent.last['nodeId'], isNull);
+      } finally {
+        sync.emitPresenceForTest(peer(left: true));
+        sync.presenceSenderOverride = previousSender;
+      }
+    }
+
+    if (env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1') {
+      await step('editor presence', () async {
+        await ensureNav(tester);
+        GoRouter.of(
+          shellContext(tester),
+        ).push('${Routes.editor}/${dateToDayUuid(DateTime.now())}');
+        await waitUntil(
+          tester,
+          () => tester.any(find.byType(NodeEditorScreen)),
+          waitingFor: 'the editor route',
+        );
+        await waitUntil(
+          tester,
+          () => tester.any(
+            find.descendant(
+              of: find.byType(NodeEditorScreen),
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is RichText &&
+                    widget.text.toPlainText().contains('Morning walk'),
+              ),
+            ),
+          ),
+          waitingFor: 'the populated editor body',
+        );
+        Future<void> captureAt(String name, String size) async {
+          await pause('$name-resize', size: size);
+          await tester.pump(const Duration(milliseconds: 600));
+          await pause(name, size: size);
+          await capture(name);
+        }
+        await verifyPresence(captureAt);
+      });
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the presence walk must complete every step',
+      );
+      return;
+    }
+
     await step('RR5 repeat editor', () async {
-      if (serverMode || env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1') return;
+      if (serverMode ||
+          env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1') {
+        return;
+      }
       final repo = NodeRepository(
         dio: auth.dio!,
         syncService: auth.syncService,
@@ -2621,6 +2754,7 @@ Future<void> main() async {
       await tester.pump(const Duration(milliseconds: 800));
       await captureAt('02-editor', '390x844');
       if (!serverMode) {
+        await verifyPresence(captureAt);
         await tester.tap(blockText('Morning walk').first);
         await tester.pump(const Duration(milliseconds: 300));
         await tester.enterText(

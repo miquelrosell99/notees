@@ -138,7 +138,8 @@ overlay/widget behavior still needs an Android device pass.
 | Public static shares | Sealed HTML + policy + revoke | Native sealed snapshot slice | Shipped in this branch |
 | Live public links | Subtree-key live stream | Not implemented | Open |
 | Confidential shares | Password-sealed recipient snapshots | Not implemented | Open |
-| Shared spaces/presence | Isolated mirror + ephemeral carets | Sync RGA; no presence UI | Open |
+| Shared spaces | Isolated mirror | Sync RGA | Open |
+| Ephemeral presence | Memory-only peer carets | Inline block chips, app-bar count, selection/caret publishing, stale expiry, and blur/dispose cleanup | Shipped in this branch |
 | Shares hub/inbox | All kinds + audit + incoming | Per-node static-link sheet only | Open |
 | Import | JSON/Markdown/Logseq/vCard/table | Source resolver only | Large gap |
 | Export | Rich multi-format/batch/workspace | Query Markdown + native public share | Large gap |
@@ -168,7 +169,7 @@ overlay/widget behavior still needs an Android device pass.
    equivalent or a recorded platform-specific interaction.
 6. **Workspace depth:** Sources, advanced views and
    day-context occurrence controls, import/export,
-   live/confidential/shared-space collaboration and presence.
+   live/confidential/shared-space collaboration.
 
 ## Verified good
 
@@ -892,6 +893,23 @@ overlay/widget behavior still needs an Android device pass.
   `captures/after-occurrence-move/02s2-occurrence-move.png` shows the move
   choices without clipping. Reviewed `captures/after-agenda/02t1-agenda.png`
   shows grouped occurrences and completion styling without clipping.
+
+## Presence continuation
+
+- Flutter now publishes debounced block caret/selection frames over the
+  existing authenticated WebSocket channel and renders remote peers as inline
+  block chips plus a compact app-bar count. The local actor/device is filtered,
+  stale peers expire, and blur, backgrounding, route reload, and disposal clear
+  the local caret immediately. Presence remains memory-only and never enters
+  the operation log, snapshots, derived database, or offline outbox.
+- Exact-frame, malformed-frame, full sync-service, controller, accessibility,
+  and zero-outbox regressions cover the transport and lifecycle. The dedicated
+  strict real editor walk injects one remote peer, verifies the real block uuid
+  is published, removes the peer, checks blur clears the caret, and finishes
+  with `stepFailed=false`. Reviewed `captures/after-presence-verified/02-presence.png`
+  and `captures/after-presence-verified/02-presence-wide.png` show the peer chip
+  and count without clipping; intermediate resize captures also document the
+  compositor's transient stale black regions before the settled wide frame.
 
 ## Assets hub continuation
 

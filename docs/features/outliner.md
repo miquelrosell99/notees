@@ -50,6 +50,14 @@ the app flushes pending edits to the local operation log before navigation, and
 a slower sync never turns a successful local save back into an unsaved draft.
 Collapse state stays view-only.
 
+Online collaborators appear as named presence chips on the block they are
+editing, with a compact app-bar count. Flutter publishes debounced caret and
+UTF-16 selection offsets over the existing WebSocket channel, filters out the
+local actor/device, expires stale peers, and clears presence immediately on
+blur, backgrounding, or editor disposal. These frames are ephemeral
+coordination only: they never enter the operation log, snapshots, the derived
+database, or the offline outbox.
+
 The focused-block toolbar keeps the daily actions on one phone-width row;
 **More commands** opens the complete native command sheet. Formatting preserves
 the selection and caret, images insert as positioned asset blocks through the

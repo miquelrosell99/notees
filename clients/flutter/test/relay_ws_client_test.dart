@@ -301,6 +301,112 @@ void main() {
       expect((frame['envelopes'] as List).single, sampleEnvelope().toJson());
       await client.stop();
     });
+    test(
+      'presence sends only caret data and parses server-stamped identity',
+      () async {
+        final conn = FakeWsConnection();
+        final peers = <RemotePresence>[];
+        final client = RelayWsClient(
+          url: 'ws://example/ws',
+          connector: (_, _) async => conn,
+          reconnectDelays: fastDelays,
+          onPresence: peers.add,
+        );
+        expect(client.sendPresence(nodeId: null), isFalse);
+        client.start();
+        await pumpEventQueue();
+
+        expect(
+          client.sendPresence(
+            nodeId: '10000000-0000-4000-8000-000000000010',
+            anchor: 2,
+            head: 7,
+            typing: true,
+            deviceId: 'flutter-device',
+          ),
+          isTrue,
+        );
+        expect(jsonDecode(conn.sent.single), {
+          'type': 'presence',
+          'nodeId': '10000000-0000-4000-8000-000000000010',
+          'anchor': 2,
+          'head': 7,
+          'typing': true,
+          'deviceId': 'flutter-device',
+        });
+
+        conn.serverSends(
+          jsonEncode({
+            'type': 'presence',
+            'workspaceId': '10000000-0000-4000-8000-000000000001',
+            'actorId': '10000000-0000-4000-8000-000000000002',
+            'userId': '10000000-0000-4000-8000-000000000002',
+            'displayName': 'Ada',
+            'deviceId': 'web-device',
+            'nodeId': '10000000-0000-4000-8000-000000000010',
+            'anchor': 2,
+            'head': 7,
+            'typing': true,
+            'at': 1234,
+          }),
+        );
+        await pumpEventQueue();
+        expect(peers.single.displayName, 'Ada');
+        expect(peers.single.actorId, '10000000-0000-4000-8000-000000000002');
+        expect(peers.single.deviceId, 'web-device');
+        expect(peers.single.typing, isTrue);
+        expect(peers.single.left, isFalse);
+        await client.stop();
+      },
+    );
+
+    test(
+      'malformed presence reports a protocol error and keeps the socket',
+      () async {
+        final conn = FakeWsConnection();
+        final errors = <Object>[];
+        final peers = <RemotePresence>[];
+        final client = RelayWsClient(
+          url: 'ws://example/ws',
+          connector: (_, _) async => conn,
+          reconnectDelays: fastDelays,
+          onPresence: peers.add,
+          onError: errors.add,
+        );
+        client.start();
+        await pumpEventQueue();
+
+        conn.serverSends(
+          jsonEncode({
+            'type': 'presence',
+            'workspaceId': '10000000-0000-4000-8000-000000000001',
+            'actorId': 'actor',
+            'displayName': 42,
+            'deviceId': 'web-device',
+            'nodeId': null,
+            'at': 1234,
+          }),
+        );
+        await pumpEventQueue();
+        expect(errors.single, isA<RealtimeProtocolError>());
+        expect(peers, isEmpty);
+        expect(conn.isOpen, isTrue);
+
+        conn.serverSends(
+          jsonEncode({
+            'type': 'presence',
+            'workspaceId': '10000000-0000-4000-8000-000000000001',
+            'actorId': 'actor',
+            'deviceId': 'web-device',
+            'nodeId': '10000000-0000-4000-8000-000000000010',
+            'at': 1235,
+          }),
+        );
+        await pumpEventQueue();
+        expect(peers.single.nodeId, '10000000-0000-4000-8000-000000000010');
+        await client.stop();
+      },
+    );
   });
 
   group('buildRelayWsUrl', () {

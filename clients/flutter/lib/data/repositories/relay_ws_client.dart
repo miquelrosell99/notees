@@ -39,6 +39,75 @@ class RealtimeProtocolError implements Exception {
   String toString() => 'RealtimeProtocolError: $message';
 }
 
+class RemotePresence {
+  const RemotePresence({
+    required this.workspaceId,
+    required this.actorId,
+    required this.userId,
+    required this.displayName,
+    required this.deviceId,
+    required this.nodeId,
+    required this.anchor,
+    required this.head,
+    required this.typing,
+    required this.left,
+    required this.at,
+  });
+
+  final String workspaceId;
+  final String actorId;
+  final String? userId;
+  final String? displayName;
+  final String deviceId;
+  final String? nodeId;
+  final int? anchor;
+  final int? head;
+  final bool typing;
+  final bool left;
+  final int at;
+
+  factory RemotePresence.fromJson(Map<String, dynamic> json) {
+    bool nullableString(String key) => json[key] == null || json[key] is String;
+    bool nullableOffset(String key) =>
+        json[key] == null ||
+        (json[key] is int && json[key] >= 0 && json[key] <= 10000000);
+    bool optionalBool(String key) => json[key] == null || json[key] is bool;
+    final workspaceId = json['workspaceId'];
+    final actorId = json['actorId'];
+    final deviceId = json['deviceId'];
+    final at = json['at'];
+    if (workspaceId is! String ||
+        actorId is! String ||
+        actorId.isEmpty ||
+        deviceId is! String ||
+        deviceId.isEmpty ||
+        at is! int ||
+        at < 0 ||
+        !nullableString('userId') ||
+        !nullableString('displayName') ||
+        !nullableString('nodeId') ||
+        !nullableOffset('anchor') ||
+        !nullableOffset('head') ||
+        !optionalBool('typing') ||
+        !optionalBool('left')) {
+      throw const RealtimeProtocolError('invalid presence frame');
+    }
+    return RemotePresence(
+      workspaceId: workspaceId,
+      actorId: actorId,
+      userId: json['userId'] as String?,
+      displayName: json['displayName'] as String?,
+      deviceId: deviceId,
+      nodeId: json['nodeId'] as String?,
+      anchor: json['anchor'] as int?,
+      head: json['head'] as int?,
+      typing: json['typing'] == true,
+      left: json['left'] == true,
+      at: at,
+    );
+  }
+}
+
 /// Server greeting metadata from the last `hello` frame.
 class WsHelloInfo {
   const WsHelloInfo({required this.latestSeq, required this.restoreEpoch});
@@ -128,6 +197,7 @@ class RelayWsClient {
     this.onOps,
     this.onAck,
     this.onError,
+    this.onPresence,
     this.reconnectDelays = kDefaultWsReconnectDelays,
   });
 
@@ -146,6 +216,7 @@ class RelayWsClient {
   onOps;
   final void Function(List<String> savedIds)? onAck;
   final void Function(Object error)? onError;
+  final void Function(RemotePresence presence)? onPresence;
   final List<Duration> reconnectDelays;
 
   int _latestSeq = 0;
@@ -211,6 +282,32 @@ class RelayWsClient {
         'type': 'batch',
         'envelopes': [for (final e in envelopes) e.toJson()],
       }));
+    } catch (_) {
+      return false;
+    }
+    return true;
+  }
+
+  bool sendPresence({
+    required String? nodeId,
+    int? anchor,
+    int? head,
+    bool typing = false,
+    String? deviceId,
+  }) {
+    final connection = _connection;
+    if (connection == null || !connection.isOpen) return false;
+    try {
+      connection.send(
+        jsonEncode({
+          'type': 'presence',
+          'nodeId': nodeId,
+          'anchor': anchor,
+          'head': head,
+          if (typing) 'typing': true,
+          'deviceId': ?deviceId,
+        }),
+      );
     } catch (_) {
       return false;
     }
@@ -288,6 +385,12 @@ class RelayWsClient {
       case 'error':
         final message = frame['message'];
         _emitError(Exception(message is String ? message : 'relay error'));
+      case 'presence':
+        try {
+          _emit(onPresence, [RemotePresence.fromJson(frame)]);
+        } on RealtimeProtocolError catch (error) {
+          _emitError(error);
+        }
       default:
         // Unknown frame types are ignored (WIRE.md).
         break;

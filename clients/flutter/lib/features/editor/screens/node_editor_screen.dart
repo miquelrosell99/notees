@@ -67,6 +67,7 @@ import '../../../shared/widgets/node_picker.dart';
 import '../../../shared/widgets/templated_node_title.dart';
 import '../../../shared/widgets/template_flow.dart';
 import '../../../shared/widgets/template_picker_sheet.dart';
+import '../widgets/presence_indicator.dart';
 import '../widgets/property_value_cell.dart';
 import '../../shares/widgets/shares_bottom_sheet.dart';
 import '../widgets/slash_command_palette.dart';
@@ -186,17 +187,27 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   bool _poppingAfterSave = false;
   bool _allowPop = false;
   bool _applyingUndo = false;
+  PresenceController? _presence;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final sync = context.read<AuthProvider>().syncService;
+    if (sync != null) _presence = PresenceController(sync);
     _titleController.addListener(_markDirty);
     _loadPage();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden) {
+      _presence?.setCaret(null, null, null);
+    } else if (state == AppLifecycleState.resumed) {
+      _publishCaret();
+    }
     if ((state == AppLifecycleState.paused ||
             state == AppLifecycleState.inactive) &&
         _dirty &&
@@ -210,6 +221,8 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     WidgetsBinding.instance.removeObserver(this);
     _autosaveTimer?.cancel();
     _savedIndicatorTimer?.cancel();
+    _focusedBlock?.controller.removeListener(_publishCaret);
+    _presence?.dispose();
     _saveVisual.dispose();
     _titleController.dispose();
     _scrollController.dispose();
@@ -229,6 +242,27 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     _savedIndicatorTimer?.cancel();
     _autosaveTimer?.cancel();
     _autosaveTimer = Timer(const Duration(milliseconds: 800), _autosave);
+    _publishCaret(typing: true);
+  }
+
+  void _publishCaret({bool typing = false}) {
+    final block = _focusedBlock;
+    if (block == null || block.node.uuid.isEmpty || _selectionMode) {
+      _presence?.setCaret(null, null, null);
+      return;
+    }
+    final selection = block.controller.selection;
+    final length = block.controller.text.length;
+    _presence?.setCaret(
+      block.node.uuid,
+      selection.isValid ? selection.start.clamp(0, length) : null,
+      selection.isValid ? selection.end.clamp(0, length) : null,
+      typing: typing,
+    );
+  }
+
+  void _onPresenceBlur(BlockNode block) {
+    if (_focusedBlock == block) _presence?.setCaret(null, null, null);
   }
 
   void _autosave() {
@@ -293,6 +327,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   }
 
   Future<void> _loadPage() async {
+    _presence?.setCaret(null, null, null);
     final auth = context.read<AuthProvider>();
     if (auth.dio == null) return;
     final dateFormat = context.read<SettingsProvider>().dateFormat;
@@ -1433,7 +1468,12 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   }
 
   void _onFocus(BlockNode? block) {
+    if (!identical(_focusedBlock, block)) {
+      _focusedBlock?.controller.removeListener(_publishCaret);
+      block?.controller.addListener(_publishCaret);
+    }
     setState(() => _focusedBlock = block);
+    _publishCaret();
   }
 
   void _jumpToBlock(BlockNode block) {
@@ -2463,6 +2503,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
           foregroundColor: colors.onSurface,
           leading: BackButton(color: colors.onSurface),
           actions: [
+            if (_presence != null) PresenceIndicator(controller: _presence!),
             ValueListenableBuilder<_SaveVisual>(
               valueListenable: _saveVisual,
               builder: (context, status, _) {
@@ -3441,8 +3482,10 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       classNames: _classNames,
       dio: auth.dio!,
       syncService: auth.syncService,
+      presenceController: _presence,
       focusedNode: _focusedBlock,
       onFocus: _onFocus,
+      onBlur: _onPresenceBlur,
       onDelete: _onDelete,
       onMove: _onMove,
       onAddSibling: _addBlock,

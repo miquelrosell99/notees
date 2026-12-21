@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-21
 
+- **feat(editor): add ephemeral collaborator presence.** The native editor now publishes debounced block caret/selection frames over the existing authenticated WebSocket channel. Online peers appear as named inline chips and a compact app-bar count, with self-filtering, stale-peer expiry, and immediate blur/background/dispose cleanup. Presence stays memory-only and never enters the operation log, snapshots, derived database, or offline outbox.
+  - Verification: full `flutter test` green (1,840 tests, including 7 presence regressions); `flutter analyze` clean; strict real peer/caret/removal/blur walk with reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
+  - Files: `lib/{data/repositories,domain/services,features/editor}`, `test/{relay_ws_client_test.dart,realtime_lifecycle_test.dart,presence_indicator_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/{feature-status.md,features/outliner.md}`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(calendar): add the 14-day occurrence Agenda.** Journal now opens a native grouped agenda that expands RRULE occurrences and timed ranges on read, honors exdates/until and per-day completion metadata, sorts timed items before all-day titles, and opens the source event. No occurrence nodes are materialized.
   - Verification: full `flutter test` green (1,833 tests, including 2 agenda regressions); `flutter analyze` clean; strict real grouped occurrence, exclusion, completion-style, and event-open walk with reviewed phone capture, finishing with `stepFailed=false`.
   - Files: `lib/{domain/services,features/editor}`, `test/agenda_service_test.dart`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/calendar.md`, `.audits/2026-12-19-flutter-full-parity/`.
