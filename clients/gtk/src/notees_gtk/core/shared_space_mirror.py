@@ -52,7 +52,7 @@ SHARED_SPACE_MIRROR_SUPPORTED_OP_TYPES = (
     "collection.member.add",
     "collection.member.remove",
 )
-_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", re.I)
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 _SEED_REPLICA_ID = "00000000-0000-0000-0000-000000000000"
 
 
@@ -151,7 +151,7 @@ def _placeholder_for(ctx: _Context, kind: ReferenceKind, source_id: str) -> str:
 
 def _map_reference(ctx: _Context, kind: ReferenceKind, node_id: Any) -> str:
     if not _uuid(node_id):
-        _fail(ctx, "OUT_OF_SCOPE", "reference must be a UUID")
+        _fail(ctx, "OUT_OF_SCOPE", f"{kind} reference must be a UUID, got {node_id}")
     if kind in {"node", "asset"}:
         mapped = ctx.source_asset_ids.get(node_id) if ctx.forward else ctx.shared_asset_ids.get(node_id)
         if mapped is not None:

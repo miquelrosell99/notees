@@ -6,6 +6,12 @@ goes; those stay static guidance. Before implementing a change, skim this
 file for recent related work. Anything before 2026-10-06 lives in git
 history.
 
+## 2026-12-21
+
+- **fix(sync): accept reserved system UUIDs in shared-space conversion.** The shared-space mirror now accepts the platform's reserved date-chain identifiers alongside ordinary UUIDv7 identities in lockstep with TS and Flutter, preserving their identity and scope instead of rejecting a valid bootstrap reference.
+  - Verification: six shared-space mirror regressions pass, including reserved date-chain bootstrap conversion; full `uv run pytest`, `uv run ruff check`, and `uv run mypy src` green across 132 source files.
+  - Files: `src/notees_gtk/core/shared_space_mirror.py`, `tests/test_shared_space_mirror.py`, `CHANGELOG.md`.
+
 ## 2026-12-20
 
 - **test(ui): make PDF export coverage headless-aware.** The rich transfer suite skips only the PDF case when the optional Cairo UI dependency is unavailable, while HTML, DOCX, LaTeX, and CSV coverage still runs and real PDF generation remains enabled wherever Cairo is installed.

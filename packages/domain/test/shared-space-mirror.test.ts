@@ -908,4 +908,19 @@ describe("shared-space mirror conversion", () => {
       ).code,
     ).toBe("OUT_OF_SCOPE");
   });
+
+  it("preserves reserved system node identifiers during bootstrap conversion", () => {
+    const reservedDate = "00000000-0000-0000-0002-000000000002";
+    const { config } = harness({ sharedNodeIds: [ids.root, ids.child, reservedDate] });
+    const input = envelope("object.create", {
+      objectId: reservedDate,
+      parentId: ids.root,
+      isEmbedded: false,
+      classIds: [],
+      tagIds: [],
+      contentAst: [],
+    });
+    const plan = converted(planSourceToSharedSpace(input, config, createSharedSpaceMirrorState()));
+    expect(plan.envelope.payload).toMatchObject({ objectId: reservedDate, parentId: ids.root });
+  });
 });

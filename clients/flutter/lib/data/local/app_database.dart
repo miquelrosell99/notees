@@ -29,6 +29,10 @@ class AppDatabase {
       _inMemoryInstance ??= AppDatabase._internal(':memory: ');
   static AppDatabase? _inMemoryInstance;
 
+  /// Opens an independent derived store for a secondary workspace session.
+  factory AppDatabase.forWorkspace(String workspaceId) =>
+      AppDatabase._internal('notees_workspace_$workspaceId.db');
+
   /// Wraps an already-opened database for tests.
   factory AppDatabase.fromDatabase(Database db) {
     final instance = AppDatabase._internal(':memory: ');

@@ -350,6 +350,47 @@ class SyncV2Service {
   /// (StoreChangeBus — the web workspace client's subscribe notify twin).
   void _notifyStoreChanged() => StoreChangeBus.instance.notify();
 
+  /// Opens one relay page without advancing the workspace's normal sync cursor.
+  /// Shared-space mirroring keeps its own independent cursor.
+  Future<({List<OperationEnvelope> envelopes, int? nextCursor})>
+      catchUpOpenedForMirror(int afterSeq) async {
+    final workspaceId = await getWorkspaceId();
+    if (workspaceId == null) {
+      throw const SyncV2Exception('No workspace configured');
+    }
+    final page = await _relay.catchUp(
+      workspaceId: workspaceId,
+      afterSeq: afterSeq,
+    );
+    return (
+      envelopes: await _decryptWireForApply(page.envelopes),
+      nextCursor: page.nextAfterSeq ?? afterSeq,
+    );
+  }
+
+  /// Submits a converted envelope directly. The durable mirror queue retains
+  /// it until the relay acknowledges it; only then is it applied locally.
+  Future<void> submitOpenedEnvelopeForMirror(OperationEnvelope envelope) async {
+    final workspaceId = await getWorkspaceId();
+    if (workspaceId == null || envelope.workspaceId != workspaceId) {
+      throw SyncV2Exception(
+        'mirrored envelope targets ${envelope.workspaceId}, expected $workspaceId',
+      );
+    }
+    final key = _workspaceKey;
+    if (key == null) {
+      throw StateError('mirrored submission requires the workspace key');
+    }
+    final keyring = _keyringCrypto;
+    final wire = keyring != null
+        ? await keyring.encryptEnvelope(envelope)
+        : await encryptEnvelope(key, envelope, keyEpoch: _activeKeyEpoch);
+    await _relay.pushBatch([wire], actorId: envelope.actorId);
+    await RelayAppliers(_cache).apply(envelope);
+    await _recordOperations([envelope], isLocal: true);
+    _notifyStoreChanged();
+  }
+
   /// Reads a single node from the local cache, if available.
   Future<Node?> getCachedNode(String uuid) => _cache.getByUuid(uuid);
 

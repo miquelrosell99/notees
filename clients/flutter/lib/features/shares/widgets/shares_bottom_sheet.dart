@@ -2,12 +2,16 @@ import 'package:flutter/services.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart' as share_plus;
 
 import 'confidential_share_section.dart';
+import 'live_shared_space_section.dart';
 import '../../../data/repositories/node_repository.dart';
 import '../../../data/repositories/share_repository.dart';
+import '../../../core/routing/router.dart';
 import '../../../domain/services/live_share_publisher.dart';
+import '../../../domain/services/shared_space_runtime_registry.dart';
 import '../../../domain/services/share_publisher.dart';
 import '../../../shared/widgets/bottom_sheet_drag_handle.dart';
 import '../../../shared/widgets/fleet_card.dart';
@@ -214,6 +218,8 @@ class _SharesBottomSheetState extends State<SharesBottomSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.read<AuthProvider>();
+    final sync = auth.syncService;
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
@@ -327,6 +333,23 @@ class _SharesBottomSheetState extends State<SharesBottomSheet> {
                 ),
               ),
             ),
+            if (auth.dio != null && sync != null) ...[
+              const SizedBox(height: 16),
+              LiveSharedSpaceSection(
+                runtime: SharedSpaceRuntimeRegistry.forSource(
+                  source: sync,
+                  dio: auth.dio!,
+                  ownerUserId: auth.user?.uuid ?? sync.actorId,
+                ),
+                nodeUuid: widget.nodeUuid,
+                onOpenTarget: (sharedWorkspaceId) async {
+                  final router = GoRouter.of(context);
+                  if (mounted) Navigator.of(context).pop();
+                  await auth.switchWorkspace(sharedWorkspaceId);
+                  router.go('${Routes.editor}/${widget.nodeUuid}');
+                },
+              ),
+            ],
             const SizedBox(height: 16),
             ConfidentialShareSection(
               nodeUuid: widget.nodeUuid,

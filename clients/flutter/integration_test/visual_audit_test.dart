@@ -65,6 +65,7 @@ import 'package:notees/domain/services/confidential_share.dart';
 import 'package:notees/domain/services/recurrence_rr5.dart';
 import 'package:notees/domain/services/keyring_crypto.dart';
 import 'package:notees/domain/services/source_resolver_service.dart';
+import 'package:notees/domain/services/shared_space_runtime_registry.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:notees/domain/services/workflow_service.dart';
 import 'package:notees/features/auth/providers/auth_provider.dart';
@@ -408,7 +409,8 @@ Future<void> main() async {
         env['NOTEES_AUDIT_OCCURRENCE_ONLY'] != '1' &&
         env['NOTEES_AUDIT_PRESENCE_ONLY'] != '1' &&
         env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] != '1' &&
-        env['NOTEES_AUDIT_LIVE_ONLY'] != '1') {
+        env['NOTEES_AUDIT_LIVE_ONLY'] != '1' &&
+        env['NOTEES_AUDIT_SHARED_SPACE_ONLY'] != '1') {
       await step('Contacts hub', () async {
       if (serverMode) return;
       final repo = NodeRepository(
@@ -584,7 +586,8 @@ Future<void> main() async {
         env['NOTEES_AUDIT_OCCURRENCE_ONLY'] != '1' &&
         env['NOTEES_AUDIT_PRESENCE_ONLY'] != '1' &&
         env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] != '1' &&
-        env['NOTEES_AUDIT_LIVE_ONLY'] != '1') {
+        env['NOTEES_AUDIT_LIVE_ONLY'] != '1' &&
+        env['NOTEES_AUDIT_SHARED_SPACE_ONLY'] != '1') {
       await step('vCard import', () async {
       if (serverMode) return;
       final repo = NodeRepository(
@@ -618,7 +621,9 @@ Future<void> main() async {
       ];
       source.writeAsStringSync('${cards.join('\r\n')}\r\n', flush: true);
       final previousPicker = FileSelectorPlatform.instance;
-      FileSelectorPlatform.instance = _AuditFileSelectorPlatform([source.path]);
+        FileSelectorPlatform.instance = _AuditFileSelectorPlatform([
+          source.path,
+        ]);
       addTearDown(() {
         FileSelectorPlatform.instance = previousPicker;
         importDir.deleteSync(recursive: true);
@@ -735,7 +740,10 @@ Future<void> main() async {
         labOnly.path,
       ]);
       await importSource();
-      expect(find.textContaining('Vanished from file — kept'), findsOneWidget);
+        expect(
+          find.textContaining('Vanished from file — kept'),
+          findsOneWidget,
+        );
       Navigator.of(tester.element(find.text('Cancel'))).pop();
       await tester.pump(const Duration(milliseconds: 400));
       expect(
@@ -770,7 +778,8 @@ Future<void> main() async {
           env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1' ||
-          env['NOTEES_AUDIT_LIVE_ONLY'] == '1') {
+          env['NOTEES_AUDIT_LIVE_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_SHARED_SPACE_ONLY'] == '1') {
         return;
       }
       final repo = NodeRepository(
@@ -824,7 +833,8 @@ Future<void> main() async {
       ).push('/sources?type=journal_article&q=Curie&sort=year%3Adesc');
       await waitUntil(
         tester,
-        () => tester.any(find.byKey(ValueKey('source-card-${article.nodeUuid}'))),
+        () =>
+            tester.any(find.byKey(ValueKey('source-card-${article.nodeUuid}'))),
         waitingFor: 'the deep-linked Sources hub',
       );
       expect(
@@ -848,7 +858,10 @@ Future<void> main() async {
         find.byKey(ValueKey('source-card-${article.nodeUuid}')),
         findsNothing,
       );
-      expect(find.byKey(ValueKey('source-card-${book.nodeUuid}')), findsOneWidget);
+      expect(
+        find.byKey(ValueKey('source-card-${book.nodeUuid}')),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const ValueKey('source-type-book')));
       await tester.pump(const Duration(milliseconds: 350));
       await tester.enterText(
@@ -1096,9 +1109,9 @@ Future<void> main() async {
         where: 'op_type = ?',
         whereArgs: ['asset.attach'],
       );
-      final attachment = jsonDecode(
-        attachments.last['payload'] as String,
-      ) as Map<String, dynamic>;
+      final attachment =
+          jsonDecode(attachments.last['payload'] as String)
+              as Map<String, dynamic>;
       expect(attachment, {
         'objectId': pdfSource.uuid,
         'assetId': '50000000-0000-4000-8000-000000000002',
@@ -1145,11 +1158,10 @@ Future<void> main() async {
       tester
           .widget<TextField>(find.byKey(const ValueKey('source-title')))
           .controller!
-          .text = 'The Test Article';
+              .text =
+          'The Test Article';
       tester
-          .widget<IconButton>(
-            find.byKey(const ValueKey('source-title-save')),
-          )
+          .widget<IconButton>(find.byKey(const ValueKey('source-title-save')))
           .onPressed!();
       await tester.pump(const Duration(milliseconds: 500));
       debugPrint(
@@ -1284,11 +1296,15 @@ Future<void> main() async {
         waitingFor: 'the literature matrix',
       );
       await tester.tap(
-        find.byKey(const ValueKey('matrix-field-${SystemPropertyUuids.authors}')),
+        find.byKey(
+          const ValueKey('matrix-field-${SystemPropertyUuids.authors}'),
+        ),
       );
       await tester.tap(
         find.byKey(
-          const ValueKey('matrix-field-${SystemPropertyUuids.publicationTitle}'),
+          const ValueKey(
+            'matrix-field-${SystemPropertyUuids.publicationTitle}',
+          ),
         ),
       );
       await tester.pump(const Duration(milliseconds: 400));
@@ -1312,14 +1328,19 @@ Future<void> main() async {
         maxSteps: 160,
         waitingFor: 'the Research workflow and comparison editor',
       );
-      final comparison = (await auth.syncService!.cache
-          .getClassMembersClosure(comparisonClassId)).singleWhere(
+      final comparison =
+          (await auth.syncService!.cache.getClassMembersClosure(
+            comparisonClassId,
+          )).singleWhere(
         (node) =>
             node.displayName ==
             'Comparison — The Test Article vs Notes on the Analytical Engine',
       );
       expect(comparison.classesUuid, contains(comparisonClassId));
-      expect(await auth.syncService!.cache.getChildren(comparison.uuid), hasLength(2));
+      expect(
+        await auth.syncService!.cache.getChildren(comparison.uuid),
+        hasLength(2),
+      );
       final editorTree = tester.widget<BlockTreeEditor>(
         find.byType(BlockTreeEditor),
       );
@@ -1367,9 +1388,9 @@ Future<void> main() async {
       expect(matrixSharePlatform.params, hasLength(3));
       final cslParams = matrixSharePlatform.params[2];
       expect(cslParams.fileNameOverrides, ['sources.json']);
-      final csl = jsonDecode(
-        await File(cslParams.files!.single.path).readAsString(),
-      ) as List<dynamic>;
+      final csl =
+          jsonDecode(await File(cslParams.files!.single.path).readAsString())
+              as List<dynamic>;
       expect(csl, hasLength(1));
       expect(csl.single['title'], 'The Test Article');
       expect(csl.single['type'], 'article-journal');
@@ -1392,7 +1413,8 @@ Future<void> main() async {
         '}\n',
         flush: true,
       );
-      final cslFile = await File('${importDir.path}/library.json').writeAsString(
+      final cslFile = await File('${importDir.path}/library.json')
+          .writeAsString(
         '[{"id":"importedbook2024","type":"book",'
         '"title":"The Imported Book, revised",'
         '"author":[{"family":"Doe","given":"Jane"}],'
@@ -1430,7 +1452,10 @@ Future<void> main() async {
       await tester.tap(find.byKey(const ValueKey('source-import-apply')));
       await waitUntil(
         tester,
-        () => find.byKey(const ValueKey('source-import-apply')).evaluate().isEmpty,
+        () => find
+            .byKey(const ValueKey('source-import-apply'))
+            .evaluate()
+            .isEmpty,
         maxSteps: 100,
         waitingFor: 'the applied BibTeX import',
       );
@@ -1451,13 +1476,17 @@ Future<void> main() async {
       await tester.tap(find.byKey(const ValueKey('source-import-apply')));
       await waitUntil(
         tester,
-        () => find.byKey(const ValueKey('source-import-apply')).evaluate().isEmpty,
+        () => find
+            .byKey(const ValueKey('source-import-apply'))
+            .evaluate()
+            .isEmpty,
         maxSteps: 100,
         waitingFor: 'the reconciled CSL import',
       );
-      imported = (await repo.searchNodes(
-        'The Imported Book, revised',
-      )).singleWhere((node) => node.displayName == 'The Imported Book, revised');
+      imported = (await repo.searchNodes('The Imported Book, revised'))
+          .singleWhere(
+            (node) => node.displayName == 'The Imported Book, revised',
+          );
       expect(
         await auth.syncService!.cache.propertyValuesOnSchema(
           imported.uuid,
@@ -1470,14 +1499,12 @@ Future<void> main() async {
       Future<void> revealSetting(Finder finder) async {
         for (var attempt = 0; attempt < 10; attempt++) {
           if (tester.any(finder)) return;
-          await tester.drag(
-            find.byType(ListView).first,
-            const Offset(0, -300),
-          );
+          await tester.drag(find.byType(ListView).first, const Offset(0, -300));
           await tester.pump(const Duration(milliseconds: 250));
         }
         throw StateError('setting did not become visible: $finder');
       }
+
       await revealSetting(
         find.byKey(const ValueKey('sources-citekey-pattern')),
       );
@@ -1616,7 +1643,8 @@ Future<void> main() async {
           env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1' ||
-          env['NOTEES_AUDIT_LIVE_ONLY'] == '1') {
+          env['NOTEES_AUDIT_LIVE_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_SHARED_SPACE_ONLY'] == '1') {
         return;
       }
       final repo = NodeRepository(
@@ -1789,7 +1817,8 @@ Future<void> main() async {
       final workspaceId = await sync.getWorkspaceId();
       final previousSender = sync.presenceSenderOverride;
       final presenceSent = <Map<String, dynamic>>[];
-      sync.presenceSenderOverride = ({
+      sync.presenceSenderOverride =
+          ({
         required String? nodeId,
         int? anchor,
         int? head,
@@ -1895,8 +1924,7 @@ Future<void> main() async {
                 'canWrite': true,
               };
               data = {'ok': true};
-            } else if (options.path == '/shares' &&
-                options.method == 'POST') {
+            } else if (options.path == '/shares' && options.method == 'POST') {
               minted = Map<String, dynamic>.from(options.data as Map);
               data = {
                 'share': {
@@ -1955,6 +1983,7 @@ Future<void> main() async {
           await pause(name, size: size);
           await capture(name);
         }
+
         try {
           await ensureNav(tester);
           unawaited(
@@ -1963,9 +1992,7 @@ Future<void> main() async {
               isScrollControlled: true,
               builder: (_) => ChangeNotifierProvider<AuthProvider>.value(
                 value: shareAuth,
-                child: const SharesBottomSheet(
-                  nodeUuid: SystemPageUuids.inbox,
-                ),
+                child: const SharesBottomSheet(nodeUuid: SystemPageUuids.inbox),
               ),
             ),
           );
@@ -1994,14 +2021,9 @@ Future<void> main() async {
           final historyScroll = tester.state<ScrollableState>(
             find.byType(Scrollable).first,
           );
-          historyScroll.position.jumpTo(
-            historyScroll.position.maxScrollExtent,
-          );
+          historyScroll.position.jumpTo(historyScroll.position.maxScrollExtent);
           await tester.pump(const Duration(milliseconds: 300));
-          expect(
-            find.textContaining('/s/live-1#'),
-            findsWidgets,
-          );
+          expect(find.textContaining('/s/live-1#'), findsWidgets);
           expect(minted, isNotNull);
           expect(minted!['mode'], 'live');
           expect(minted!['artifact'], isNot(contains('Buy oat milk')));
@@ -2013,7 +2035,8 @@ Future<void> main() async {
             key,
             Uint8List.fromList(b64uDecode(minted!['artifact'] as String)),
           );
-          final bundle = jsonDecode(utf8.decode(opened)) as Map<String, dynamic>;
+          final bundle =
+              jsonDecode(utf8.decode(opened)) as Map<String, dynamic>;
           expect(bundle['rootNodeId'], SystemPageUuids.inbox);
           expect(bundle['html'], contains('Buy oat milk'));
           expect(bundle['nodes'], isNotEmpty);
@@ -2041,6 +2064,287 @@ Future<void> main() async {
         stepFailed,
         isFalse,
         reason: 'the live sharing walk must complete every step',
+      );
+      return;
+    }
+
+    if (env['NOTEES_AUDIT_SHARED_SPACE_ONLY'] == '1') {
+      await step('live shared space lifecycle', () async {
+        final sync = auth.syncService!;
+        final workspaceId = (await sync.getWorkspaceId())!;
+        final workspaceKey = SecretKey(List<int>.generate(32, (i) => i + 7));
+        final kdf = await createKdfRecord(workspaceKey, 'audit-password');
+        await deriveMasterKey('audit-password', kdf.toJson());
+        installWorkspaceKeyForTests(workspaceId, workspaceKey);
+        sync.keyringCrypto = KeyringCrypto(activeWorkspaceKeyring!);
+        final sourceWrapped = await wrapWorkspaceKey(
+          currentMasterKey()!,
+          workspaceKey,
+        );
+        var targetId = '';
+        var targetWrapped = '';
+        var revokedAt = 0;
+        final targetWires = <Map<String, dynamic>>[];
+        final unexpected = <String>[];
+        Map<String, dynamic> spaceRecord() => {
+          'id': '50000000-0000-4000-8000-000000000001',
+          'sourceWorkspaceId': workspaceId,
+          'rootNodeId': SystemPageUuids.inbox,
+          'sharedWorkspaceId': targetId,
+          'ownerUserId': sync.actorId,
+          'createdAt': 1000,
+          'revokedAt': revokedAt == 0 ? null : revokedAt,
+        };
+        Map<String, dynamic> workspaceRow(String id) => {
+          'id': id,
+          'name': id == workspaceId ? 'Local workspace' : 'Shared Inbox',
+          'role': 'owner',
+          'createdAt': 1,
+          'envelopeCount': id == targetId ? targetWires.length : 0,
+          'latestSeq': id == targetId ? targetWires.length : 0,
+          'encrypted': true,
+        };
+        final interceptor = InterceptorsWrapper(
+          onRequest: (options, handler) {
+            Map<String, dynamic>? data;
+            if (options.path == '/workspaces' && options.method == 'GET') {
+              data = {
+                'workspaces': [
+                  workspaceRow(workspaceId),
+                  if (targetId.isNotEmpty) workspaceRow(targetId),
+                ],
+              };
+            } else if (options.path == '/workspaces' &&
+                options.method == 'POST') {
+              final body = options.data as Map<String, dynamic>;
+              targetId = body['id'] as String;
+              targetWrapped = body['wrappedKey'] as String;
+              data = workspaceRow(targetId);
+            } else if (options.path == '/workspaces/$workspaceId/key') {
+              data = {'wrappedKey': sourceWrapped};
+            } else if (options.path == '/workspaces/$workspaceId/keys') {
+              data = {
+                'activeEpoch': 0,
+                'keys': [
+                  {'epoch': 0, 'wrappedKey': sourceWrapped},
+                ],
+              };
+            } else if (targetId.isNotEmpty &&
+                options.path == '/workspaces/$targetId/key') {
+              data = {'wrappedKey': targetWrapped};
+            } else if (targetId.isNotEmpty &&
+                options.path == '/workspaces/$targetId/keys') {
+              data = {
+                'activeEpoch': 0,
+                'keys': [
+                  {'epoch': 0, 'wrappedKey': targetWrapped},
+                ],
+              };
+            } else if (options.path == '/auth/me/keys') {
+              data = null;
+            } else if (options.path == '/relay/v2/snapshot') {
+              data = {
+                'snapshotId': null,
+                'hasSnapshot': false,
+                'restoreEpoch': 0,
+                'sealed': true,
+              };
+            } else if (options.path == '/relay/v2/snapshot/data' &&
+                options.method == 'PUT') {
+              data = <String, dynamic>{};
+            } else if (options.path == '/relay/v2/catch-up') {
+              final body = options.data as Map<String, dynamic>;
+              final target = body['workspaceId'] == targetId;
+              final after = (body['afterSeq'] as num).toInt();
+              final envelopes = target
+                  ? targetWires.where((row) => (row['seq'] as int) > after)
+                  : const <Map<String, dynamic>>[];
+              data = {
+                'envelopes': envelopes
+                    .map((row) => {...row}..remove('seq'))
+                    .toList(),
+                'nextAfterSeq': target && targetWires.isNotEmpty
+                    ? targetWires.length
+                    : after,
+                'hasMore': false,
+                'restoreEpoch': 0,
+              };
+            } else if (options.path == '/relay/v2/batch') {
+              final body = options.data as Map<String, dynamic>;
+              for (final wire in body['envelopes'] as List) {
+                targetWires.add({
+                  ...Map<String, dynamic>.from(wire as Map),
+                  'seq': targetWires.length + 1,
+                });
+              }
+              data = {
+                'savedCount': (body['envelopes'] as List).length,
+                'savedIds': [
+                  for (final wire in body['envelopes'] as List) wire['id'],
+                ],
+              };
+            } else if (options.path == '/shared-spaces' &&
+                options.method == 'GET') {
+              data = {
+                'sharedSpaces': targetId.isEmpty ? const [] : [spaceRecord()],
+              };
+            } else if (options.path == '/shared-spaces' &&
+                options.method == 'POST') {
+              data = {'sharedSpace': spaceRecord()};
+            } else if (options.method == 'DELETE' &&
+                options.path ==
+                    '/shared-spaces/50000000-0000-4000-8000-000000000001') {
+              revokedAt = 2000;
+              data = {'sharedSpace': spaceRecord()};
+            } else if (options.method == 'DELETE' &&
+                options.path.endsWith('/leader')) {
+              data = {'released': true};
+            } else if (options.path.endsWith('/leader/acquire') ||
+                options.path.endsWith('/leader/renew')) {
+              data = {
+                'lease': {
+                  'leaderId': 'audit-leader',
+                  'acquiredAt': 1000,
+                  'expiresAt': DateTime.now().millisecondsSinceEpoch + 30000,
+                },
+              };
+            } else if (options.path == '/sharing/shares' ||
+                options.path == '/confidential-shares') {
+              data = {'shares': const []};
+            } else {
+              unexpected.add('${options.method} ${options.path}');
+              data = <String, dynamic>{};
+            }
+            handler.resolve(Response(requestOptions: options, data: data));
+          },
+        );
+        final previousBaseUrl = auth.dio!.options.baseUrl;
+        final previousSyncBaseUrl = sync.dio.options.baseUrl;
+        auth.dio!.options.baseUrl = 'https://notees.example.com/api';
+        sync.dio.options.baseUrl = 'https://notees.example.com/api';
+        auth.dio!.interceptors.add(interceptor);
+        sync.dio.interceptors.add(interceptor);
+        final shareAuth = _AuditShareAuthProvider(
+          preferences: prefs,
+          dioOverride: auth.dio!,
+          syncOverride: sync,
+        );
+        Future<void> openSheet() async {
+          unawaited(
+            showModalBottomSheet<void>(
+              context: shellContext(tester),
+              isScrollControlled: true,
+              builder: (_) => ChangeNotifierProvider<AuthProvider>.value(
+                value: shareAuth,
+                child: const SharesBottomSheet(nodeUuid: SystemPageUuids.inbox),
+              ),
+            ),
+          );
+          await waitUntil(
+            tester,
+            () =>
+                tester.any(find.byKey(const ValueKey('shared-space-mode'))) ||
+                tester.any(find.text('Open target')),
+            waitingFor: 'the shared-space controls',
+          );
+        }
+
+        Future<void> captureAt(String name, String size) async {
+          await pause('$name-resize', size: size);
+          await tester.pump(const Duration(milliseconds: 600));
+          await pause(name, size: size);
+          await capture(name);
+        }
+
+        try {
+          await ensureNav(tester);
+          await openSheet();
+          await Scrollable.ensureVisible(
+            tester.element(find.byKey(const ValueKey('shared-space-mode'))),
+            alignment: 0.15,
+          );
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.tap(find.byKey(const ValueKey('shared-space-mode')));
+          await tester.pump(const Duration(milliseconds: 250));
+          await tester.tap(find.text('Editor').last);
+          await tester.pump(const Duration(milliseconds: 250));
+          await captureAt('26-shared-space-create', '390x844');
+          await tester.tap(find.text('Create shared space'));
+          var targetReady = false;
+          for (var attempt = 0; attempt < 160; attempt++) {
+            await tester.pump(const Duration(milliseconds: 250));
+            if (tester.any(find.text('Open target'))) {
+              targetReady = true;
+              break;
+            }
+          }
+          if (!targetReady) {
+            final texts = tester
+                .widgetList<Text>(find.byType(Text))
+                .map((text) => text.data ?? text.textSpan?.toPlainText() ?? '')
+                .where((text) => text.isNotEmpty)
+                .toList();
+            debugPrint('shared-space creation state: ${texts.join(' | ')}');
+            await captureAt('26-shared-space-error', '390x844');
+            throw StateError(
+              'timed out waiting for the independently keyed target: ${texts.join(' | ')}',
+            );
+          }
+          expect(targetId, isNotEmpty);
+          expect(targetWires, isNotEmpty);
+          expect(
+            targetWires.every(
+              (wire) => (wire['payload'] as Map).containsKey(r'$e'),
+            ),
+            isTrue,
+          );
+          await Scrollable.ensureVisible(
+            tester.element(find.text('Open target')),
+            alignment: 0.15,
+          );
+          await captureAt('26-shared-space-active', '390x844');
+          await captureAt('26-shared-space-active-tablet', '768x1024');
+          await captureAt('26-shared-space-active-wide', '1440x900');
+          await tester.tap(find.text('Open target'));
+          await waitUntil(
+            tester,
+            () => tester.any(find.byType(NodeEditorScreen)),
+            maxSteps: 160,
+            waitingFor: 'the target editor',
+          );
+          expect(await sync.getWorkspaceId(), targetId);
+          await captureAt('26-shared-space-target', '390x844');
+          await shareAuth.switchWorkspace(workspaceId);
+          await openSheet();
+          await Scrollable.ensureVisible(
+            tester.element(find.text('Revoke').last),
+            alignment: 0.15,
+          );
+          await tester.tap(find.text('Revoke').last);
+          await tester.pump(const Duration(milliseconds: 250));
+          await tester.tap(find.widgetWithText(FilledButton, 'Revoke'));
+          await waitUntil(
+            tester,
+            () => tester.any(find.text('Create shared space')),
+            maxSteps: 160,
+            waitingFor: 'the revoked shared space',
+          );
+          expect(revokedAt, 2000);
+          expect(unexpected, isEmpty);
+          await captureAt('26-shared-space-revoked', '390x844');
+        } finally {
+          await SharedSpaceRuntimeRegistry.closeAll();
+          auth.dio!.interceptors.remove(interceptor);
+          sync.dio.interceptors.remove(interceptor);
+          auth.dio!.options.baseUrl = previousBaseUrl;
+          sync.dio.options.baseUrl = previousSyncBaseUrl;
+          resetInMemoryCustodyForTests();
+        }
+      });
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the shared-space lifecycle walk must complete every step',
       );
       return;
     }
@@ -2147,7 +2451,8 @@ Future<void> main() async {
           },
         );
         auth.dio!.interceptors.add(interceptor);
-        confidentialKeyDeriverOverride = ({
+        confidentialKeyDeriverOverride =
+            ({
           required String password,
           required String salt,
           required ConfidentialKdf kdf,
@@ -2168,9 +2473,7 @@ Future<void> main() async {
               isScrollControlled: true,
               builder: (_) => ChangeNotifierProvider<AuthProvider>.value(
                 value: shareAuth,
-                child: const SharesBottomSheet(
-                  nodeUuid: SystemPageUuids.inbox,
-                ),
+                child: const SharesBottomSheet(nodeUuid: SystemPageUuids.inbox),
               ),
             ),
           );
@@ -2180,12 +2483,14 @@ Future<void> main() async {
             waitingFor: 'the confidential share form',
           );
         }
+
         Future<void> captureAt(String name, String size) async {
           await pause('$name-resize', size: size);
           await tester.pump(const Duration(milliseconds: 600));
           await pause(name, size: size);
           await capture(name);
         }
+
         try {
           await ensureNav(tester);
           await openOwnerSheet();
@@ -2314,18 +2619,20 @@ Future<void> main() async {
           await waitUntil(
             tester,
             () =>
-                requests.where(
+                requests
+                    .where(
                   (request) =>
-                      request == 'GET /confidential-shares/sealed-1/artifact',
-                ).length >=
+                          request ==
+                          'GET /confidential-shares/sealed-1/artifact',
+                    )
+                    .length >=
                 2,
             waitingFor: 'the correct-password artifact request',
           );
           await waitUntil(
             tester,
-            () => tester.any(
-              find.byKey(const ValueKey('confidential-document')),
-            ),
+            () =>
+                tester.any(find.byKey(const ValueKey('confidential-document'))),
             maxSteps: 80,
             waitingFor: 'the decrypted document',
           );
@@ -2352,10 +2659,7 @@ Future<void> main() async {
             waitingFor: 'the revoked owner row',
           );
           expect(revokedAt, 2000);
-          expect(
-            requests,
-            contains('DELETE /sharing/shares/sealed-1'),
-          );
+          expect(requests, contains('DELETE /sharing/shares/sealed-1'));
           expect(unexpected, isEmpty);
         } finally {
           auth.dio!.interceptors.remove(interceptor);
@@ -2401,6 +2705,7 @@ Future<void> main() async {
           await pause(name, size: size);
           await capture(name);
         }
+
         await verifyPresence(captureAt);
       });
       expect(
@@ -2416,7 +2721,8 @@ Future<void> main() async {
           env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1' ||
-          env['NOTEES_AUDIT_LIVE_ONLY'] == '1') {
+          env['NOTEES_AUDIT_LIVE_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_SHARED_SPACE_ONLY'] == '1') {
         return;
       }
       final repo = NodeRepository(
@@ -2586,9 +2892,9 @@ Future<void> main() async {
         affectedNodeIds: [id],
       );
       final iso = DateFormat('yyyy-MM-dd').format(DateTime.now());
-      final completedIso = DateFormat('yyyy-MM-dd').format(
-        DateTime.now().subtract(const Duration(days: 1)),
-      );
+      final completedIso = DateFormat(
+        'yyyy-MM-dd',
+      ).format(DateTime.now().subtract(const Duration(days: 1)));
       await auth.syncService!.setPropertyValue(
         objectId: id,
         propertySchemaId: SystemPropertyUuids.taskScheduled,
@@ -2602,9 +2908,11 @@ Future<void> main() async {
           'completedOccurrences': [completedIso],
         },
       );
-      Future<dynamic> metadata() async => (await repo
-              .fetchEffectiveProperties(id))
-          .singleWhere((row) => row.propertySchemaId == SystemPropertyUuids.repeat)
+      Future<dynamic> metadata() async =>
+          (await repo.fetchEffectiveProperties(id))
+              .singleWhere(
+                (row) => row.propertySchemaId == SystemPropertyUuids.repeat,
+              )
           .metadata;
       Future<void> deleteProbe() async {
         await waitUntil(
@@ -2613,7 +2921,10 @@ Future<void> main() async {
           maxSteps: 100,
           waitingFor: 'the recurring task row',
         );
-        await tester.drag(find.text('Occurrence probe').first, const Offset(-500, 0));
+        await tester.drag(
+          find.text('Occurrence probe').first,
+          const Offset(-500, 0),
+        );
         await tester.pump(const Duration(milliseconds: 500));
         await waitUntil(
           tester,
@@ -2621,6 +2932,7 @@ Future<void> main() async {
           waitingFor: 'the occurrence scope sheet',
         );
       }
+
       Future<void> undo() async {
         await waitUntil(
           tester,
@@ -2646,7 +2958,9 @@ Future<void> main() async {
       expect(exdatesOf(await metadata()), isEmpty);
 
       await deleteProbe();
-      await tester.tap(find.byKey(const ValueKey('occurrence-delete-following')));
+      await tester.tap(
+        find.byKey(const ValueKey('occurrence-delete-following')),
+      );
       await tester.pump(const Duration(milliseconds: 700));
       expect(recurrenceUntilOf(await metadata()), isNull);
       expect((await repo.getCachedNode(id))!.isArchived, isTrue);
@@ -2720,6 +3034,7 @@ Future<void> main() async {
           waitingFor: 'the occurrence move scope sheet',
         );
       }
+
       Future<void> undo([String? createdCopyId]) async {
         await auth.syncService!.undoJournal.undo();
         if (createdCopyId != null) {
@@ -2734,9 +3049,12 @@ Future<void> main() async {
         }
         await tester.pump(const Duration(milliseconds: 500));
       }
-      Future<dynamic> metadata() async => (await repo
-              .fetchEffectiveProperties(id))
-          .singleWhere((row) => row.propertySchemaId == SystemPropertyUuids.repeat)
+
+      Future<dynamic> metadata() async =>
+          (await repo.fetchEffectiveProperties(id))
+              .singleWhere(
+                (row) => row.propertySchemaId == SystemPropertyUuids.repeat,
+              )
           .metadata;
       Future<void> expectScheduledTomorrow() async {
         for (var attempt = 0; attempt < 40; attempt++) {
@@ -2773,9 +3091,12 @@ Future<void> main() async {
         isEmpty,
       );
       expect(
-        detachedRows.singleWhere(
-          (row) => row.propertySchemaId == SystemPropertyUuids.taskScheduled,
-        ).value['nodeId'],
+        detachedRows
+            .singleWhere(
+              (row) =>
+                  row.propertySchemaId == SystemPropertyUuids.taskScheduled,
+            )
+            .value['nodeId'],
         dayUuidFromIsoDate(tomorrowIso),
       );
       await undo(detached.uuid);
@@ -2827,12 +3148,12 @@ Future<void> main() async {
         value: {'nodeId': today.uuid, 'time': '09:00'},
       );
       final todayIso = DateFormat('yyyy-MM-dd').format(DateTime.now());
-      final tomorrowIso = DateFormat('yyyy-MM-dd').format(
-        DateTime.now().add(const Duration(days: 1)),
-      );
-      final excludedIso = DateFormat('yyyy-MM-dd').format(
-        DateTime.now().add(const Duration(days: 2)),
-      );
+      final tomorrowIso = DateFormat(
+        'yyyy-MM-dd',
+      ).format(DateTime.now().add(const Duration(days: 1)));
+      final excludedIso = DateFormat(
+        'yyyy-MM-dd',
+      ).format(DateTime.now().add(const Duration(days: 2)));
       await auth.syncService!.setPropertyValue(
         objectId: id,
         propertySchemaId: SystemPropertyUuids.repeat,
@@ -2856,18 +3177,9 @@ Future<void> main() async {
         maxSteps: 100,
         waitingFor: 'the agenda occurrences',
       );
-      expect(
-        find.byKey(ValueKey('agenda-$todayIso-$id')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(ValueKey('agenda-$tomorrowIso-$id')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(ValueKey('agenda-$excludedIso-$id')),
-        findsNothing,
-      );
+      expect(find.byKey(ValueKey('agenda-$todayIso-$id')), findsOneWidget);
+      expect(find.byKey(ValueKey('agenda-$tomorrowIso-$id')), findsOneWidget);
+      expect(find.byKey(ValueKey('agenda-$excludedIso-$id')), findsNothing);
       final completedTitle = tester.widget<Text>(
         find.descendant(
           of: find.byKey(ValueKey('agenda-$tomorrowIso-$id')),
@@ -5325,6 +5637,12 @@ class _AuditShareAuthProvider extends AuthProvider {
 
   @override
   SyncV2Service get syncService => syncOverride;
+
+  @override
+  Future<void> switchWorkspace(String workspaceId) async {
+    await SharedSpaceRuntimeRegistry.closeAll();
+    await syncOverride.setWorkspaceId(workspaceId);
+  }
 }
 
 String _todayLabel() => DateFormat.yMMMMEEEEd().format(DateTime.now());

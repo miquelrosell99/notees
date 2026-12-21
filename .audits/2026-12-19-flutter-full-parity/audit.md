@@ -138,7 +138,7 @@ overlay/widget behavior still needs an Android device pass.
 | Public static shares | Sealed HTML + policy + revoke | Native sealed snapshot slice | Shipped in this branch |
 | Live public links | Subtree-key live stream | Native subtree capability + encrypted live bundle + one-time fragment URL | Shipped in this branch |
 | Confidential shares | Password-sealed recipient snapshots | Native scrypt/AES publishing, recipient inbox/open, and revocation | Shipped in this branch |
-| Shared spaces | Isolated mirror | Complete authored projection, full converter, bootstrap planner, durable single-leader runner, and persistent attachment metadata; opening and revocation UI open | Projection shipped in this branch |
+| Shared spaces | Isolated mirror | Reader/Editor creation in independently keyed targets, complete authored bootstrap and re-encrypted assets, durable leader/resume, rejected-input status, Open target, and Revoke with target retention | Shipped in this branch |
 | Ephemeral presence | Memory-only peer carets | Inline block chips, app-bar count, selection/caret publishing, stale expiry, and blur/dispose cleanup | Shipped in this branch |
 | Shares hub/inbox | All kinds + audit + incoming | Per-node static-link sheet only | Open |
 | Import | JSON/Markdown/Logseq/vCard/table | Source resolver only | Large gap |
@@ -1037,3 +1037,22 @@ overlay/widget behavior still needs an Android device pass.
   the complete graph, fail-loud behavior, and attachment round trips. The full
   Flutter analyze/test gate passes with 1,869 tests. Target creation, opening,
   revocation, and live UI remain open.
+
+## Shared-space lifecycle continuation
+
+- The Share sheet now creates Reader or Editor spaces in independently keyed
+  targets, re-encrypts referenced assets, bootstraps the complete authored
+  graph, renews/releases a single leader, opens the target, and revokes while
+  retaining it. Durable creation and runner records resume after interruption;
+  target stores stay independent and runners close on session changes.
+- The real initialization walk exposed and fixed duplicate schema creation,
+  and the rich graph exposed a shared-core UUID bug. TS, GTK, and Flutter
+  converters now accept reserved date-chain identifiers with matching
+  regressions (22 TS tests and six GTK mirror tests). Transport tests prove
+  sealed catch-up/submission and source-to-target asset re-encryption; the
+  lifecycle test reopens the retained target after revocation.
+- The strict real lifecycle creates an Editor space, verifies sealed bootstrap,
+  captures the active card at 390/768/1440, opens the target, returns to the
+  source, and revokes with `stepFailed=false`. Reviewed
+  `captures/after-shared-space/26-shared-space-{create,active,active-tablet,active-wide,target,revoked}.png`
+  show readable controls and retained target content without clipping.

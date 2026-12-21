@@ -227,3 +227,26 @@ def test_read_mode_never_mirrors_target_writes(tmp_path: Path) -> None:
     shared.author("object.update", {"objectId": ROOT, "contentAst": [{"type": "text", "text": "Private target edit"}]})
     runner.flush()
     assert source.envelopes == []
+
+
+
+def test_reserved_system_node_ids_survive_bootstrap_conversion() -> None:
+    reserved_date = "00000000-0000-0000-0002-000000000002"
+    scoped = config()
+    scoped["sharedNodeIds"] = [ROOT, CHILD, reserved_date]
+    created = envelope(
+        SOURCE,
+        "object.create",
+        {
+            "objectId": reserved_date,
+            "parentId": ROOT,
+            "isEmbedded": False,
+            "classIds": [],
+            "tagIds": [],
+            "contentAst": [],
+        },
+    )
+    converted = plan_source_to_shared_space(created, scoped, create_shared_space_mirror_state())
+    assert converted["kind"] == "converted"
+    assert converted["envelope"].payload["objectId"] == reserved_date
+    assert converted["envelope"].payload["parentId"] == ROOT

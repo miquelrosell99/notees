@@ -199,7 +199,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function isUuid(value: unknown): value is string {
   return (
     typeof value === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
   );
 }
 
@@ -276,7 +276,7 @@ function placeholderFor(ctx: ConversionContext, kind: SharedSpaceReferenceKind, 
 }
 
 function mapReference(ctx: ConversionContext, kind: SharedSpaceReferenceKind, id: unknown): string {
-  if (!isUuid(id)) fail(ctx, "OUT_OF_SCOPE", "reference must be a UUID");
+  if (!isUuid(id)) fail(ctx, "OUT_OF_SCOPE", `${kind} reference must be a UUID, got ${String(id)}`);
   if (kind === "node" || kind === "asset") {
     const mapped = ctx.forward ? ctx.sourceAssetIds.get(id) : ctx.sharedAssetIds.get(id);
     if (mapped !== undefined) return mapped;

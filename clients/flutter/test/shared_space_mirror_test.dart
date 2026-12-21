@@ -61,6 +61,7 @@ class Harness {
     Map<String, SharedSpaceAssetMetadata>? assetMetadata,
     String Function(OperationEnvelope, String)? allocator,
     String Function(String, String)? placeholder,
+    List<String>? sharedNodeIds,
   }) {
     var envelopeSequence = 100000;
     var placeholderSequence = 200000;
@@ -69,7 +70,8 @@ class Harness {
       sourceWorkspaceId: ids['sourceWorkspace']!,
       sharedWorkspaceId: ids['sharedWorkspace']!,
       rootNodeId: ids['root']!,
-      sharedNodeIds: [ids['root']!, ids['child']!, ids['sibling']!],
+      sharedNodeIds:
+          sharedNodeIds ?? [ids['root']!, ids['child']!, ids['sibling']!],
       sourceNodeIds: ids.values.toList(),
       supportClassIds: [ids['class']!, ids['supportClass']!],
       supportPropertySchemaIds: [ids['schema']!],
@@ -489,7 +491,11 @@ void main() {
       'idx': 0,
     });
     final scalarForward = converted(
-      planSourceToSharedSpace(scalarProperty, scalar.config, SharedSpaceMirrorState()),
+      planSourceToSharedSpace(
+        scalarProperty,
+        scalar.config,
+        SharedSpaceMirrorState(),
+      ),
     );
     expect(scalarForward.envelope!.payload['value'], ids['privateNode']);
   });
@@ -1076,4 +1082,30 @@ void main() {
       'OUT_OF_SCOPE',
     );
   });
+
+  test(
+    'preserves reserved system node identifiers during bootstrap conversion',
+    () {
+      const reservedDate = '00000000-0000-0000-0002-000000000002';
+      final live = Harness(
+        sharedNodeIds: [ids['root']!, ids['child']!, reservedDate],
+      );
+      final plan = converted(
+        planSourceToSharedSpace(
+          envelope('object.create', {
+            'objectId': reservedDate,
+            'parentId': ids['root'],
+            'isEmbedded': false,
+            'classIds': <String>[],
+            'tagIds': <String>[],
+            'contentAst': <Map<String, dynamic>>[],
+          }),
+          live.config,
+          SharedSpaceMirrorState(),
+        ),
+      );
+      expect(plan.envelope!.payload['objectId'], reservedDate);
+      expect(plan.envelope!.payload['parentId'], ids['root']);
+    },
+  );
 }

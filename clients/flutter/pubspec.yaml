@@ -42,6 +42,7 @@ dependencies:
   # Encryption & crypto
   cryptography: ^2.8.1
   cryptography_flutter: ^2.3.4
+  crypto: ^3.0.7
 
   # Platform integration
   local_auth: ^2.3.0

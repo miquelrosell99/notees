@@ -19,6 +19,7 @@ import '../../../data/repositories/workspace_repository.dart';
 import '../../../domain/services/local_asset_store.dart';
 import '../../../domain/services/local_workspace_seed.dart';
 import '../../../domain/services/onboarding_service.dart';
+import '../../../domain/services/shared_space_runtime_registry.dart';
 import '../../../domain/services/store_change_bus.dart';
 import '../../../domain/services/sync_v2_service.dart';
 import '../../home/providers/sync_status_provider.dart';
@@ -455,6 +456,7 @@ class AuthProvider extends ChangeNotifier {
   void retryWorkspacePull() => _kickWorkspacePull();
 
   void _clearWorkspaceState() {
+    unawaited(SharedSpaceRuntimeRegistry.closeAll());
     _activeWorkspaceId = null;
     _workspaces = null;
     _workspaceListError = null;
@@ -513,6 +515,7 @@ class AuthProvider extends ChangeNotifier {
   Future<void> _startLocalSession(String uuid) async {
     // A local session replaces any server session: its realtime stream must
     // not outlive the swap.
+    await SharedSpaceRuntimeRegistry.closeAll();
     await _syncService?.stopRealtime();
     _syncService?.workspaceKey = null;
     clearCryptoCustody();
@@ -600,6 +603,7 @@ class AuthProvider extends ChangeNotifier {
   Future<void> selectServer(ServerProfile server) async {
     // The old sync service (and its realtime stream) belongs to the old
     // server/session: stop it before the replacement drops the reference.
+    await SharedSpaceRuntimeRegistry.closeAll();
     await _syncService?.stopRealtime();
     clearCryptoCustody();
     await serverRepository.setActiveServerId(server.id);
@@ -652,6 +656,7 @@ class AuthProvider extends ChangeNotifier {
   /// post-login adoption (a no-op once the local profile has been adopted).
   Future<void> switchWorkspace(String workspaceId) async {
     final sync = _syncService;
+    await SharedSpaceRuntimeRegistry.closeAll();
     await sync?.stopRealtime();
     try {
       await _setActiveWorkspace(workspaceId);

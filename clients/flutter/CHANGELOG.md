@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-21
 
+- **feat(shares): ship isolated shared spaces.** The native Share sheet now creates Reader or Editor spaces in independently keyed target workspaces, re-encrypts referenced assets, bootstraps the complete authored graph, renews a single leader, opens the target, and revokes without deleting it. Durable creation/runner state resumes from encrypted `sync_state` after interruption; target databases stay independent and runners close on workspace/server/account changes. TS, GTK, and Flutter converters now accept reserved date-chain UUIDs.
+  - Verification: full `flutter test` green (1,877 tests, including transport, lifecycle, reserved-ID, and Share-sheet regressions); `flutter analyze` clean; strict real create/open/revoke walk with reviewed 390/768/1440 captures, finishing with `stepFailed=false`; TS shared-space suite 22 tests and full GTK gate green.
+  - Files: `lib/{data,domain,features}`, `test/`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/sharing.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(sync): project complete authored shared spaces.** The native projection now reads ordered subtree content and node fields, property assignments/elements, inherited class definitions and bindings, collections, and referenced assets from the real derived store. Flutter now persists `node_asset` attachment metadata through apply, delete, clear, snapshot, and restore paths; missing roots or asset metadata fail before copying.
   - Verification: full `flutter test` green (1,869 tests, including 3 real-database projection regressions); `flutter analyze` clean.
   - Files: `lib/{data,domain}`, `test/{shared_space_projection_test.dart,relay_appliers_test.dart}`, `{AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/sharing.md`, `.audits/2026-12-19-flutter-full-parity/`.

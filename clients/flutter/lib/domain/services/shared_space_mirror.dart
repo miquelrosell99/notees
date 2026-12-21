@@ -278,7 +278,7 @@ bool _isRecord(Object? value) => value is Map && value is! List;
 bool _isUuid(Object? value) =>
     value is String &&
     RegExp(
-      r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
+      r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
     ).hasMatch(value);
 
 String _referenceKey(String kind, String sourceId) => '$kind:$sourceId';
@@ -359,7 +359,9 @@ String _placeholderFor(_Context ctx, String kind, String sourceId) {
 }
 
 String _mapReference(_Context ctx, String kind, Object? id) {
-  if (!_isUuid(id)) _fail(ctx, 'OUT_OF_SCOPE', 'reference must be a UUID');
+  if (!_isUuid(id)) {
+    _fail(ctx, 'OUT_OF_SCOPE', '$kind reference must be a UUID, got $id');
+  }
   if (kind == 'node' || kind == 'asset') {
     final mapped = ctx.forward
         ? ctx.sourceAssetIds[id]
