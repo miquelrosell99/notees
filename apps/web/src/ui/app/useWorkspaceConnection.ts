@@ -156,6 +156,25 @@ export function useWorkspaceConnection(): WorkspaceConnection {
   const [phase, setPhase] = useState<Phase>({ name: "server" });
   const [error, setError] = useState<string | null>(null);
 
+  // Catch up immediately on network recovery and when a backgrounded tab
+  // returns — browsers throttle timers and sockets in hidden tabs, and the
+  // engine's syncOnce latch coalesces overlapping cycles.
+  useEffect(() => {
+    if (client === null || offline) return;
+    const trigger = () => {
+      void client.sync().catch(() => {});
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") trigger();
+    };
+    window.addEventListener("online", trigger);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("online", trigger);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [client, offline]);
+
   // StrictMode-safe teardown: empty-deps cleanup runs on real unmount only,
   // and the identity check guarantees a dev double-invoked cleanup (or a
   // connect-swap below) never closes a client something else still owns.

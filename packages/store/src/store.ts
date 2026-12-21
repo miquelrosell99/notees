@@ -469,6 +469,8 @@ export class Store {
 
   /**
    * Apply envelopes in one transaction; already-applied ids are skipped.
+   * Returns ChangeSummary entries positionally aligned 1:1 with `inputs`
+   * even when deferred NotFound ops park and retry after the main pass.
    * With `quarantinePoisonOps` (the REMOTE replay path used by the sync
    * engine) a historical poison op is quarantined — recorded in
    * `quarantined_envelope`, marked processed so the cursor advances — so one
@@ -513,23 +515,24 @@ export class Store {
       ? (inputs as Envelope[])
       : inputs.map((input) => validateEnvelope(input));
     const run = this.db.transaction(() => {
-      const summaries: ChangeSummary[] = [];
+      const summaries: Array<ChangeSummary | undefined> = new Array(envelopes.length);
       // The per-batch cursor watermark: one sync_state upsert per workspace
       // after the loop (it ran per envelope before — a second write per
       // envelope for zero observable difference, since the whole batch is
       // one transaction).
       const cursorMax = new Map<string, number>();
-      const parked: Array<{ env: Envelope; apply: () => ChangeSummary }> = [];
-      for (const env of envelopes) {
+      const parked: Array<{ index: number; env: Envelope; apply: () => ChangeSummary }> = [];
+      for (let index = 0; index < envelopes.length; index += 1) {
+        const env = envelopes[index]!;
         if (this.hasApplied(env.id)) {
-          summaries.push({ opType: env.opType, affectedNodeIds: [], ignored: true });
+          summaries[index] = { opType: env.opType, affectedNodeIds: [], ignored: true };
           continue;
         }
         try {
           const summary = applyEnvelope(this.db, env);
           const seq = this.recordEnvelope(env.id, env.timestamp);
           cursorMax.set(env.workspaceId, Math.max(cursorMax.get(env.workspaceId) ?? 0, seq));
-          summaries.push(summary);
+          summaries[index] = summary;
           if (this.bulkDepth > 0) this.bulkDidApply = true;
         } catch (err) {
           // Quarantine is for HISTORICAL POISON only — ops the log carries
@@ -542,52 +545,58 @@ export class Store {
           if (!quarantine || !poison) throw err;
           if (deferNotFound && notFound) {
             // Park: the batch may still create the target (deferred apply).
-            parked.push({ env, apply: () => applyEnvelope(this.db, env) });
+            parked.push({ index, env, apply: () => applyEnvelope(this.db, env) });
             continue;
           }
           const message = err instanceof Error ? err.message : String(err);
           this.quarantineEnvelope(env, message);
           const seq = this.recordEnvelope(env.id, env.timestamp);
           cursorMax.set(env.workspaceId, Math.max(cursorMax.get(env.workspaceId) ?? 0, seq));
-          summaries.push({
+          summaries[index] = {
             opType: env.opType,
             affectedNodeIds: [],
             ignored: false,
             quarantined: true,
             error: message,
-          });
+          };
           if (this.bulkDepth > 0) this.bulkDidApply = true;
         }
       }
       // Deferred-apply drain: retry the parked ops in ORIGINAL order now that
       // the whole batch has applied — successes record normally; still-
       // failing ops take the ordinary quarantine arm (bounded scar tissue).
-      for (const { env, apply } of parked) {
+      // Every summary lands back in its input slot: callers pair summaries[i]
+      // with inputs[i].
+      for (const { index, env, apply } of parked) {
+        if (this.hasApplied(env.id)) {
+          summaries[index] = { opType: env.opType, affectedNodeIds: [], ignored: true };
+          continue;
+        }
         try {
           const summary = apply();
           const seq = this.recordEnvelope(env.id, env.timestamp);
           cursorMax.set(env.workspaceId, Math.max(cursorMax.get(env.workspaceId) ?? 0, seq));
-          summaries.push(summary);
+          summaries[index] = summary;
           if (this.bulkDepth > 0) this.bulkDidApply = true;
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           this.quarantineEnvelope(env, message);
           const seq = this.recordEnvelope(env.id, env.timestamp);
           cursorMax.set(env.workspaceId, Math.max(cursorMax.get(env.workspaceId) ?? 0, seq));
-          summaries.push({
+          summaries[index] = {
             opType: env.opType,
             affectedNodeIds: [],
             ignored: false,
             quarantined: true,
             error: message,
-          });
+          };
           if (this.bulkDepth > 0) this.bulkDidApply = true;
         }
       }
       for (const [workspaceId, seq] of cursorMax) {
         this.advanceCursor(workspaceId, seq);
       }
-      return summaries;
+      return summaries.map((s) => s!);
     });
     return run();
   }

@@ -2272,3 +2272,36 @@ describe("pre-v4 legacy archive migration (zero-touch on any device)", () => {
     await expect(b.pull()).rejects.toThrow(/rewound without bumping restore_epoch/);
   });
 });
+
+describe("realtime membership change-info", () => {
+  it("notifies onRemoteBatch for a re-issued object.create class add and carries the class and node ids", async () => {
+    const relay = new MemoryRelay();
+    const store = new Store();
+    const transport = new MemoryTransport(relay);
+    const batches: Array<{ applied: number; info?: { affectedNodeIds: string[]; structural: boolean } }> = [];
+    const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
+      crypto: testCrypto(),
+      workspaceId: WS,
+      callbacks: {
+        onRemoteBatch: (applied, info) => batches.push({ applied, ...(info !== undefined ? { info } : {}) }),
+      },
+    });
+    for (const envelope of baseEnvelopes(DEVICE_A)) engine.enqueue(envelope);
+    await engine.syncOnce();
+
+    const crypto = testCrypto();
+    const assignEnvelope = makeEnvelope(DEVICE_B, T0 + 100, "object.create", {
+      objectId: NODE,
+      classIds: [CLASS_X],
+    });
+    const wire = await crypto.encryptEnvelope(assignEnvelope);
+    engine.onRemoteBatch([wire], { [wire.id]: 42 });
+    await flushRealtime(engine);
+
+    expect(JSON.parse(store.getNode(NODE)!.class_ids)).toContain(CLASS_X);
+    expect(batches.length).toBeGreaterThan(0);
+    expect(batches.at(-1)!.info?.structural).toBe(true);
+    expect(batches.at(-1)!.info?.affectedNodeIds).toEqual(expect.arrayContaining([NODE, CLASS_X]));
+    store.close();
+  });
+});

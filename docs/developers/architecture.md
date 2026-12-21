@@ -451,47 +451,88 @@ a plaintext server image is declined and the log replays) plus a catch-up from t
 the live edge, with the writer's read-idle-gated export as the offline/fallback path
 (brokered by the main thread; the bytes ride the replication channel, never the main
 thread). The writer is never asked to serialize its store on the primary path. The
-replica stays converged by the writer's replication feed: every freshly-applied envelope
-batch (plus `reset`/`restore` control messages for epoch wipes and snapshot restores)
-forwards over a dedicated MessageChannel INSIDE the store's apply wrapper, before the
-change notification reaches the main thread. Posted-message tasks are FIFO across
-sources, so a read the main thread drains in response to a notify or write ack finds
-the replica already converged (the read-your-writes edge); channel messages arriving
-during the bootstrap buffer and drain in order at the live edge, and reads outside that
-edge carry the same stale-tolerant convergence contract the read cache always had. The
-channel is BOUNDED (the flow-control contract): every forwarded batch carries the
-writer's applied watermark + cumulative forwarded bytes, the replica acks its own
-watermark after each batch, and when the unacked backlog crosses 5,000 envelopes / 64
-MiB (or no ack lands for 30 s while a backlog exists) the writer asks the replica to
-re-bootstrap — the recovery is a full drop + relay re-bootstrap, never a resume,
-because a dropped queue must never mean accepting envelopes against a half-restored
-state; the recovery's drain acks re-baseline the writer's counters. The
-main thread routes only the interactive, stale-tolerant surface to the replica —
-`multiRead` (the whole read cache), `searchPage`, `getSearchSnippet` — while writes,
-sync, status, and the UNCACHED fresh reads the write-time guards rely on stay on the
-writer (the authority). Until the replica reports ready (and for the rest of the
-session after a replica failure — loud, never silent) reads fall back to the writer.
-A cold tail above 100,000 envelopes takes that writer path immediately instead of
-materializing a second full sql.js projection; the main thread's `detachReader` RPC
-then closes the channel, clears its flow-control timer, and disables forwarding.
-Both read paths serve through one shared dispatch (`read-dispatch.ts`) so the two
-stores cannot drift on read semantics, and the replica runs the same multiRead
-delta-stamp protocol against its own store. Forwarded apply summaries advance
-those revisions; bootstrap/reset/restore fully invalidates them, so a served
-tree cannot remain `READ_UNCHANGED` after a local create or rebuild. Local write acknowledgements cover both
-read paths: the writer proactively refreshes its own served keys, while the main
-thread invalidates the same impacted keys and drains any still-stale replica-served
-keys through the active route before notifying subscribers. Ack-refreshed keys are
-excluded from that drain, so the single-worker path keeps its synchronous
-read-your-writes behavior without a duplicate fetch. Local structural changes
-carry `scopeComplete` when their affected set includes every old and new
-ancestor chain; only then does main-thread invalidation skip unrelated
-node-scoped reads. Remote or otherwise incomplete structural changes retain
-full conservative invalidation. Listing- and definition-global reads refresh
-in both modes. Title-bearing page listings
-(`listPages`, `listPageSummaries`, `roots`) also re-stamp with the content family,
-because title-is-content makes a rename a visible listing change even when
-membership and order stay fixed. Why a replica and not a second connection
+replica stays converged by the writer's replication feed: every envelope newly
+recorded in `applied_envelope` (anything not already applied on the writer before
+the batch — fresh applies, LWW losers, re-issued `object.create` membership
+carriers, quarantined and deferred-healed envelopes; pre-applied idempotent
+duplicates excluded) plus `reset`/`restore`/`retryQuarantined` control messages
+forwards over a dedicated MessageChannel. Filtering by summary `ignored` alone
+is wrong (re-create OR-Set adds return `ignored: true` for the duplicate node row
+yet change `class_ids`/`tag_ids`, flagged with `ChangeSummary.stateChanged`), and
+`Store.applyMany` guarantees its returned summaries align positionally 1:1 with
+inputs even when `deferNotFoundOps` parks and retries missing-target ops.
+`retryQuarantinedEnvelopes` bypasses `applyMany`, so the feed wrapper forwards an
+explicit `retryQuarantined` message and the replica runs the same drain.
+
+**Causal read barrier (never cross-port FIFO assumptions).** The replication
+MessagePort and main's RPC port are different task sources — posted-message tasks
+are NOT mutually FIFO across them. Every channel message carries a writer-assigned
+monotonic `channelSeq`; the replica processes channel messages on one serialized
+promise chain, records `appliedChannelSeq` after each applied message, and echoes
+`channelSeq` in its acks. Write-through acks and `changed` notifications carry the
+writer's current `channelSeq`, and `multiRead` on the replica accepts `minChannelSeq`
+and awaits `appliedChannelSeq >= minChannelSeq` (bounded 3 s wait) before reading
+or consulting `servedStamps` — so a refresh triggered by a write or remote batch
+cannot read a pre-apply replica and cache `READ_UNCHANGED` forever. Channel
+messages buffer during bootstrap; `finishBootstrap` drains `pendingChannel` in a
+`while` loop (catching arrivals during an async drain) before flipping `streaming`
+atomically. `ReaderCore` refuses `multiRead` and raw reads unless `state ===
+"streaming"` and wraps its client with an explicit `workspaceId` (`ClientContext`
+defaults to `DEFAULT_WORKSPACE_ID`, so an unset replica workspaceId previously
+made every `workspace_id`-scoped listing — including `listPages` and
+`listPageSummaries` behind Favorites/Recents — read the wrong workspace). The
+replica emits `readerNotReady` / `readerReady` over worker RPC and `replicaState`
+over the replication port; `rebootReplication` emits them and resets its store.
+
+**Bounded flow control on shared cursors.** Writer flow control compares
+writer-owned cumulative forwarded envelope and byte counters (echoed back in
+acks) and `channelSeq` acks — never `store.appliedWatermark()` (`MAX(
+applied_envelope.seq)` is a per-database local `MAX+1` sequence, so writer and
+replica numbers from different snapshots/images diverge by an arbitrary offset
+and used to trigger false 30 s "stale" re-bootstraps). It trips at >5,000 unacked
+envelopes, >64 MiB unacked bytes, or >30 s without acks while a backlog exists and
+the replica reports `replicaState: "streaming"`. During replica bootstrap or
+re-bootstrap (`replicaStreaming === false`) lag checks pause so rebuilds never
+stack. Re-bootstrap drops + re-bootstraps from the relay, never resumes a half
+state.
+
+**Main-thread read routing and generation-guarded cache.** Main routes only the
+interactive surface to the replica — `multiRead`, `searchPage`,
+`getSearchSnippet` — while writes, sync, status, and uncached fresh reads stay on
+the writer. Until `readerReady` and after `readerNotReady` (re-bootstrap started)
+or a replica failure, reads route to the writer; a `multiRead` that fails or
+returns a malformed batch from the replica (or a one-shot `searchPage`/
+`getSearchSnippet` failure) immediately falls back to writer `multiRead` for that
+batch, and `readerReady` re-dirties all cached keys against the converged replica.
+After a replica failure `detachReader` closes the feed and disables forwarding.
+`WorkerClient` stamps every cache-key dirty/write with a monotonically increasing
+per-key generation; each `multiRead` records the batch's generations at request
+start and only writes results back for keys whose generation is unchanged, so an
+older in-flight `multiRead` response can never overwrite fresher write-ack values
+or re-dirtied keys. Failed writer `multiRead` batches re-dirty keys that were not
+refreshed meanwhile, log loudly, and retry after 300 ms (a new `changed` upgrades
+the retry to run immediately). Write-ack application satisfies writer-refreshed
+keys, drains all remaining dirty keys to completion before resolving the write
+RPC, then notifies listeners directly with cache already fresh (no
+`startTransition` holding external-store updates back). Both read paths serve
+through one shared dispatch (`read-dispatch.ts`) and the same `ReadRevisions`
+delta-stamp protocol; `bumpAll` also moves the global counter and local `bumpLocal`
+moves the edge stamp on `property.*` and `tag.unassign` (they rebuild edges).
+
+**Scoped structural invalidation.** Structural batches carry their
+ancestor-expanded affected set for row-level render scoping. Batches carry
+`scopeComplete: true` only when every included envelope is classified
+`hasCompleteStructuralScope` (`object.create` including re-create membership
+carriers — summaries carry class/tag ids — `object.move` — summaries carry
+`oldAncestors` — and `object.update` without `aliasedNodeId`), with `structural`
+ORed and `scopeComplete` ANDed across coalesced batches. Only then do node-scoped
+cache keys invalidate by id (listings/definition globals still refresh);
+deletes, restores, `trash.empty`, alias retargeting, and class/property-schema
+config ops keep full cache-key invalidation while retaining their affected ids
+for row subscriptions. Title-bearing page listings (`listPages`,
+`listPageSummaries`, `roots`) also re-stamp with the content family, because
+title-is-content makes a rename a visible listing change even when membership
+and order stay fixed. Why a replica and not a second connection
 to the same OPFS file: the OPFS VFSes have no WAL (the opfs-wl spike — a reader blocks
 for the writer's whole transaction), so a shared-file reader would serialize behind
 every write transaction; the replica needs no COOP/COEP, no SharedArrayBuffer, and no
@@ -584,7 +625,17 @@ advance the cursor from the live stream alone; clients send `batch` frames. The 
 an **acceleration path only** — frames buffer while a pull runs, drops are recovered by
 the seq cursor on the next pull, and a `hello`/`ops` with a newer framing version fails
 loud (connection closed with 1002). `SyncEngine.onRemoteBatch`/`startRealtime` are the
-client hook surface; no WS *client* ships.
+engine hook surface; `HttpTransport.subscribe` is the browser/Node WS client (runs
+inside the web store worker, minting a single-use ticket per connect and reconnecting
+with backoff). WS frames are acceleration only: the web session also runs a periodic
+HTTP push+pull fallback (`engine.startAutoSync`, 15 s, started with realtime and
+stopped with it) and triggers an immediate `client.sync()` on browser `online` and
+return-to-visible `visibilitychange` (overlapping cycles coalesce through the
+engine's `inFlightSync` latch). Applied remote `object.create`/`object.move`/safe
+`object.update` batches carry `scopeComplete` so main refreshes only affected scopes
+plus content/listing globals instead of re-serving every cached row read; WS frames
+whose visible state changed (including `stateChanged` re-create membership carriers
+with `applied === 0` counted by LWW flags) always fire `onRemoteBatch`.
 
 ## 8. The server and the one-write-path invariant
 

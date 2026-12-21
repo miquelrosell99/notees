@@ -25,7 +25,7 @@ import {
   type WorkerRequestMessage,
   type WorkerResponseMessage,
 } from "../src/worker/worker-core.js";
-import { sealTestEnvelopes } from "./seal.js";
+import { sealTestEnvelopes, TEST_WORKSPACE_KEY_BYTES } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -269,5 +269,37 @@ describe("worker wire protocol: realtime cases", () => {
     const response = await send(ctx, "startRealtime", [], 9);
     expect(response.result).toBeUndefined();
     expect(response.error).toMatch(/init required/);
+  });
+});
+
+
+describe("realtime fallback auto-sync", () => {
+  it("startRealtime runs a periodic HTTP catch-up when WS frames are missed and stopRealtime cancels it", async () => {
+    const relay = new MemoryRelay();
+    const transport = new MemoryTransport(relay);
+    const client = await WorkspaceClient.create({
+      transport,
+      actorId: ACTOR,
+      sqlJs: sqlModule,
+      workspaceKey: TEST_WORKSPACE_KEY_BYTES,
+    });
+    clients.push(client);
+    await client.bootstrapWorkspace(WS);
+    await client.sync();
+    vi.useFakeTimers();
+    client.startRealtime();
+
+    const metaSpy = vi.spyOn(transport, "getSnapshotMeta");
+    try {
+      await vi.advanceTimersByTimeAsync(16_000);
+      expect(metaSpy.mock.calls.length).toBeGreaterThan(0);
+
+      client.stopRealtime();
+      metaSpy.mockClear();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(metaSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

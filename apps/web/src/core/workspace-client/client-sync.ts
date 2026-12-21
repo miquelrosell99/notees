@@ -46,6 +46,9 @@ import { deriveDisplayName } from "@notees/domain";
 /** How long the workflow-rule listing is cached between applied batches. */
 const RULES_CACHE_TTL_MS = 30_000;
 
+/** Periodic HTTP push+pull fallback behind WebSocket acceleration (missed frames, sleeping sockets). */
+const REALTIME_FALLBACK_SYNC_MS = 15_000;
+
 export class WorkspaceClientSync {
   constructor(private readonly ctx: ClientContext) {}
 
@@ -465,10 +468,14 @@ export class WorkspaceClientSync {
       stopStatus();
       stopChannel();
     };
+    // WebSocket frames are an accelerator: a periodic push+pull cycle catches
+    // any frame a socket drop or silent stall missed and keeps pushing the outbox.
+    engine.startAutoSync(REALTIME_FALLBACK_SYNC_MS);
     this.ctx.notify();
   }
 
   stopRealtime(): void {
+    this.ctx.engine?.stopAutoSync();
     if (this.ctx.realtimeStop === null) return;
     this.ctx.realtimeStop();
     this.ctx.realtimeStop = null;

@@ -72,6 +72,7 @@ async function createRig(readerOptions: Partial<Parameters<typeof ReaderCore.cre
   const reader = await ReaderCore.create({
     SQL: sqlModule,
     port: channel.port2,
+    workspaceId: WS,
     workspaceKey: TEST_WORKSPACE_KEY_BYTES,
     // The channel-driven tests bootstrap via the writer-export message; the
     // relay path has its own pins below.
@@ -311,7 +312,8 @@ describe("ReaderCore relay bootstrap", () => {
       // The writer forwards NORMALIZED envelopes (its wrapper validates
       // before forwarding) — the replica's prevalidated path relies on it.
       envelopes: [validateEnvelope(createPageEnvelope(T0 + 20, pageB, "Forwarded page"))],
-      appliedSeq: 2,
+      channelSeq: 2,
+      forwardedCount: 1,
       forwardedBytes: 128,
     });
     release();
@@ -374,15 +376,19 @@ describe("ReaderCore relay bootstrap", () => {
 // --- bounded replication + the recovery state machine (slice E) -----------------
 
 describe("ReaderCore flow control", () => {
-  it("acks every applied batch with its own watermark (the writer's lag baseline)", async () => {
+  it("acks every applied batch with the shared channel cursor and forwarded counters", async () => {
     const rig = await createRig();
-    const acks: Array<{ appliedSeq: number; appliedBytes: number }> = [];
-    rig.channel.port1.onmessage = (event) => {
-      const message = event.data as { type?: string; appliedSeq?: number; appliedBytes?: number };
+    const acks: Array<{ channelSeq: number; appliedCount: number; appliedBytes: number }> = [];
+    rig.channel.port1.addEventListener("message", (event: MessageEvent) => {
+      const message = event.data as { type?: string; channelSeq?: number; appliedCount?: number; appliedBytes?: number };
       if (message?.type === "applied") {
-        acks.push({ appliedSeq: message.appliedSeq!, appliedBytes: message.appliedBytes! });
+        acks.push({
+          channelSeq: message.channelSeq!,
+          appliedCount: message.appliedCount!,
+          appliedBytes: message.appliedBytes!,
+        });
       }
-    };
+    });
     await rig.writer.createObject({ isEmbedded: false, name: "Alpha" });
     await rig.writer.exportForReader();
     await vi.waitFor(() => expect(rig.ready()).toBe(true));
@@ -392,7 +398,8 @@ describe("ReaderCore flow control", () => {
       expect(hits.map((h) => h.id)).toContain(betaId);
     });
     expect(acks.length).toBeGreaterThan(0);
-    expect(acks.at(-1)!.appliedSeq).toBeGreaterThan(0);
+    expect(acks.at(-1)!.channelSeq).toBeGreaterThan(0);
+    expect(acks.at(-1)!.appliedCount).toBeGreaterThan(0);
     expect(acks.at(-1)!.appliedBytes).toBeGreaterThan(0);
   });
 
@@ -470,11 +477,22 @@ describe("WorkerCore replication flow control", () => {
     const channel = new MessageChannel();
     const posted: Array<{ type?: string }> = [];
     channel.port2.onmessage = (event) => {
-      const message = event.data as { type?: string; appliedSeq?: number; appliedBytes?: number };
+      const message = event.data as {
+        type?: string;
+        channelSeq?: number;
+        forwardedCount?: number;
+        forwardedBytes?: number;
+        appliedBytes?: number;
+      };
       posted.push(message);
       // The replica's ack rides back over the channel, like the real one.
       if (message.type === "envelopes") {
-        channel.port2.postMessage({ type: "applied", appliedSeq: message.appliedSeq, appliedBytes: message.appliedBytes });
+        channel.port2.postMessage({
+          type: "applied",
+          channelSeq: message.channelSeq,
+          appliedCount: message.forwardedCount,
+          appliedBytes: message.forwardedBytes,
+        });
       }
     };
     const writer = await WorkerCore.create({
@@ -495,5 +513,204 @@ describe("WorkerCore replication flow control", () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(posted.some((m) => m.type === "rebootstrap")).toBe(false);
+  });
+});
+
+
+describe("ReaderCore live convergence barriers", () => {
+  it("refuses cached and raw reads until streaming instead of serving a half-booted store", async () => {
+    const rig = await createRig();
+    const key = JSON.stringify(["getNode", ["0192a000-0000-7000-8000-00000000ffff"]]);
+    await expect(rig.reader.invoke("multiRead", [[key]])).rejects.toThrow(/not streaming|not ready/i);
+    await expect(rig.reader.invoke("search", ["anything", null])).rejects.toThrow(/not streaming|not ready/i);
+
+    const readyPageId = await rig.writer.createObject({ isEmbedded: false, name: "Ready page" });
+    await rig.writer.exportForReader();
+    await vi.waitFor(() => expect(rig.ready()).toBe(true));
+    const pages = (await rig.reader.invoke("multiRead", [[JSON.stringify(["listPages", []])]])) as Array<Array<{ id: string }>>;
+    expect(pages[0]!.some((p) => p.id === readyPageId)).toBe(true);
+  });
+
+  it("refuses multiRead during a re-bootstrap window rather than serving post-reset empties", async () => {
+    const relay = new MemoryRelay();
+    const transport = new MemoryTransport(relay);
+    const pageA = "0192a000-0000-7000-8000-0000000000d9";
+    await transport.sendBatch(await sealTestEnvelopes([createPageEnvelope(T0 + 10, pageA, "Relay page")]));
+
+    let gateOn = false;
+    let releaseCatchUp: () => void = () => {};
+    let gatePromise = Promise.resolve();
+    const gated = new MemoryTransport(relay);
+    const originalCatchUp = gated.catchUp.bind(gated);
+    gated.catchUp = async (afterSeq: number, limit?: number) => {
+      if (gateOn) await gatePromise;
+      return originalCatchUp(afterSeq, limit);
+    };
+
+    const rig = await createRig({ transport: gated, manualBootstrap: false });
+    await vi.waitFor(() => expect(rig.ready()).toBe(true));
+
+    gatePromise = new Promise<void>((resolve) => {
+      releaseCatchUp = resolve;
+    });
+    gateOn = true;
+    try {
+      rig.channel.port1.postMessage({ type: "rebootstrap" });
+      await vi.waitFor(() => expect(rig.reader.bootstrapState).toBe("rebootstrapping"));
+      await expect(
+        rig.reader.invoke("multiRead", [[JSON.stringify(["listPages", []])]]),
+      ).rejects.toThrow(/not streaming|not ready/i);
+    } finally {
+      releaseCatchUp();
+    }
+    await vi.waitFor(() => expect(rig.reader.bootstrapState).toBe("streaming"));
+  });
+
+  it("multiRead with minChannelSeq waits until that writer feed position has been applied", async () => {
+    const rig = await createRig();
+    const seenSeqs: number[] = [];
+    rig.channel.port2.addEventListener("message", (event: MessageEvent) => {
+      const seq = (event.data as { channelSeq?: number })?.channelSeq;
+      if (typeof seq === "number") seenSeqs.push(seq);
+    });
+    await rig.writer.createObject({ isEmbedded: false, name: "Initial page" });
+    await rig.writer.exportForReader();
+    await vi.waitFor(() => expect(rig.ready()).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    const listPagesKey = JSON.stringify(["listPages", []]);
+    await rig.reader.invoke("multiRead", [[listPagesKey]]);
+
+    const targetSeq = Math.max(0, ...seenSeqs) + 50;
+    let settled = false;
+    const pending = rig.reader
+      .invoke("multiRead", [[listPagesKey], targetSeq])
+      .then((value) => {
+        settled = true;
+        return value;
+      });
+
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(settled).toBe(false);
+
+    const newId = "0192a000-0000-7000-8000-0000000000e8";
+    rig.channel.port1.postMessage({
+      type: "envelopes",
+      envelopes: [validateEnvelope(createPageEnvelope(T0 + 90, newId, "Barrier page"))],
+      channelSeq: targetSeq,
+      forwardedCount: 2,
+      forwardedBytes: 500,
+    });
+
+    const results = (await pending) as Array<Array<{ id: string }>>;
+    expect(results[0]!.some((page) => page.id === newId)).toBe(true);
+  });
+
+  it("finishBootstrap drains messages buffered while an earlier buffered message was awaiting", async () => {
+    const rig = await createRig({ onNeedWriterBootstrap: () => {} });
+    await rig.reader.bootstrap();
+    expect(rig.reader.bootstrapState).toBe("bootstrapping");
+
+    const writerBytes = rig.writer.exportBytes();
+    const pageB = "0192a000-0000-7000-8000-0000000000e9";
+    const firstBufferedRestore = {
+      type: "restore" as const,
+      bytes: writerBytes,
+      channelSeq: 10,
+    };
+    rig.channel.port1.postMessage(firstBufferedRestore);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const store = (rig.reader as unknown as { client: { store: Store } }).client.store;
+    const originalRestore = store.restoreAsync.bind(store);
+    let restoreCalls = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    store.restoreAsync = async (bytes: Uint8Array) => {
+      restoreCalls += 1;
+      if (restoreCalls === 2) await gate;
+      return originalRestore(bytes);
+    };
+
+    try {
+      rig.channel.port1.postMessage({ type: "bootstrap", bytes: writerBytes, channelSeq: 11 });
+      await vi.waitFor(() => expect(restoreCalls).toBe(2));
+
+      rig.channel.port1.postMessage({
+        type: "envelopes",
+        envelopes: [validateEnvelope(createPageEnvelope(T0 + 95, pageB, "Arrived during drain"))],
+        channelSeq: 12,
+        forwardedCount: 1,
+        forwardedBytes: 200,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      release();
+
+      await vi.waitFor(() => expect(rig.ready()).toBe(true));
+      await vi.waitFor(async () => {
+        const hits = (await rig.reader.invoke("search", ["Arrived", null])) as Array<{ id: string }>;
+        expect(hits.map((h) => h.id)).toContain(pageB);
+      });
+    } finally {
+      store.restoreAsync = originalRestore;
+      release();
+    }
+  });
+
+  it("flow control uses shared feed cursors, not per-store local seq watermarks, before tripping stale", async () => {
+    vi.useFakeTimers();
+    const postedTypes: string[] = [];
+    let portHandler: ((event: MessageEvent) => void) | null = null;
+    const loopbackPort = {
+      postMessage(message: {
+        type?: string;
+        channelSeq?: number;
+        forwardedCount?: number;
+        forwardedBytes?: number;
+      }) {
+        postedTypes.push(String(message.type));
+        if (message.type === "envelopes") {
+          portHandler?.({
+            data: {
+              type: "applied",
+              channelSeq: message.channelSeq,
+              appliedSeq: 1,
+              appliedCount: message.forwardedCount,
+              appliedBytes: message.forwardedBytes,
+            },
+          } as MessageEvent);
+        }
+      },
+      get onmessage() {
+        return portHandler;
+      },
+      set onmessage(next: ((event: MessageEvent) => void) | null) {
+        portHandler = next;
+      },
+      close() {},
+    };
+    const writer = await WorkerCore.create({
+      SQL: sqlModule,
+      opfs: createMemoryOpfs(),
+      fileName: FILE,
+      workspaceId: WS,
+      transport: new MemoryTransport(new MemoryRelay()),
+      readerPort: loopbackPort as unknown as MessagePort,
+    } as WorkerCoreOptions);
+    cores.push(writer);
+    try {
+      const store = (writer as unknown as { client: { store: Store } }).client.store;
+      store.applyMany(
+        Array.from({ length: 10 }, (_, i) =>
+          createPageEnvelope(T0 + 200 + i, `0192a000-0000-7000-8002-${String(i).padStart(12, "0")}`, `Page ${i}`),
+        ),
+      );
+      await vi.advanceTimersByTimeAsync(41_000);
+      expect(postedTypes).not.toContain("rebootstrap");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

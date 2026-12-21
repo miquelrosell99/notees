@@ -12,8 +12,10 @@
  *    ancestors (a page tree read of P contains X iff P is an ancestor of X);
  *    the client expands the ancestor chain before notifying.
  *  - structural: op types that can change listings/membership/placement
- *    (create/delete/move/class/tag/schema/feature ops). The UI cannot scope
- *    those cheaply, so the client conservatively invalidates everything.
+ *    (create/delete/move/class/tag/schema/feature ops). Ops without a provable
+ *    full scope conservatively invalidate every cache key; ops classified by
+ *    `hasCompleteStructuralScope` also set `scopeComplete` so node-scoped keys
+ *    invalidate by id while row-level subscribers still read the affected set.
  */
 
 /** Op types whose apply can change listings, membership, or placement. */
@@ -84,6 +86,37 @@ export function isListingAffectingEnvelope(envelope: {
 export interface BatchChangeInfo {
   affectedNodeIds: string[];
   structural: boolean;
+  /**
+   * True when every included envelope's scope is complete once the embedding
+   * client unions its pre-apply ancestors and expands post-apply ancestors —
+   * node-scoped cache keys then invalidate by id instead of all at once.
+   */
+  scopeComplete?: boolean;
+}
+
+/**
+ * Structural envelopes whose touched scope is fully described by the store
+ * ChangeSummary ids plus post-apply ancestor expansion: creates (fresh and
+ * re-create OR-Set carriers), moves (applier summaries carry oldAncestors),
+ * and object.update flips (parent chain never moves). Deletes/restores,
+ * aliasedNodeId reresolution, and class/schema ops still dirty every cached
+ * key conservatively while keeping their affected ids for row scoping.
+ */
+export function hasCompleteStructuralScope(envelope: {
+  opType: string;
+  payload?: unknown;
+}): boolean {
+  if (!isListingAffectingEnvelope(envelope)) return true;
+  if (envelope.opType === "object.create" || envelope.opType === "object.move") return true;
+  if (
+    envelope.opType === "object.update" &&
+    typeof envelope.payload === "object" &&
+    envelope.payload !== null &&
+    !("aliasedNodeId" in envelope.payload)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -114,26 +147,45 @@ export function summarizeEnvelopes(
 export function summarizeAppliedChanges(
   entries: ReadonlyArray<{
     envelope: { opType: string; payload?: unknown };
-    summary: { affectedNodeIds: string[]; ignored: boolean };
+    summary: { affectedNodeIds: string[]; ignored: boolean; stateChanged?: boolean };
   }>,
 ): BatchChangeInfo {
   const affected = new Set<string>();
   let structural = false;
+  let completeScope = true;
+  let included = 0;
   for (const { envelope, summary } of entries) {
-    if (summary.ignored === true) continue;
+    if (summary.ignored === true && summary.stateChanged !== true) continue;
+    included += 1;
     if (isListingAffectingEnvelope(envelope)) structural = true;
     for (const id of summary.affectedNodeIds) affected.add(id);
+    if (!hasCompleteStructuralScope(envelope)) completeScope = false;
   }
-  return { affectedNodeIds: [...affected], structural };
+  const affectedNodeIds = [...affected];
+  return {
+    affectedNodeIds,
+    structural,
+    ...(structural && completeScope && affectedNodeIds.length > 0 ? { scopeComplete: true } : {}),
+  };
 }
 
-/** Merge change-infos from coalesced notifications: union of ids, OR of structural. */
+/** Merge change-infos from coalesced notifications: union of ids, OR of structural, AND of scopeComplete. */
 export function mergeChangeInfo(
   a: BatchChangeInfo | undefined,
   b: BatchChangeInfo,
 ): BatchChangeInfo {
-  if (a === undefined) return { affectedNodeIds: [...b.affectedNodeIds], structural: b.structural };
+  if (a === undefined) {
+    return {
+      affectedNodeIds: [...b.affectedNodeIds],
+      structural: b.structural,
+      ...(b.scopeComplete === true ? { scopeComplete: true } : {}),
+    };
+  }
   const affected = new Set(a.affectedNodeIds);
   for (const id of b.affectedNodeIds) affected.add(id);
-  return { affectedNodeIds: [...affected], structural: a.structural || b.structural };
+  return {
+    affectedNodeIds: [...affected],
+    structural: a.structural || b.structural,
+    ...(a.scopeComplete === true && b.scopeComplete === true ? { scopeComplete: true } : {}),
+  };
 }

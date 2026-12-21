@@ -318,3 +318,23 @@ describe("multiRead delta (WorkerCore over sql.js)", () => {
     expect(isReadUnchanged(cloned)).toBe(true);
   });
 });
+
+describe("ReadRevisions stamp soundness additions", () => {
+  it("bumpAll also moves global-stamped reads so wiped/replaced stores never serve READ_UNCHANGED", () => {
+    const r = new ReadRevisions(fakeWalk());
+    const before = r.stampFor("resolveExternalRef", ["doi:10.1/x"]);
+    r.bumpAll();
+    expect(r.stampFor("resolveExternalRef", ["doi:10.1/x"])).not.toBe(before);
+  });
+
+  it("property.set and tag.unassign move the edge-family stamp because they rebuild edges", () => {
+    const r = new ReadRevisions(fakeWalk());
+    const backlinks0 = r.stampFor("getBacklinks", [P]);
+    r.bumpLocal(env("property.set", [B]), { affectedNodeIds: [B] }, []);
+    expect(r.stampFor("getBacklinks", [P])).not.toBe(backlinks0);
+
+    const backlinks1 = r.stampFor("getBacklinks", [P]);
+    r.bumpLocal(env("tag.unassign", [B]), { affectedNodeIds: [B] }, []);
+    expect(r.stampFor("getBacklinks", [P])).not.toBe(backlinks1);
+  });
+});

@@ -698,3 +698,257 @@ describe("WorkerClient read-replica routing", () => {
     }
   });
 });
+
+
+describe("WorkerClient live convergence regressions", () => {
+  type WireRequest = { id: number; method: string; args: unknown[] };
+  interface ManualWorker {
+    worker: Worker;
+    requests: WireRequest[];
+    respond: (id: number, result: unknown, ack?: unknown) => void;
+    fail: (id: number, message: string) => void;
+    push: (data: unknown) => void;
+  }
+
+  function manualWorker(
+    onPost: (req: WireRequest, api: ManualWorker) => void,
+  ): ManualWorker {
+    let listener: ((event: MessageEvent) => void) | null = null;
+    const api: ManualWorker = {
+      worker: {
+        postMessage(message: WireRequest) {
+          api.requests.push(message);
+          onPost(message, api);
+        },
+        terminate() {},
+      } as unknown as Worker,
+      requests: [],
+      respond: (id, result, ack) => {
+        queueMicrotask(() => {
+          listener?.({
+            data: { id, result, ...(ack !== undefined ? { ack } : {}) },
+          } as MessageEvent);
+        });
+      },
+      fail: (id, message) => {
+        queueMicrotask(() => {
+          listener?.({ data: { id, error: message } } as MessageEvent);
+        });
+      },
+      push: (data) => {
+        queueMicrotask(() => listener?.({ data } as MessageEvent));
+      },
+    };
+    Object.defineProperty(api.worker, "onmessage", {
+      get: () => listener,
+      set: (next: (event: MessageEvent) => void) => {
+        listener = next;
+      },
+    });
+    return api;
+  }
+
+  const readArgsOf = (req: WireRequest): Array<[string, unknown[]]> =>
+    (req.args[0] as string[]).map((key) => JSON.parse(key) as [string, unknown[]]);
+
+  it("an older in-flight multiRead cannot overwrite fresh write-ack values or strand them", async () => {
+    const treeKey = JSON.stringify(["getBlockTree", ["page-1", undefined]]);
+    const oldTree = [{ node: { id: "b1", contentAst: [{ type: "text", text: "old" }] }, children: [] }];
+    const newTree = [{ node: { id: "b1", contentAst: [{ type: "text", text: "new" }] }, children: [] }];
+    let servedTree = oldTree;
+    let holdNext = false;
+    const held: Array<() => void> = [];
+
+    const w = manualWorker((req, api) => {
+      if (req.method === "init") return api.respond(req.id, null);
+      if (req.method === "updateObject") {
+        return api.respond(req.id, undefined, {
+          change: { revision: 9, affectedNodeIds: ["b1", "page-1"], structural: false },
+          refreshed: [[treeKey, newTree]],
+        });
+      }
+      if (req.method === "multiRead") {
+        const snapshotTree = servedTree;
+        const results = readArgsOf(req).map(([method]) => (method === "getBlockTree" ? snapshotTree : []));
+        if (holdNext && results.length > 0) {
+          holdNext = false;
+          held.push(() => api.respond(req.id, results));
+        } else {
+          api.respond(req.id, results);
+        }
+      }
+    });
+    const client = await WorkerClient.create({
+      workspaceKey: TEST_WORKSPACE_KEY_BYTES,
+      serverUrl: "http://localhost:8377",
+      apiKey: "test-key",
+      workspaceId: "<workspace-uuid>",
+      sqlWasmUrl: "/sql-wasm.wasm",
+      spawn: () => w.worker,
+    });
+    try {
+      client.getBlockTree("page-1");
+      await vi.waitFor(() => expect(client.getBlockTree("page-1")).toEqual(oldTree));
+      const observed: unknown[] = [];
+      client.subscribe(() => observed.push(client.getBlockTree("page-1")));
+
+      holdNext = true;
+      w.push({ type: "changed", revision: 8, affectedNodeIds: ["page-1"], structural: false });
+      await vi.waitFor(() => expect(held).toHaveLength(1));
+
+      servedTree = newTree;
+      const writeDone = client.updateObject("b1", { contentAst: [{ type: "text", text: "new" }] });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      held[0]!();
+      await writeDone;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(client.getBlockTree("page-1")).toEqual(newTree);
+      expect(observed.length).toBeGreaterThan(0);
+      expect(observed.at(-1)).toEqual(newTree);
+    } finally {
+      client.close();
+    }
+  });
+
+  it("readerNotReady routes refreshes to the writer and readerReady re-refreshes cached keys", async () => {
+    let writerPages = [{ id: "p1", title: "writer-v1" }];
+    let readerPages = [{ id: "p1", title: "reader-v1" }];
+    const makeSide = (read: () => unknown) =>
+      manualWorker((req, api) => {
+        if (req.method === "init") return api.respond(req.id, null);
+        if (req.method === "multiRead") {
+          return api.respond(req.id, readArgsOf(req).map(([m]) => (m === "listPageSummaries" ? read() : null)));
+        }
+        return api.respond(req.id, null);
+      });
+    const writer = makeSide(() => writerPages);
+    const reader = makeSide(() => readerPages);
+    const client = await WorkerClient.create({
+      workspaceKey: TEST_WORKSPACE_KEY_BYTES,
+      serverUrl: "http://localhost:8377",
+      apiKey: "test-key",
+      workspaceId: "<workspace-uuid>",
+      sqlWasmUrl: "/sql-wasm.wasm",
+      spawn: () => writer.worker,
+      spawnReader: () => reader.worker,
+    });
+    try {
+      await vi.waitFor(() => expect(reader.requests.some((r) => r.method === "init")).toBe(true));
+      reader.push({ type: "readerReady" });
+      client.listPageSummaries();
+      await vi.waitFor(() => expect(client.listPageSummaries()[0]?.title).toBe("reader-v1"));
+
+      writerPages = [{ id: "p1", title: "writer-v2" }];
+      reader.push({ type: "readerNotReady" });
+      const readerMultiBefore = reader.requests.filter((r) => r.method === "multiRead").length;
+      writer.push({ type: "changed", revision: 2, affectedNodeIds: ["p1"], structural: false });
+      await vi.waitFor(() => expect(client.listPageSummaries()[0]?.title).toBe("writer-v2"));
+      expect(reader.requests.filter((r) => r.method === "multiRead").length).toBe(readerMultiBefore);
+
+      readerPages = [{ id: "p1", title: "reader-v2" }];
+      reader.push({ type: "readerReady" });
+      await vi.waitFor(() => expect(client.listPageSummaries()[0]?.title).toBe("reader-v2"));
+    } finally {
+      client.close();
+    }
+  });
+
+  it("a failing replica multiRead falls back to writer values instead of keeping stale page/list caches", async () => {
+    let readerFails = false;
+    let readerNode = { id: "p1", name: "Before", isActive: true };
+    let writerNode = { id: "p1", name: "Before", isActive: true };
+    let readerList = [{ id: "p1", title: "Before" }];
+    let writerList = [{ id: "p1", title: "Before" }];
+
+    const writer = manualWorker((req, api) => {
+      if (req.method === "init") return api.respond(req.id, null);
+      if (req.method === "multiRead") {
+        return api.respond(
+          req.id,
+          readArgsOf(req).map(([m]) => (m === "getNode" ? writerNode : m === "listPageSummaries" ? writerList : null)),
+        );
+      }
+      return api.respond(req.id, null);
+    });
+    const reader = manualWorker((req, api) => {
+      if (req.method === "init") return api.respond(req.id, null);
+      if (req.method === "multiRead") {
+        if (readerFails) return api.fail(req.id, "reader-core: replica is not streaming");
+        return api.respond(
+          req.id,
+          readArgsOf(req).map(([m]) => (m === "getNode" ? readerNode : m === "listPageSummaries" ? readerList : null)),
+        );
+      }
+      return api.respond(req.id, null);
+    });
+    const client = await WorkerClient.create({
+      workspaceKey: TEST_WORKSPACE_KEY_BYTES,
+      serverUrl: "http://localhost:8377",
+      apiKey: "test-key",
+      workspaceId: "<workspace-uuid>",
+      sqlWasmUrl: "/sql-wasm.wasm",
+      spawn: () => writer.worker,
+      spawnReader: () => reader.worker,
+    });
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await vi.waitFor(() => expect(reader.requests.some((r) => r.method === "init")).toBe(true));
+      reader.push({ type: "readerReady" });
+      client.getNode("p1");
+      client.listPageSummaries();
+      await vi.waitFor(() => expect(client.listPageSummaries()[0]?.title).toBe("Before"));
+
+      readerFails = true;
+      writerNode = { id: "p1", name: "External CLI title", isActive: true };
+      writerList = [{ id: "p1", title: "External CLI title" }];
+      readerNode = { id: "p1", name: "Stale replica title", isActive: true };
+      readerList = [];
+      writer.push({ type: "changed", revision: 3, affectedNodeIds: ["p1"], structural: false });
+
+      await vi.waitFor(() => expect(client.getNode("p1")?.name).toBe("External CLI title"));
+      expect(client.listPageSummaries()[0]?.title).toBe("External CLI title");
+    } finally {
+      errorSpy.mockRestore();
+      client.close();
+    }
+  });
+
+  it("a failed writer multiRead re-dirties its batch and retries without another changed event", async () => {
+    let served = [{ id: "p1", title: "v1" }];
+    let failNext = false;
+    const w = manualWorker((req, api) => {
+      if (req.method === "init") return api.respond(req.id, null);
+      if (req.method === "multiRead") {
+        if (failNext) {
+          failNext = false;
+          return api.fail(req.id, "transient store read failure");
+        }
+        return api.respond(req.id, readArgsOf(req).map(([m]) => (m === "listPageSummaries" ? served : null)));
+      }
+      return api.respond(req.id, null);
+    });
+    const client = await WorkerClient.create({
+      workspaceKey: TEST_WORKSPACE_KEY_BYTES,
+      serverUrl: "http://localhost:8377",
+      apiKey: "test-key",
+      workspaceId: "<workspace-uuid>",
+      sqlWasmUrl: "/sql-wasm.wasm",
+      spawn: () => w.worker,
+    });
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      client.listPageSummaries();
+      await vi.waitFor(() => expect(client.listPageSummaries()[0]?.title).toBe("v1"));
+
+      served = [{ id: "p1", title: "v2" }];
+      failNext = true;
+      w.push({ type: "changed", revision: 2, affectedNodeIds: ["p1"], structural: false });
+
+      await vi.waitFor(() => expect(client.listPageSummaries()[0]?.title).toBe("v2"), { timeout: 3_000 });
+    } finally {
+      errorSpy.mockRestore();
+      client.close();
+    }
+  });
+});

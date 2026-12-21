@@ -15,6 +15,7 @@
 import { Clock, importWorkspaceKey, newEnvelope, type ContentAst, type Envelope } from "@notees/protocol";
 import {
   deserializeWorkspaceKeyring,
+  hasCompleteStructuralScope,
   isListingAffectingEnvelope,
   keyringCryptoProvider,
   OfflineTransport,
@@ -214,6 +215,7 @@ export class ClientContext {
 
   constructor(store: Store, options: WorkspaceClientOptions, createCaptureSource: UndoCaptureSourceFactory) {
     this.store = store;
+    this.workspaceId = options.workspaceId ?? DEFAULT_WORKSPACE_ID;
     this.transport = options.transport;
     this.actorId = options.actorId ?? DEFAULT_ACTOR_ID;
     this.deviceId = options.deviceId ?? "web";
@@ -391,10 +393,11 @@ export class ClientContext {
     const summary = this.requireEngine().enqueue(envelope);
     this.undoJournal.commit(prepared, mode, verbOverride);
     this.revisions.bumpLocal(envelope, summary, oldAncestors);
+    const structural = isListingAffectingEnvelope(envelope);
     this.notify({
       affectedNodeIds: [...summary.affectedNodeIds, ...oldAncestors],
-      structural: isListingAffectingEnvelope(envelope),
-      scopeComplete: true,
+      structural,
+      scopeComplete: structural && hasCompleteStructuralScope(envelope),
     });
     this.kickPush();
   }
@@ -482,11 +485,12 @@ export class ClientContext {
    *
    * Scopes are ancestor-expanded here (a page-tree read of P contains node X
    * iff P is an ancestor of X), bounded by CHANGE_AFFECT_CAP. A structural
-   * batch KEEPS its expanded affected set when it fits the cap. Local writes
-   * mark that set `scopeComplete`: enqueueLocal has already unioned the
-   * pre-apply ancestors, so node-scoped cache reads can invalidate by id.
-   * Remote/unknown structural batches stay fully invalidating because their
-   * vacated ancestor chain is not provable. An empty expanded set (an
+   * batch KEEPS its expanded affected set when it fits the cap. Envelopes
+   * classified scope-complete by `hasCompleteStructuralScope` carry
+   * `scopeComplete: true` (local writes already union pre-apply oldAncestors;
+   * store ChangeSummaries carry oldAncestors for moves and class/tag ids for
+   * creates/updates); deletes, restores, alias retargets, and class/schema ops
+   * stay fully invalidating for cache keys. An empty expanded set (an
    * evaluate-at-apply op such as trash.empty touching an unknowable set, or
    * a caller that knows nothing) keeps the scope-less `structural: true`
    * shape: no ids to scope by.
@@ -549,7 +553,11 @@ export class ClientContext {
     this.notify(
       info === undefined
         ? undefined
-        : { affectedNodeIds: info.affectedNodeIds, structural: info.structural },
+        : {
+            affectedNodeIds: info.affectedNodeIds,
+            structural: info.structural,
+            scopeComplete: info.scopeComplete === true,
+          },
     );
   }
 

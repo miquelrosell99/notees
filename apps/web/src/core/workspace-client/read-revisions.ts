@@ -167,7 +167,9 @@ export class ReadRevisions {
     ) {
       this.classes += 1;
     }
-    if (op.startsWith("object.")) this.edges += 1;
+    if (op.startsWith("object.") || op.startsWith("property.") || op === "tag.unassign") {
+      this.edges += 1;
+    }
     if (op === "workspace.feature.set" || op.startsWith("prefs.")) this.features += 1;
   }
 
@@ -204,6 +206,7 @@ export class ReadRevisions {
 
   /** Unknown-scope notification (bootstrap, manual wrappers): everything is stale. */
   bumpAll(): void {
+    this.global += 1;
     this.nodeAll += 1;
     this.shapeAll += 1;
     this.listing += 1;

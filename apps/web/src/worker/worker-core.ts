@@ -128,6 +128,8 @@ export interface WorkerRequestMessage {
 export interface WorkerWriteAck {
   change: ChangeNotification;
   refreshed: Array<[string, unknown]>;
+  /** Replication feed position that includes this write's forwarded channel messages. */
+  channelSeq?: number;
 }
 
 export interface WorkerResponseMessage {
@@ -379,6 +381,8 @@ export class WorkerCore {
   private readonly readServer: ReadServer;
   private readonly readerPort: MessagePort | undefined;
   private stopReplication: (() => void) | undefined;
+  private replicationChannelSeq: () => number = () => 0;
+  private replicationPost: ((body: Record<string, unknown>) => number) | null = null;
 
   private timer: ReturnType<typeof setTimeout> | null = null;
   /** Coalescing window timer; non-null from the first notify of a burst until the single trailing emit. */
@@ -436,7 +440,7 @@ export class WorkerCore {
               throw new Error("worker-core: either SQL (sql.js) or a StoreBackend is required");
             })()),
     );
-    const stopReplication = options.readerPort !== undefined
+    const replication = options.readerPort !== undefined
       ? WorkerCore.installReplication(store, options.readerPort)
       : undefined;
     if (!persistent) {
@@ -487,7 +491,11 @@ export class WorkerCore {
       clearTimeout.bind(globalThis),
     );
     coreRef = core;
-    core.stopReplication = stopReplication;
+    core.stopReplication = replication?.stop;
+    if (replication !== undefined) {
+      core.replicationChannelSeq = replication.currentChannelSeq;
+      core.replicationPost = replication.post;
+    }
     client.subscribe((change) => {
       core.seenRevision = change.revision;
       // A self-persisting backend (OPFS VFS) needs no whole-file export save.
@@ -517,52 +525,59 @@ export class WorkerCore {
 
   /**
    * The replication forwarders (the read-replica worker's feed): wrap the
-   * store's three state-changing seams so every freshly-applied envelope
-   * batch — and every wholesale state replacement — reaches the replica
-   * over the channel. Forwarding happens INSIDE the wrapped call, before
-   * the apply's change notification can reach the main thread, so the
-   * FIFO message order gives the replica's convergence edge: a read the
-   * main thread drains in response to a notify finds the replica already
-   * converged. Idempotent replays (`ignored`) are not forwarded — the
-   * replica already has them; quarantined envelopes ARE (the replica
-   * quarantines them identically — the same projection of the same log).
-   */
-  /**
-   * The replication forwarders (the read-replica worker's feed): wrap the
-   * store's three state-changing seams so every freshly-applied envelope
-   * batch — and every wholesale state replacement — reaches the replica
-   * over the channel. Forwarding happens INSIDE the wrapped call, before
-   * the apply's change notification can reach the main thread, so the
-   * FIFO message order gives the replica's convergence edge: a read the
-   * main thread drains in response to a notify finds the replica already
-   * converged. Idempotent replays (`ignored`) are not forwarded — the
-   * replica already has them; quarantined envelopes ARE (the replica
-   * quarantines them identically — the same projection of the same log).
+   * store's applyMany/reset/restoreAsync/retryQuarantinedEnvelopes seams so
+   * every envelope newly recorded in applied_envelope (fresh applies, LWW
+   * losers, re-create carriers, quarantined and deferred-healed envelopes —
+   * never pre-applied duplicates) and every wholesale state change reaches
+   * the replica in order over the channel. Every channel message gets a
+   * writer-assigned channelSeq that the replica echoes in acks; `multiRead`
+   * uses it as a causal barrier across separate worker message ports.
    *
-   * Flow control (the bounded-replication contract): every forwarded batch
-   * carries the writer's applied watermark + cumulative forwarded bytes;
-   * the replica acks its own applied watermark after each batch. The
-   * unacked gap is the replica's backlog — when it crosses
-   * REPLICATION_MAX_UNACKED_ENVELOPES or REPLICATION_MAX_UNACKED_BYTES (or
-   * no ack lands for REPLICATION_ACK_STALE_MS while a backlog exists), the
+   * Flow control (the bounded-replication contract): the writer compares
+   * cumulative forwarded envelope/byte counters and channelSeq acks against
+   * the replica's echoed counters — never local applied_envelope.seq values.
+   * When the unacked backlog crosses REPLICATION_MAX_UNACKED_ENVELOPES or
+   * REPLICATION_MAX_UNACKED_BYTES (or no ack lands for REPLICATION_ACK_STALE_MS
+   * while a backlog exists AND the replica reports itself streaming), the
    * writer asks the replica to re-bootstrap (drop + relay snapshot) rather
    * than letting the channel queue grow without bound. One request per
    * recovery: the flag clears when the acks catch up.
    */
-  private static installReplication(store: Store, port: MessagePort): () => void {
+  private static installReplication(store: Store, port: MessagePort): {
+    stop: () => void;
+    currentChannelSeq: () => number;
+    post: (body: Record<string, unknown>) => number;
+  } {
     let active = true;
+    // Shared channel cursors: every channel message carries a monotonic
+    // channelSeq and replica acks echo it; envelope/byte backlog compares
+    // writer-assigned cumulative forwarded counters that the replica echoes
+    // back — never the two databases' local applied_envelope.seq values
+    // (each store numbers its own apply order from its own snapshot image).
+    let nextChannelSeq = 0;
+    let forwardedCount = 0;
     let forwardedBytes = 0;
-    let lastAckedSeq = 0;
+    let lastAckedChannelSeq = 0;
+    let lastAckedCount = 0;
     let lastAckedBytes = 0;
     let lastAckAt = Date.now();
     let rebootRequested = false;
+    let replicaStreaming = true;
+
+    const send = (body: Record<string, unknown>): number => {
+      nextChannelSeq += 1;
+      port.postMessage({ ...body, channelSeq: nextChannelSeq });
+      return nextChannelSeq;
+    };
 
     const checkLag = (): void => {
-      if (!active || rebootRequested) return;
-      const watermark = store.appliedWatermark();
-      const unackedEnvelopes = watermark - lastAckedSeq;
+      // While the replica bootstraps or re-bootstraps it buffers channel
+      // messages by design — never stack another rebuild on top of one.
+      if (!active || rebootRequested || !replicaStreaming) return;
+      const unackedEnvelopes = forwardedCount - lastAckedCount;
       const unackedBytes = forwardedBytes - lastAckedBytes;
-      const stale = unackedEnvelopes > 0 && Date.now() - lastAckAt > REPLICATION_ACK_STALE_MS;
+      const unackedMessages = nextChannelSeq - lastAckedChannelSeq;
+      const stale = unackedMessages > 0 && Date.now() - lastAckAt > REPLICATION_ACK_STALE_MS;
       if (
         unackedEnvelopes > REPLICATION_MAX_UNACKED_ENVELOPES ||
         unackedBytes > REPLICATION_MAX_UNACKED_BYTES ||
@@ -573,7 +588,7 @@ export class WorkerCore {
           `[notees-worker] read replica lagging (${unackedEnvelopes} envelopes / ${unackedBytes} bytes unacked)` +
             " — requesting a re-bootstrap instead of queueing without bound",
         );
-        port.postMessage({ type: "rebootstrap" });
+        send({ type: "rebootstrap" });
       }
     };
     const ackTimer = setInterval(checkLag, REPLICATION_ACK_CHECK_MS);
@@ -581,18 +596,32 @@ export class WorkerCore {
     (ackTimer as unknown as { unref?: () => void }).unref?.();
 
     port.onmessage = (event: MessageEvent) => {
-      const message = event.data as { type?: string; appliedSeq?: number; appliedBytes?: number };
+      const message = event.data as {
+        type?: string;
+        state?: string;
+        channelSeq?: number;
+        appliedCount?: number;
+        appliedBytes?: number;
+      };
+      if (message?.type === "replicaState") {
+        replicaStreaming = message.state === "streaming";
+        return;
+      }
       if (message?.type !== "applied") return;
-      lastAckedSeq = message.appliedSeq ?? lastAckedSeq;
-      lastAckedBytes = message.appliedBytes ?? lastAckedBytes;
+      lastAckedChannelSeq = Math.max(lastAckedChannelSeq, message.channelSeq ?? lastAckedChannelSeq);
+      lastAckedCount = Math.max(lastAckedCount, message.appliedCount ?? lastAckedCount);
+      lastAckedBytes = Math.max(lastAckedBytes, message.appliedBytes ?? lastAckedBytes);
       lastAckAt = Date.now();
-      if (rebootRequested && store.appliedWatermark() - lastAckedSeq <= REPLICATION_MAX_UNACKED_ENVELOPES) {
+      if (rebootRequested && nextChannelSeq - lastAckedChannelSeq === 0) {
         rebootRequested = false;
       }
     };
 
     const originalApplyMany = store.applyMany.bind(store);
-    store.applyMany = (inputs: unknown[], opts?: { quarantinePoisonOps?: boolean }) => {
+    store.applyMany = (
+      inputs: unknown[],
+      opts?: { quarantinePoisonOps?: boolean; prevalidated?: boolean; deferNotFoundOps?: boolean },
+    ) => {
       // Validate HERE (the writer's one validation per envelope — the same
       // count as the unwrapped path, which validated inside applyMany) so
       // the forwarded stream carries NORMALIZED envelopes: the schema's
@@ -601,15 +630,36 @@ export class WorkerCore {
       // skips its own pass (prevalidated) — validation happens exactly
       // once, at the trust boundary.
       const validated = inputs.map((input) => validateEnvelope(input));
+      // Envelopes not yet in applied_envelope BEFORE this batch: every one
+      // of them is newly recorded by writer applyMany (applied, LWW-loser,
+      // re-create carrier, quarantined, or deferred-healed) and the replica
+      // must see it to stay converged. Summary `ignored` alone is NOT an
+      // idempotency test — LWW losers and re-create carriers carry it too.
+      const alreadyApplied = new Set<string>();
+      for (let offset = 0; offset < validated.length; offset += 500) {
+        const chunk = validated.slice(offset, offset + 500).map((env) => env.id);
+        if (chunk.length === 0) continue;
+        const rows = store.database
+          .prepare(`SELECT id FROM applied_envelope WHERE id IN (${chunk.map(() => "?").join(",")})`)
+          .all(...chunk) as Array<{ id: string }>;
+        for (const row of rows) alreadyApplied.add(row.id);
+      }
       const summaries = originalApplyMany(validated, { ...opts, prevalidated: true });
       if (!active) return summaries;
-      const fresh = validated.filter((_, i) => summaries[i]?.ignored !== true);
+      const seen = new Set<string>();
+      const fresh: Envelope[] = [];
+      for (const env of validated) {
+        if (alreadyApplied.has(env.id) || seen.has(env.id)) continue;
+        seen.add(env.id);
+        fresh.push(env);
+      }
       if (fresh.length > 0) {
         forwardedBytes += JSON.stringify(fresh).length;
-        port.postMessage({
+        forwardedCount += fresh.length;
+        send({
           type: "envelopes",
           envelopes: fresh,
-          appliedSeq: store.appliedWatermark(),
+          forwardedCount,
           forwardedBytes,
         });
         checkLag();
@@ -618,20 +668,41 @@ export class WorkerCore {
     };
     const originalReset = store.reset.bind(store);
     store.reset = () => {
-      if (active) port.postMessage({ type: "reset" });
-      return originalReset();
+      const result = originalReset();
+      if (active) send({ type: "reset" });
+      return result;
     };
     const originalRestoreAsync = store.restoreAsync.bind(store);
     store.restoreAsync = async (bytes: Uint8Array) => {
-      // The replica gets its own copy — the writer's bytes stay intact.
-      if (active) port.postMessage({ type: "restore", bytes: bytes.slice() });
-      return originalRestoreAsync(bytes);
+      // Forward only after the writer's restore succeeded — a failed restore
+      // never leaves the replica ahead of the writer on a discarded image.
+      const result = await originalRestoreAsync(bytes);
+      if (active) send({ type: "restore", bytes: bytes.slice() });
+      return result;
     };
-    return () => {
-      active = false;
-      clearInterval(ackTimer);
-      port.onmessage = null;
-      port.close();
+    const originalRetryQuarantined = store.retryQuarantinedEnvelopes.bind(store);
+    store.retryQuarantinedEnvelopes = (maxAttempts?: number): number => {
+      const recovered = originalRetryQuarantined(maxAttempts);
+      // retryQuarantinedEnvelopes applies directly to the store tables (it
+      // never re-enters applyMany): forward an explicit replay trigger so
+      // the replica heals the same quarantined rows.
+      if (active && recovered > 0) send({ type: "retryQuarantined" });
+      return recovered;
+    };
+    return {
+      stop: () => {
+        if (!active) return;
+        active = false;
+        clearInterval(ackTimer);
+        store.applyMany = originalApplyMany;
+        store.reset = originalReset;
+        store.restoreAsync = originalRestoreAsync;
+        store.retryQuarantinedEnvelopes = originalRetryQuarantined;
+        port.onmessage = null;
+        port.close();
+      },
+      currentChannelSeq: () => nextChannelSeq,
+      post: send,
     };
   }
 
@@ -652,7 +723,11 @@ export class WorkerCore {
     const exportStart = Date.now();
     const bytes = this.exportBytes();
     this.notePersistBlock("reader-bootstrap", Date.now() - exportStart, bytes.byteLength);
-    this.readerPort.postMessage({ type: "bootstrap", bytes });
+    if (this.replicationPost !== null) {
+      this.replicationPost({ type: "bootstrap", bytes });
+    } else {
+      this.readerPort.postMessage({ type: "bootstrap", bytes });
+    }
   }
 
   /** Debounced, coalescing persist: call after any mutation (local or remote). */
@@ -786,7 +861,11 @@ export class WorkerCore {
    */
   private scheduleNotify(change: ChangeNotification): void {
     if (this.closed) return;
-    this.notifyPending = WorkerCore.mergeChangeNotifications(this.notifyPending, change);
+    const channelSeq = this.replicationChannelSeq();
+    const tagged = channelSeq > 0
+      ? { ...change, channelSeq: Math.max(change.channelSeq ?? 0, channelSeq) }
+      : change;
+    this.notifyPending = WorkerCore.mergeChangeNotifications(this.notifyPending, tagged);
     if (this.notifyTimer !== null) return;
     this.notifyTimer = this.setTimer(() => {
       this.notifyTimer = null;
@@ -826,6 +905,11 @@ export class WorkerCore {
     return this.seenRevision;
   }
 
+  /** Current writer replication channel position (0 when no replica feed is attached). */
+  currentChannelSeq(): number {
+    return this.replicationChannelSeq();
+  }
+
   /**
    * Build the write-through ack for a just-finished RPC, or null when the
    * method doesn't qualify. Qualifies when the revision advanced during the
@@ -844,8 +928,16 @@ export class WorkerCore {
     if (this.seenRevision === baseline) return null;
     const change = this.takePendingNotify();
     if (change === null) return null;
+    const channelSeq = this.replicationChannelSeq();
+    const taggedChange = channelSeq > 0
+      ? { ...change, channelSeq: Math.max(change.channelSeq ?? 0, channelSeq) }
+      : change;
     const refreshed = await this.readServer.refreshMovedKeys();
-    return { change, refreshed };
+    return {
+      change: taggedChange,
+      refreshed,
+      ...(channelSeq > 0 ? { channelSeq } : {}),
+    };
   }
 
   private emitNotify(change: ChangeNotification): void {
@@ -868,12 +960,16 @@ export class WorkerCore {
     next: ChangeNotification,
   ): ChangeNotification {
     if (pending === null) return next;
+    const channelSeq = Math.max(pending.channelSeq ?? 0, next.channelSeq ?? 0);
+    const seqField = channelSeq > 0 ? { channelSeq } : {};
     const pendingUnknown = pending.affectedNodeIds === undefined && pending.structural !== true;
     const nextUnknown = next.affectedNodeIds === undefined && next.structural !== true;
-    if (pendingUnknown || nextUnknown) return { revision: Math.max(pending.revision, next.revision) };
+    if (pendingUnknown || nextUnknown) {
+      return { revision: Math.max(pending.revision, next.revision), ...seqField };
+    }
     const structural = pending.structural === true || next.structural === true;
     if (pending.affectedNodeIds === undefined && next.affectedNodeIds === undefined) {
-      return { revision: Math.max(pending.revision, next.revision), structural };
+      return { revision: Math.max(pending.revision, next.revision), structural, ...seqField };
     }
     const affected = new Set(pending.affectedNodeIds ?? []);
     for (const id of next.affectedNodeIds ?? []) affected.add(id);
@@ -882,6 +978,7 @@ export class WorkerCore {
       affectedNodeIds: [...affected],
       structural,
       scopeComplete: pending.scopeComplete === true && next.scopeComplete === true,
+      ...seqField,
     };
   }
 

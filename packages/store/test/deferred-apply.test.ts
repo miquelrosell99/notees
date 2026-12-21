@@ -274,3 +274,45 @@ describe("quarantine drain (retryQuarantinedEnvelopes)", () => {
     }
   });
 });
+
+describe("applyMany ChangeSummary positional contract", () => {
+  it("keeps summaries 1:1 with input positions when an ignored summary precedes a parked op that heals", () => {
+    const store = openStore();
+    try {
+      const pageId = "22222222-3333-4444-8555-6666666666a1";
+      const healedId = "22222222-3333-4444-8555-6666666666a2";
+      store.apply(env("object.create", {
+        objectId: pageId,
+        isEmbedded: false,
+        contentAst: [{ type: "text", text: "Original" }],
+      }));
+
+      const staleMove = env("object.move", { objectId: pageId, parentId: null });
+      staleMove.hlc = { physical: 1, logical: 0 };
+      const orphanUpdate = env("object.update", {
+        objectId: healedId,
+        contentAst: [{ type: "text", text: "Pre-create rename" }],
+      });
+      const healedCreate = env("object.create", {
+        objectId: healedId,
+        isEmbedded: true,
+        contentAst: [{ type: "text", text: "Healed target" }],
+      });
+      const inputs = [staleMove, orphanUpdate, healedCreate];
+
+      const summaries = store.applyMany(inputs, {
+        quarantinePoisonOps: true,
+        deferNotFoundOps: true,
+      });
+
+      expect(summaries).toHaveLength(inputs.length);
+      expect(summaries.map((s) => s.opType)).toEqual(inputs.map((input) => input.opType));
+      expect(summaries[0]!.ignored).toBe(true);
+      expect(summaries[1]!.affectedNodeIds).toContain(healedId);
+      expect(summaries[2]!.affectedNodeIds).toContain(healedId);
+      expect(store.quarantinedEnvelopes()).toHaveLength(0);
+    } finally {
+      store.close();
+    }
+  });
+});

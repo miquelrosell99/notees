@@ -41,6 +41,7 @@ const ctx: WorkerContext = {
       ...(workspaceKeyring !== undefined ? { workspaceKeyring } : {}),
       ...(offline !== undefined ? { offline } : {}),
       onReady: () => workerScope.postMessage({ type: "readerReady" }),
+      onNotReady: () => workerScope.postMessage({ type: "readerNotReady" }),
       onFailed: (reason) => workerScope.postMessage({ type: "readerFailed", reason }),
       onDeferred: (reason) => workerScope.postMessage({ type: "readerDeferred", reason }),
       onNeedWriterBootstrap: () => workerScope.postMessage({ type: "needWriterBootstrap" }),

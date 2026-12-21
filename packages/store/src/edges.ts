@@ -310,7 +310,7 @@ export function rebuildEdges(db: StoreDatabase, nodeId: string, at: string): Edg
     db.prepare("DELETE FROM edge WHERE source_id = ?").run(nodeId);
     db.prepare("DELETE FROM node_link WHERE source_id = ?").run(nodeId);
     rebuildNodeStats(db, [nodeId, ...orphanedTargets]);
-    return { affectedNodeIds: [nodeId] };
+    return { affectedNodeIds: [nodeId, ...orphanedTargets] };
   }
 
   const desired = deriveDesiredEdges(db, nodeId);

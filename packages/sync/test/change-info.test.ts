@@ -11,6 +11,7 @@ import {
   isListingAffectingEnvelope,
   isListingAffectingOp,
   mergeChangeInfo,
+  summarizeAppliedChanges,
   summarizeEnvelopes,
 } from "../src/change-info.js";
 
@@ -127,5 +128,63 @@ describe("mergeChangeInfo", () => {
       affectedNodeIds: ["a"],
       structural: false,
     });
+  });
+});
+
+describe("summarizeAppliedChanges stateChanged and scopeComplete", () => {
+  it("includes re-create OR-Set membership changes flagged stateChanged even with ignored=true", () => {
+    const info = summarizeAppliedChanges([
+      {
+        envelope: { opType: "object.create", payload: { objectId: "n1", classIds: ["c1"] } },
+        summary: { affectedNodeIds: ["n1", "c1"], ignored: true, stateChanged: true },
+      },
+    ]);
+    expect(info.structural).toBe(true);
+    expect(info.affectedNodeIds).toEqual(expect.arrayContaining(["n1", "c1"]));
+    expect(info.scopeComplete).toBe(true);
+  });
+
+  it("still skips pure LWW losers and idempotent replays", () => {
+    const info = summarizeAppliedChanges([
+      {
+        envelope: { opType: "object.update", payload: { objectId: "n1", isEmbedded: false } },
+        summary: { affectedNodeIds: ["n1"], ignored: true },
+      },
+    ]);
+    expect(info).toEqual({ affectedNodeIds: [], structural: false });
+  });
+
+  it("marks scopeComplete only when every applied structural op has a complete scope", () => {
+    const create = {
+      envelope: { opType: "object.create", payload: { objectId: "b1" } },
+      summary: { affectedNodeIds: ["b1"], ignored: false },
+    };
+    const move = {
+      envelope: { opType: "object.move", payload: { objectId: "b1", parentId: "p2" } },
+      summary: { affectedNodeIds: ["b1", "p1", "p2"], ignored: false },
+    };
+    const update = {
+      envelope: { opType: "object.update", payload: { objectId: "b1", isEmbedded: false } },
+      summary: { affectedNodeIds: ["b1"], ignored: false },
+    };
+    const del = {
+      envelope: { opType: "object.delete", payload: { objectId: "b1" } },
+      summary: { affectedNodeIds: ["b1", "p1"], ignored: false },
+    };
+    const aliasUpdate = {
+      envelope: { opType: "object.update", payload: { objectId: "b1", aliasedNodeId: "a1" } },
+      summary: { affectedNodeIds: ["b1"], ignored: false },
+    };
+
+    expect(summarizeAppliedChanges([create, update]).scopeComplete).toBe(true);
+    expect(summarizeAppliedChanges([move]).scopeComplete).toBe(true);
+    expect(summarizeAppliedChanges([create, del]).scopeComplete ?? false).toBe(false);
+    expect(summarizeAppliedChanges([aliasUpdate]).scopeComplete ?? false).toBe(false);
+    expect(
+      mergeChangeInfo(summarizeAppliedChanges([create]), summarizeAppliedChanges([move])).scopeComplete,
+    ).toBe(true);
+    expect(
+      mergeChangeInfo(summarizeAppliedChanges([create]), summarizeAppliedChanges([del])).scopeComplete ?? false,
+    ).toBe(false);
   });
 });

@@ -31,13 +31,16 @@
  * tail above the bounded replay budget defers immediately through the same
  * writer path instead of duplicating an oversized log into sql.js memory.
  *
- * Consistency contract (the FIFO edge): once streaming, the writer forwards
- * envelopes over the channel BEFORE it acks/notifies the main thread, and
- * posted-message tasks are FIFO across sources, so a main-thread read
- * drained in response to a write ack finds this store already converged.
- * Reads outside that edge (a fresh cache seed) may lag the writer by the
- * forwarding window — the same stale-tolerant contract the main-thread read
- * cache already has.
+ * Consistency contract (the causal barrier edge): the replication MessagePort
+ * is FIFO among its own messages, NOT against main's RPC port — two different
+ * task sources can interleave on this worker. Every channel message therefore
+ * carries a writer-assigned channelSeq that the replica stamps into its acks,
+ * and `multiRead` accepts a minChannelSeq it awaits before reading. Main
+ * passes the channelSeq from the write ack / changed notification that
+ * triggered its refresh, so a read cannot observe a pre-apply replica and
+ * leave main's cache stale forever. The replica also refuses reads while not
+ * streaming (bootstrapping/rebootstrapping) and emits onNotReady/onReady so
+ * main routes around the rebuild window and re-refreshes once it ends.
  *
  * The replica is disposable by construction: the writer's store is the
  * authority, this store is a rebuildable projection of the same log. A
@@ -51,10 +54,9 @@ import { Store } from "@notees/store";
 import { sqljsBackend } from "@notees/store/sqljs";
 import {
   deserializeWorkspaceKeyring,
-  hasSqliteMagic,
   HttpTransport,
-  isListingAffectingEnvelope,
   keyringCryptoProvider,
+  summarizeAppliedChanges,
   type EnvelopeCrypto,
   type SerializedWorkspaceKeyring,
   type Transport,
@@ -67,11 +69,18 @@ import { NullTransport } from "./worker-core.js";
 
 /** Control + data messages the writer posts over the replication channel. */
 export type ReaderChannelMessage =
-  | { type: "bootstrap"; bytes: Uint8Array }
-  | { type: "restore"; bytes: Uint8Array }
-  | { type: "reset" }
-  | { type: "envelopes"; envelopes: Envelope[]; appliedSeq: number; forwardedBytes: number }
-  | { type: "rebootstrap" };
+  | { type: "bootstrap"; bytes: Uint8Array; channelSeq?: number }
+  | { type: "restore"; bytes: Uint8Array; channelSeq?: number }
+  | { type: "reset"; channelSeq?: number }
+  | {
+      type: "envelopes";
+      envelopes: Envelope[];
+      channelSeq?: number;
+      forwardedCount?: number;
+      forwardedBytes?: number;
+    }
+  | { type: "retryQuarantined"; channelSeq?: number }
+  | { type: "rebootstrap"; channelSeq?: number };
 
 /** How the replica's bootstrap is progressing (the recovery state machine's base). */
 export type ReaderBootstrapState = "bootstrapping" | "streaming" | "rebootstrapping" | "failed";
@@ -82,6 +91,8 @@ export interface ReaderCoreOptions {
   port: MessagePort;
   /** Fired once the bootstrap completes and the feed is live — main flips read routing on it. */
   onReady?: () => void;
+  /** Fired when a live replica starts re-bootstrapping — main routes reads back to the writer until the next onReady. */
+  onNotReady?: () => void;
   /** The replica cannot bootstrap at all — main flips reads back to the writer (loud). */
   onFailed?: (reason: string) => void;
   /** Expected scale fallback: the cold sql.js replay exceeds its bounded budget. */
@@ -94,7 +105,8 @@ export interface ReaderCoreOptions {
    */
   serverUrl?: string;
   apiKey?: string;
-  workspaceId?: string;
+  /** Workspace id this replica projects — every workspace-scoped SQL read filters on it. */
+  workspaceId: string;
   /** Raw 32-byte workspace key (required — E2EE is the only mode). */
   workspaceKey: Uint8Array;
   workspaceKeyring?: SerializedWorkspaceKeyring;
@@ -118,6 +130,8 @@ class ColdReplayLimit extends Error {}
 
 const MAX_BOOTSTRAP_RESTARTS = 3;
 const DEFAULT_MAX_COLD_REPLAY_ENVELOPES = 100_000;
+const REPLICA_CATCHUP_TIMEOUT_MS = 3_000;
+const REPLICA_WAIT_POLL_MS = 25;
 
 export class ReaderCore {
   private readonly client: WorkspaceClient;
@@ -130,6 +144,14 @@ export class ReaderCore {
   private pendingChannel: ReaderChannelMessage[] = [];
   /** Set when the writer-export fallback was requested (the "bootstrap" message is its payload). */
   private writerBootstrapRequested = false;
+  /** Serialized channel-message chain: async control handlers never interleave or reorder applies. */
+  private channelChain: Promise<void> = Promise.resolve();
+  /** Highest channelSeq applied on this replica (monotonic: channel messages apply in arrival order). */
+  private appliedChannelSeq = 0;
+  private lastForwardedCount = 0;
+  private lastForwardedBytes = 0;
+  private readonly convergenceWaiters = new Set<() => void>();
+  private closed = false;
 
   private constructor(options: ReaderCoreOptions, client: WorkspaceClient, crypto: EnvelopeCrypto) {
     this.client = client;
@@ -138,16 +160,20 @@ export class ReaderCore {
     this.options = options;
     this.crypto = crypto;
     this.port.onmessage = (event: MessageEvent<ReaderChannelMessage>) => {
-      void this.handleChannelMessage(event.data).catch((error: unknown) => {
-        // A replication failure must be loud: the main thread's fallback is
-        // writer-served reads, and a silently diverging replica is how stale
-        // search results would hide.
-        console.error(
-          "reader-core: replication message failed:",
-          error instanceof Error ? error.message : String(error),
-        );
-      });
+      const message = event.data;
+      this.channelChain = this.channelChain
+        .then(() => this.handleChannelMessage(message))
+        .catch((error: unknown) => {
+          // A replication failure must be loud: the main thread's fallback is
+          // writer-served reads, and a silently diverging replica is how stale
+          // search results would hide.
+          console.error(
+            "reader-core: replication message failed:",
+            error instanceof Error ? error.message : String(error),
+          );
+        });
     };
+    this.port.postMessage({ type: "replicaState", state: "rebuilding" });
   }
 
   static async create(options: ReaderCoreOptions): Promise<ReaderCore> {
@@ -158,6 +184,7 @@ export class ReaderCore {
     // started.
     const client = WorkspaceClient.wrap(store, {
       transport: new NullTransport(),
+      workspaceId: options.workspaceId,
       workspaceKey: options.workspaceKey,
       ...(options.workspaceKeyring !== undefined ? { workspaceKeyring: options.workspaceKeyring } : {}),
     });
@@ -285,13 +312,15 @@ export class ReaderCore {
     await this.finishBootstrap();
   }
 
-  /** The live edge: drain the buffered channel messages IN ORDER, then stream. */
+  /** The live edge: drain buffered channel messages IN ORDER until none remain, then stream. */
   private async finishBootstrap(): Promise<void> {
-    const buffered = this.pendingChannel;
-    this.pendingChannel = [];
-    for (const message of buffered) {
+    // Re-read pendingChannel.length each pass: while an async apply awaits,
+    // messages arriving during the drain still land in pendingChannel (state
+    // stays bootstrapping/rebootstrapping) and must never be stranded.
+    while (this.pendingChannel.length > 0) {
+      const message = this.pendingChannel.shift()!;
       try {
-        await this.applyChannelMessage(message);
+        await this.applyAndAck(message);
       } catch (error) {
         console.error(
           "reader-core: buffered replication message failed:",
@@ -301,7 +330,9 @@ export class ReaderCore {
     }
     this.client.notifyFromInfo(undefined);
     this.state = "streaming";
+    this.port.postMessage({ type: "replicaState", state: "streaming" });
     this.options.onReady?.();
+    this.notifyConvergenceWaiters();
   }
 
   private fail(reason: string): void {
@@ -331,15 +362,22 @@ export class ReaderCore {
   // --- the replication channel ---------------------------------------------------
 
   private async handleChannelMessage(message: ReaderChannelMessage): Promise<void> {
+    if (this.closed) return;
     // The writer-export fallback's payload is never buffered — it IS the
     // bootstrap. Everything else buffers until the live edge.
     if (message.type === "bootstrap") {
       if (this.state === "failed") return;
-      await this.handleWriterBootstrap(message.bytes);
+      await this.applyAndAck(message);
       return;
     }
     if (message.type === "rebootstrap") {
-      await this.rebootReplication();
+      if (this.state === "streaming") {
+        await this.rebootReplication();
+        this.markChannelSeq(message.channelSeq);
+        this.postAck();
+      }
+      // Already rebuilding: ignore the redundant request. Its acks come from
+      // the buffered later messages drained by the rebuild itself.
       return;
     }
     if (this.state === "bootstrapping" || this.state === "rebootstrapping") {
@@ -347,7 +385,58 @@ export class ReaderCore {
       return;
     }
     if (this.state === "failed") return;
+    await this.applyAndAck(message);
+  }
+
+  private async applyAndAck(message: ReaderChannelMessage): Promise<void> {
     await this.applyChannelMessage(message);
+    this.markChannelSeq(message.channelSeq);
+    this.postAck();
+    this.notifyConvergenceWaiters();
+  }
+
+  private markChannelSeq(channelSeq: number | undefined): void {
+    if (channelSeq !== undefined) {
+      this.appliedChannelSeq = Math.max(this.appliedChannelSeq, channelSeq);
+    }
+  }
+
+  private postAck(): void {
+    this.port.postMessage({
+      type: "applied",
+      channelSeq: this.appliedChannelSeq,
+      appliedCount: this.lastForwardedCount,
+      appliedBytes: this.lastForwardedBytes,
+    });
+  }
+
+  private notifyConvergenceWaiters(): void {
+    for (const wake of [...this.convergenceWaiters]) wake();
+  }
+
+  private async waitForChannelSeq(target: number): Promise<void> {
+    const deadline = Date.now() + REPLICA_CATCHUP_TIMEOUT_MS;
+    while (this.appliedChannelSeq < target) {
+      if (this.closed || this.state !== "streaming") {
+        throw new Error("reader-core: replica is not streaming (not ready)");
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        throw new Error(
+          `reader-core: replica did not reach channelSeq ${target} in time (${this.appliedChannelSeq})`,
+        );
+      }
+      await new Promise<void>((resolve) => {
+        let timer: ReturnType<typeof setTimeout>;
+        const done = () => {
+          clearTimeout(timer);
+          this.convergenceWaiters.delete(done);
+          resolve();
+        };
+        timer = setTimeout(done, Math.min(REPLICA_WAIT_POLL_MS, remaining));
+        this.convergenceWaiters.add(done);
+      });
+    }
   }
 
   /**
@@ -363,11 +452,22 @@ export class ReaderCore {
     if (this.state !== "streaming") return; // a recovery is already in flight
     console.warn("reader-core: replication lag bound tripped — re-bootstrapping from the relay");
     this.state = "rebootstrapping";
+    this.port.postMessage({ type: "replicaState", state: "rebuilding" });
+    this.options.onNotReady?.();
+    this.notifyConvergenceWaiters();
     this.client.store.reset();
     await this.bootstrap();
   }
 
   private async applyChannelMessage(message: ReaderChannelMessage): Promise<void> {
+    if (message.type === "envelopes") {
+      if (message.forwardedCount !== undefined) {
+        this.lastForwardedCount = Math.max(this.lastForwardedCount, message.forwardedCount);
+      }
+      if (message.forwardedBytes !== undefined) {
+        this.lastForwardedBytes = Math.max(this.lastForwardedBytes, message.forwardedBytes);
+      }
+    }
     switch (message.type) {
       case "restore":
         await this.client.store.restoreAsync(message.bytes);
@@ -375,40 +475,43 @@ export class ReaderCore {
       case "reset":
         this.client.store.reset();
         break;
-      case "envelopes":
-        // The writer forwards only freshly-applied envelopes; poison ops it
-        // quarantined ride along and quarantine here identically (the same
-        // derived projection of the same log). PREVALIDATED: the writer
-        // validated (normalized) these envelopes in its forwarding wrapper —
-        // the replica is a projection of the writer's apply decisions, so
-        // re-validating buys nothing (the relay catch-up path keeps full
-        // validation — that IS a trust boundary).
+      case "retryQuarantined": {
+        // Mirror the writer's cross-page quarantine drain (forwarded control
+        // message): writer and replica heal the same quarantined rows.
+        const recovered = this.client.store.retryQuarantinedEnvelopes();
+        if (recovered > 0) this.client.notifyFromInfo(undefined);
+        break;
+      }
+      case "envelopes": {
+        // PREVALIDATED: the writer validated (normalized) these envelopes in
+        // its forwarding wrapper — the replica is a projection of the writer's
+        // apply decisions, so re-validating buys nothing (the relay catch-up
+        // path keeps full validation — that IS a trust boundary).
         const summaries = this.client.store.applyMany(message.envelopes, {
           quarantinePoisonOps: true,
-              deferNotFoundOps: true,
+          deferNotFoundOps: true,
           prevalidated: true,
         });
-        const affectedNodeIds = [...new Set(
-          summaries.filter((summary) => !summary.ignored).flatMap((summary) => summary.affectedNodeIds),
-        )];
-        const structural = summaries.some((summary, index) =>
-          !summary.ignored && isListingAffectingEnvelope(message.envelopes[index]!),
+        // summaries are positionally aligned 1:1 with message.envelopes;
+        // summarizeAppliedChanges matches the writer's engine info so
+        // replica revision stamps move for the exact same change set.
+        const info = summarizeAppliedChanges(
+          message.envelopes.map((envelope, index) => ({
+            envelope,
+            summary: summaries[index] ?? { affectedNodeIds: [], ignored: true },
+          })),
         );
-        if (affectedNodeIds.length > 0 || structural) {
-          this.client.notifyFromInfo({ affectedNodeIds, structural });
+        if (info.affectedNodeIds.length > 0 || info.structural) {
+          this.client.notifyFromInfo(info);
         }
-        // The flow-control ack: the replica's own watermark + the writer's
-        // cumulative byte counter at this batch — the writer's unacked gap
-        // is the replica's backlog.
-        this.port.postMessage({
-          type: "applied",
-          appliedSeq: this.client.store.appliedWatermark(),
-          appliedBytes: message.forwardedBytes,
-        });
         break;
+      }
       case "bootstrap":
+        this.writerBootstrapRequested = false;
+        await this.handleWriterBootstrap(message.bytes);
+        break;
       case "rebootstrap":
-        break; // handled by handleChannelMessage
+        break;
     }
     if (message.type === "restore" || message.type === "reset") {
       this.client.notifyFromInfo(undefined);
@@ -424,17 +527,37 @@ export class ReaderCore {
 
   /** Dispatch one read RPC (the shared handleMessage protocol). */
   async invoke(method: string, args: unknown[]): Promise<unknown> {
-    if (method === "multiRead") return this.readServer.multiRead(args[0] as string[]);
     if (method === "writerBootstrapFailed") {
       this.writerBootstrapFailed(args[0] as string);
       return null;
     }
-    if (isReadMethod(method)) return dispatchRead(this.client, method, args);
+    if (method === "multiRead") {
+      if (this.state !== "streaming" || this.closed) {
+        throw new Error("reader-core: replica is not streaming (not ready)");
+      }
+      const minChannelSeq = typeof args[1] === "number" ? args[1] : 0;
+      if (minChannelSeq > this.appliedChannelSeq) {
+        await this.waitForChannelSeq(minChannelSeq);
+      }
+      if (this.state !== "streaming" || this.closed) {
+        throw new Error("reader-core: replica is not streaming (not ready)");
+      }
+      return this.readServer.multiRead(args[0] as string[]);
+    }
+    if (isReadMethod(method)) {
+      if (this.state !== "streaming" || this.closed) {
+        throw new Error("reader-core: replica is not streaming (not ready)");
+      }
+      return dispatchRead(this.client, method, args);
+    }
     throw new Error(`reader-core: "${method}" is not served by the read replica`);
   }
 
   /** Detach the replication channel and close the replica store. */
   close(): void {
+    this.closed = true;
+    this.state = "failed";
+    this.notifyConvergenceWaiters();
     this.port.onmessage = null;
     this.client.store.close();
   }

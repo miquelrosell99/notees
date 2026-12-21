@@ -200,11 +200,13 @@ export interface SyncActivityLog {
  *    (create/move/delete/…) whose touched set IS known (ancestor-expanded):
  *    row-level subscribers MAY scope re-renders to rows naming one of these
  *    ids. Cache invalidation stays full unless `scopeComplete === true`.
- *  - `scopeComplete === true` → a LOCAL change whose affected set includes
- *    every new AND old ancestor chain (moves included). Node-scoped reads
- *    invalidate only when their id appears; listing/definition-global reads
- *    still refresh. Remote structural batches omit this flag because the
- *    post-apply walk cannot prove the vacated side of a move.
+ *  - `scopeComplete === true` → a structural change (local or applied remote
+ *    batch) whose affected set covers every old AND new ancestor chain for
+ *    its ops (`object.create`, `object.move`, `object.update` without
+ *    `aliasedNodeId`). Node-scoped reads invalidate only when their id
+ *    appears; listing/definition-global reads still refresh. Deletes,
+ *    restores, alias retargeting, and class/schema ops omit this flag and
+ *    stay fully invalidating.
  *  - `structural === false` with a non-empty `affectedNodeIds` → a
  *    content-only edit of those ids (already ancestor-expanded): invalidate
  *    reads scoped to those ids plus content-global reads (search/reference
@@ -220,8 +222,10 @@ export interface ChangeNotification {
   revision: number;
   affectedNodeIds?: string[];
   structural?: boolean;
-  /** Local-only proof that affectedNodeIds covers both old and new ancestor chains. */
+  /** Proof that affectedNodeIds covers every old and new ancestor chain for scope-complete structural ops. */
   scopeComplete?: boolean;
+  /** Worker replication feed position this notification's store state already includes. */
+  channelSeq?: number;
 }
 
 /**
@@ -1025,6 +1029,12 @@ export interface WorkspaceEpochKeyList {
 
 export interface WorkspaceClientOptions {
   transport: Transport;
+  /**
+   * Initial workspace id for clients that read the store WITHOUT bootstrapWorkspace
+   * (the read replica). Defaults to DEFAULT_WORKSPACE_ID; bootstrapWorkspace
+   * overwrites it on normal session clients.
+   */
+  workspaceId?: string;
   /** Defaults to a fixed local actor; pass a real user id when known. */
   actorId?: string;
   /**

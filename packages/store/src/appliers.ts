@@ -137,8 +137,10 @@ function rowWinner(row: { hlc_physical: number; hlc_logical: number; actor_id: s
 export interface ChangeSummary {
   opType: string;
   affectedNodeIds: string[];
-  /** True when a lower-HLC write was dropped by LWW (state unchanged). */
+  /** True when a lower-HLC write was dropped by LWW or a re-issued object.create left the node row alone. */
   ignored: boolean;
+  /** Set when `ignored` is true yet the apply still changed derived OR-Set membership/tag state (re-issued object.create carrier). */
+  stateChanged?: boolean;
   /**
    * Replay-only: the envelope failed to apply inside a remote batch and was
    * quarantined (recorded in `quarantined_envelope`) so the batch keeps
@@ -601,25 +603,36 @@ const tagMemberUpsert = db.prepare(
   // convergence carrier for concurrent creates (it cannot move the node).
   // A fresh insert must be a plain INSERT: OR IGNORE would also swallow the
   // placement CHECKs, and SCHEMA.md demands those surface as typed errors.
-  const alreadyExists =
-    db.prepare("SELECT 1 FROM node WHERE id = ?").get(p.objectId) !== undefined;
+  const existingRow = db
+    .prepare("SELECT class_ids, tag_ids FROM node WHERE id = ?")
+    .get(p.objectId) as { class_ids: string | null; tag_ids: string | null } | undefined;
+  const alreadyExists = existingRow !== undefined;
   if (alreadyExists) {
-    for (const classId of [...p.classIds, ...linkClassIds]) {
+    const memberClassIds = [...p.classIds, ...linkClassIds];
+    for (const classId of memberClassIds) {
       memberUpsert.run(p.objectId, classId, env.hlc.physical, env.hlc.logical, env.actorId);
     }
-    if (p.classIds.length > 0 || linkClassIds.length > 0) recomputeClassIds(db, p.objectId);
+    if (memberClassIds.length > 0) recomputeClassIds(db, p.objectId);
     for (const tagId of p.tagIds) {
       tagMemberUpsert.run(p.objectId, tagId, env.hlc.physical, env.hlc.logical, env.actorId);
     }
+    let edgeAffected: string[] = [];
     if (p.tagIds.length > 0) {
       recomputeTagIds(db, p.objectId);
       // Tags project into the edge index (the "tags are links" ruling): a
       // tag add on the convergence carrier re-derives the node's edges even
       // though every other tree side effect stays skipped on the re-create.
-      const reEdges = rebuildEdges(db, p.objectId, env.timestamp);
-      return summary(opType, [p.objectId, ...reEdges.affectedNodeIds], true);
+      edgeAffected = rebuildEdges(db, p.objectId, env.timestamp).affectedNodeIds;
     }
-    return summary(opType, [p.objectId], true);
+    const afterRow = db
+      .prepare("SELECT class_ids, tag_ids FROM node WHERE id = ?")
+      .get(p.objectId) as { class_ids: string | null; tag_ids: string | null };
+    const stateChanged =
+      existingRow.class_ids !== afterRow.class_ids || existingRow.tag_ids !== afterRow.tag_ids;
+    return {
+      ...summary(opType, [p.objectId, ...memberClassIds, ...p.tagIds, ...edgeAffected], true),
+      ...(stateChanged ? { stateChanged: true } : {}),
+    };
   }
 
   if (parentId !== null) {
@@ -718,7 +731,7 @@ const tagMemberUpsert = db.prepare(
   // The summary carries the edge targets too: a mention/link/class chip on
   // the new content changes those nodes' backlink/reference reads (the
   // scope-classed invalidation depends on target inclusion).
-  return summary(opType, [p.objectId, ...createdEdges.affectedNodeIds]);
+  return summary(opType, [p.objectId, ...p.classIds, ...linkClassIds, ...p.tagIds, ...createdEdges.affectedNodeIds]);
 }
 
 /** Recompute node.tag_ids from the tag OR-Set's present rows (sorted JSON). */
@@ -835,7 +848,7 @@ function applyObjectTextMerge(db: StoreDatabase, env: Envelope): ChangeSummary {
     }
     recomputeClassIds(db, p.objectId);
   }
-  return summary(opType, [p.objectId, ...edgeAffected]);
+  return summary(opType, [p.objectId, ...assertedClassIds, ...edgeAffected]);
 }
 
 function applyObjectUpdate(db: StoreDatabase, env: Envelope): ChangeSummary {
@@ -1110,7 +1123,7 @@ function applyObjectUpdate(db: StoreDatabase, env: Envelope): ChangeSummary {
     }
     reresolveEdgeTargets(db, [p.objectId]);
   }
-  return summary(opType, [p.objectId, ...contentEdgeAffected]);
+  return summary(opType, [p.objectId, ...assertedClassIds, ...contentEdgeAffected]);
 }
 
 function applyObjectDelete(db: StoreDatabase, env: Envelope): ChangeSummary {
@@ -1250,10 +1263,13 @@ function applyObjectDelete(db: StoreDatabase, env: Envelope): ChangeSummary {
     // THROUGH a trashed node collapse to their last live link.
     reresolveEdgeTargets(db, ids);
     rebuildNodeStats(db, [...affected]);
+    for (const id of ids) affected.add(id);
     return summary(opType, [...affected]);
   }
 
+  const permanentIds = subtreeIds(db, p.objectId);
   permanentlyDeleteSubtree(db, p.objectId, ts);
+  for (const id of permanentIds) affected.add(id);
   return summary(opType, [...affected]);
 }
 
@@ -1546,6 +1562,7 @@ function applyObjectRestore(db: StoreDatabase, env: Envelope): ChangeSummary {
 
   const affected = new Set<string>([p.objectId, ...ancestorIds(db, p.objectId)]);
   rebuildNodeStats(db, [...affected]);
+  for (const id of ids) affected.add(id);
   return summary(opType, [...affected]);
 }
 

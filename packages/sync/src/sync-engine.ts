@@ -1564,7 +1564,9 @@ const summaries = this.store.applyMany(ordered, {
           // The decrypt step is awaited and the loop continues on
           // microtasks; validation happens inside, after decryption.
           const { applied, info } = await this.applyRemote(frame.envelopes, frame.seqs);
-          if (applied > 0) this.callbacks.onRemoteBatch?.(applied, info);
+          if (applied > 0 || info.structural || info.affectedNodeIds.length > 0) {
+            this.callbacks.onRemoteBatch?.(applied, info);
+          }
         } catch (err) {
           // Drop the remaining buffer — unapplied frames never advanced the
           // cursor, so the next pull re-fetches them through catch-up.

@@ -12,16 +12,16 @@
  * subscribers. A first read of an unseen key returns the empty default and
  * kicks a refresh, so the UI converges on the next notification.
  *
- * Local writes skip that convoy: the worker staples a write-through ack
- * (WorkerWriteAck — the change payload folded out of the coalescing window
- * plus the fresh values of every served cache key the apply moved) onto the
- * write RPC's response, and the proxy applies it BEFORE resolving the
- * write's promise — read-your-writes for awaited writes and one-round-trip
- * convergence for fire-and-forget ones. Writer-served keys notify urgently;
- * replica-served keys drain through the active read route first.
+ * Local writes staple a write-through ack (WorkerWriteAck — the change
+ * payload folded out of the coalescing window plus writer-refreshed values
+ * and the replication channelSeq barrier) onto the write RPC response. The
+ * proxy folds those values into the cache and drains every remaining dirtied
+ * key (replica-served keys via minChannelSeq so the replica has applied the
+ * feed first, falling back to the writer on replica error) BEFORE resolving
+ * the write's promise and notifying subscribers. A per-key generation guard
+ * discards any older in-flight multiRead result whose keys were re-dirtied or
+ * ack-refreshed meanwhile; failed refreshes re-dirty and retry with backoff.
  */
-
-import { startTransition } from "react";
 
 import { importWorkspaceKey, type ContentAst, type Envelope, type OpPayload, type WorkspaceFeature } from "@notees/protocol";
 import { deserializeWorkspaceKeyring, keyringCryptoProvider } from "@notees/sync";
@@ -93,12 +93,11 @@ import type {
 } from "../worker/worker-core.js";
 
 /**
- * Invalidation class for a cached read key, consulted only for content-only
- * changes with a known affected set (`structural === true` — with or without
- * an affected set — and unknown scope invalidate every key and never reach
- * this table; a structural payload's affected set scopes ROW re-renders,
- * not cache keys, because a move's vacated side is not reconstructible
- * post-apply):
+ * Invalidation class for a cached read key, consulted whenever the change
+ * carries a known non-empty affected set AND (`structural !== true` OR
+ * `scopeComplete === true`). Scope-unknown and incomplete structural
+ * changes dirty every key without reaching this table:
+ *
  *
  *  - "change": read embeds titles/link marks from anywhere with no
  *    scope parameter (search) — any content edit may alter it.
@@ -126,6 +125,9 @@ import type {
  * applies for the worker. Drains that don't refill never wait.
  */
 const REFRESH_REFILL_MIN_INTERVAL_MS = 100;
+
+/** Backoff before re-fetching a batch whose read failed (re-dirtied keys never spin hot). */
+const REFRESH_RETRY_DELAY_MS = 300;
 
 /**
  * The methods routed to the read-replica worker once it reports ready: the
@@ -304,8 +306,14 @@ export class WorkerClient {
    * workspace rendered as an empty sidebar with zero errors.
    */
   private readonly refreshDirty = new Set<string>();
-  private refreshScheduled = false;
-  private refreshRunning = false;
+  private refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  private refreshTimerDelayMs = 0;
+  private refreshPromise: Promise<void> | null = null;
+  /** Per-key generation: a fetch only writes back into keys dirtied at the same generation it read. */
+  private readonly keyGeneration = new Map<string, number>();
+  private generationCounter = 0;
+  /** Latest writer replication channelSeq reported by a write ack or changed push. */
+  private requiredChannelSeq = 0;
   private closed = false;
 
   // --- the read-replica connection (absent in single-worker mode) ------------
@@ -451,11 +459,25 @@ export class WorkerClient {
     const message = event.data as
       | WorkerResponseMessage
       | { type: "readerReady" }
+      | { type: "readerNotReady" }
       | { type: "readerFailed"; reason: string }
       | { type: "readerDeferred"; reason: string }
       | { type: "needWriterBootstrap" };
     if ("type" in message && message.type === "readerReady") {
       this.readerReady = true;
+      // Re-check every cached key against the converged replica: keys served
+      // by the writer while the replica was rebuilding (or still holding a
+      // pre-rebuild cached value) converge before we notify subscribers.
+      const keys = [...this.cache.keys()];
+      this.bumpKeyGenerations(keys);
+      for (const key of keys) this.refreshDirty.add(key);
+      this.scheduleRefresh();
+      return;
+    }
+    if ("type" in message && message.type === "readerNotReady") {
+      // Replica is re-bootstrapping: route reads to the authoritative writer
+      // until its next readerReady instead of reading a resetting store.
+      this.readerReady = false;
       return;
     }
     if ("type" in message && message.type === "readerFailed") {
@@ -504,6 +526,12 @@ export class WorkerClient {
       entry.reject(new Error("WorkerClient: read replica unavailable"));
     }
     this.readerPending.clear();
+    if (!this.closed) {
+      const keys = [...this.cache.keys()];
+      this.bumpKeyGenerations(keys);
+      for (const key of keys) this.refreshDirty.add(key);
+      this.scheduleRefresh();
+    }
   }
 
   private callReader(method: string, args: unknown[], transfer: Transferable[] = []): Promise<unknown> {
@@ -532,7 +560,7 @@ export class WorkerClient {
 
   // --- RPC plumbing ------------------------------------------------------------
 
-  private handleMessage = (event: MessageEvent): void => {
+  private handleMessage = async (event: MessageEvent): Promise<void> => {
     const message = event.data as
       | WorkerResponseMessage
       | (ChangeNotification & { type: "changed" })
@@ -586,50 +614,63 @@ export class WorkerClient {
     // write then reads fresh (read-your-writes), and a fire-and-forget
     // write's echo renders in this same task instead of waiting for the
     // coalesced changed → macrotask → multiRead convoy.
-    if (response.ack !== undefined) this.applyWriteAck(response.ack);
+    if (response.ack !== undefined) await this.applyWriteAck(response.ack);
     if (response.error !== undefined) entry.reject(new Error(response.error));
     else entry.resolve(response.result);
   };
 
   /**
-   * Apply a write-through ack (worker-core.ts): the refreshed entries are
-   * exactly the served cache keys the write's apply moved (the worker's
-   * stamp-ledger walk), so the cache update is a plain set. Writer-served
-   * keys notify synchronously; any key that still needs the replica read
-   * route drains before subscribers run (the transition stays for coalesced
-   * remote changes).
+   * Apply a write-through ack (worker-core.ts): fold the change's dirty set,
+   * satisfy every writer-refreshed key directly into the cache, and drain
+   * any remaining dirtied keys BEFORE the write's RPC resolves. Each cache
+   * write bumps its key generation, so an older in-flight multiRead response
+   * that resolves afterwards is discarded instead of clobbering the fresh
+   * value. Read-your-writes therefore holds for every cached key (writer-
+   * and replica-served alike) and subscribers run with cache already fresh.
    */
-  private applyWriteAck(ack: WorkerWriteAck): void {
+  private async applyWriteAck(ack: WorkerWriteAck): Promise<void> {
     this.lastChange = ack.change;
-    const refreshedKeys = new Set<string>();
-    for (const [key, value] of ack.refreshed) {
-      refreshedKeys.add(key);
-      if (this.cache.has(key)) this.cache.set(key, value);
+    if (typeof ack.channelSeq === "number") {
+      this.requiredChannelSeq = Math.max(this.requiredChannelSeq, ack.channelSeq);
     }
-    // The writer's ledger knows only writer-served keys. Once multiRead routes
-    // to the replica, the ack still has to dirty the same keys here or folding
-    // the worker's pending notification into the ack would strand them.
+    if (typeof ack.change.channelSeq === "number") {
+      this.requiredChannelSeq = Math.max(this.requiredChannelSeq, ack.change.channelSeq);
+    }
     this.dirtyKeysForChange(ack.change);
-    for (const key of refreshedKeys) this.refreshDirty.delete(key);
-    if (this.refreshDirty.size > 0 || this.refreshRunning || this.refreshScheduled) {
-      this.scheduleRefresh();
-      return;
+    for (const [key, value] of ack.refreshed) {
+      if (!this.cache.has(key)) continue;
+      this.cache.set(key, value);
+      this.keyGeneration.set(key, ++this.generationCounter);
+      this.refreshDirty.delete(key);
     }
-    for (const listener of this.listeners) listener(this.lastChange);
+    let drainedByLoop = false;
+    while (!this.closed && this.refreshDirty.size > 0) {
+      if (this.refreshTimer !== null) {
+        if (this.refreshTimerDelayMs > 0) break; // failed-batch backoff owns the retry
+        clearTimeout(this.refreshTimer);
+        this.refreshTimer = null;
+      }
+      drainedByLoop = true;
+      await this.startRefresh();
+    }
+    if (!drainedByLoop && !this.closed) this.notify();
   }
 
   /**
    * Incremental cache invalidation: a scope-unknown change — or a structural
-   * change without a complete local old+new ancestor scope — dirties every
-   * cached key. Complete local structural changes dirty listing/definition
-   * globals plus only their affected node scopes; content-only changes use
-   * the same node scopes plus content-global reads.
+   * change without a complete old+new ancestor scope — dirties every cached
+   * key. Complete structural changes dirty listing/definition globals plus
+   * only their affected node scopes; content-only changes use the same node
+   * scopes plus content-global reads.
    */
   private handleChanged(change: ChangeNotification & { type: "changed" }): void {
     // The payload rides to subscribers (notify runs after the refresh
     // drain): scoped subscribers (e.g. PageView's page-containment pre-filter)
     // decide per notification whether the change concerns them.
     this.lastChange = change;
+    if (typeof change.channelSeq === "number") {
+      this.requiredChannelSeq = Math.max(this.requiredChannelSeq, change.channelSeq);
+    }
     this.dirtyKeysForChange(change);
     this.scheduleRefresh();
   }
@@ -643,11 +684,14 @@ export class WorkerClient {
     // (status flips, no-op sync cycles): subscribers still run, but no cache
     // key dirties.
     if (affectedSet !== null && affectedSet.size === 0) return;
+    const dirtied: string[] = [];
     for (const key of this.cache.keys()) {
       if (full || this.isKeyInvalidated(key, affectedSet!, structural)) {
         this.refreshDirty.add(key);
+        dirtied.push(key);
       }
     }
+    this.bumpKeyGenerations(dirtied);
   }
 
   private isKeyInvalidated(key: string, affectedSet: Set<string>, structural: boolean): boolean {
@@ -681,8 +725,18 @@ export class WorkerClient {
     // converged; everything else (and every read before the replica is
     // ready) rides the writer.
     if (this.readerReady && READER_ROUTED_METHODS.has(method)) {
-      return this.callReader(method, args);
+      return this.callReader(method, args).catch((error: unknown) => {
+        // multiRead refresh batches handle their own writer fallback with
+        // per-key generation bookkeeping; one-shot reads fall back here.
+        if (method === "multiRead" || this.closed) throw error;
+        return this.callWriter(method, args);
+      });
     }
+    return this.callWriter(method, args, transfer);
+  }
+
+  private callWriter(method: string, args: unknown[], transfer: Transferable[] = []): Promise<unknown> {
+    if (this.closed) return Promise.reject(new Error("WorkerClient: closed"));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
@@ -711,93 +765,144 @@ export class WorkerClient {
     this.keyMeta.set(key, { kind, scopeId });
   }
 
+  private bumpKeyGenerations(keys: Iterable<string>): void {
+    for (const key of keys) this.keyGeneration.set(key, ++this.generationCounter);
+  }
+
   private cachedRead<T>(method: string, args: unknown[], empty: T): T {
     const key = JSON.stringify([method, args]);
     if (this.cache.has(key)) return this.cache.get(key) as T;
     this.cache.set(key, empty);
     this.noteKeyMeta(key, method, args);
+    this.keyGeneration.set(key, ++this.generationCounter);
     this.refreshDirty.add(key);
     this.scheduleRefresh();
     return empty;
   }
 
-  /** Batched on a macrotask so a render burst seeds once and drains once. */
-  private scheduleRefresh(): void {
-    if (this.refreshScheduled) return;
-    this.refreshScheduled = true;
-    setTimeout(() => {
-      this.refreshScheduled = false;
-      void this.drainRefresh();
-    }, 0);
+  /** Batched on a macrotask so a render burst seeds once and drains once; a faster request upgrades a pending retry. */
+  private scheduleRefresh(delayMs = 0): void {
+    if (this.closed) return;
+    if (this.refreshTimer !== null) {
+      if (delayMs >= this.refreshTimerDelayMs) return;
+      clearTimeout(this.refreshTimer);
+      this.refreshTimer = null;
+    }
+    this.refreshTimerDelayMs = delayMs;
+    this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = null;
+      void this.startRefresh();
+    }, delayMs);
   }
 
-  private async drainRefresh(): Promise<void> {
-    if (this.refreshRunning) return; // the running drain re-checks dirty keys before exit
-    this.refreshRunning = true;
-    let lastFetchStart = 0;
+  private startRefresh(): Promise<void> {
+    if (this.refreshPromise !== null) return this.refreshPromise;
+    const run = this.runRefreshLoop();
+    this.refreshPromise = run;
+    return run;
+  }
+
+  private async runRefreshLoop(): Promise<void> {
+    let lastBatchFailed = false;
     try {
-      // Loop: reads seeded mid-drain mark themselves dirty and are fetched too.
-      while (this.refreshDirty.size > 0) {
-        // Backpressure: when the dirty set refilled during the previous
-        // fetch (a sync burst re-dirtying keys as fast as they land), pace
-        // the iterations so the refresh stream stops competing with the
-        // applies for the worker — the picker keeps its last landed results
-        // meanwhile. A drain that does NOT refill (normal typing) never waits.
-        if (lastFetchStart !== 0) {
-          const elapsed = Date.now() - lastFetchStart;
-          if (elapsed < REFRESH_REFILL_MIN_INTERVAL_MS) {
-            await new Promise((resolve) => setTimeout(resolve, REFRESH_REFILL_MIN_INTERVAL_MS - elapsed));
-          }
-        }
-        const batch = Array.from(this.refreshDirty).filter((key) => this.cache.has(key));
-        this.refreshDirty.clear();
-        if (batch.length === 0) continue;
-        lastFetchStart = Date.now();
-        // ONE round-trip for the whole batch instead of an awaited
-        // RPC per key: a keystroke used to cost hundreds of postMessage
-        // round-trips through the worker.
-        try {
-          const results = (await this.call("multiRead", [batch])) as unknown[];
-          if (!Array.isArray(results) || results.length !== batch.length) {
-            throw new Error(
-              `multiRead returned ${Array.isArray(results) ? results.length : "a non-array"} results for ${batch.length} keys`,
-            );
-          }
-          batch.forEach((key, index) => {
-            // Delta refresh: the worker answers READ_UNCHANGED for keys
-            // whose revision stamp is unchanged since its last serve — the
-            // cached value stays (read-revisions.ts).
-            if (!isReadUnchanged(results[index])) {
-              this.cache.set(key, results[index]);
-            }
-          });
-        } catch (error) {
-          // Keep the previous values; the next "changed" retries. Surface the
-          // failure loudly, though: a silent stale cache is how real outages
-          // hid (an FTS5 snapshot restore made every search return [] with
-          // zero console output). The message crosses the worker RPC
-          // boundary, so the original stack stays on the worker — the
-          // engine logs it there.
-          const methods = batch.map((key) => {
-            try {
-              return (JSON.parse(key) as [string])[0];
-            } catch {
-              return key;
-            }
-          });
-          console.error(
-            `WorkerClient: read "${methods.join('", "')}" failed; keeping the cached values:`,
-            error instanceof Error ? error.message : error,
-          );
+      await this.drainRefreshBody((failed) => {
+        lastBatchFailed = failed;
+      });
+    } finally {
+      // Clear refreshPromise BEFORE any awaiting write ack resumes, and
+      // re-arm for keys dirtied in the last microtask window.
+      this.refreshPromise = null;
+      if (!this.closed && this.refreshDirty.size > 0 && this.refreshTimer === null) {
+        this.scheduleRefresh(lastBatchFailed ? REFRESH_RETRY_DELAY_MS : 0);
+      }
+    }
+  }
+
+  private async drainRefreshBody(onBatchResult: (failed: boolean) => void): Promise<void> {
+    let lastFetchStart = 0;
+    while (this.refreshDirty.size > 0) {
+      // Backpressure: when the dirty set refilled during the previous
+      // fetch (a sync burst re-dirtying keys as fast as they land), pace
+      // the iterations so the refresh stream stops competing with the
+      // applies for the worker. A drain that does NOT refill never waits.
+      if (lastFetchStart !== 0) {
+        const elapsed = Date.now() - lastFetchStart;
+        if (elapsed < REFRESH_REFILL_MIN_INTERVAL_MS) {
+          await new Promise((resolve) => setTimeout(resolve, REFRESH_REFILL_MIN_INTERVAL_MS - elapsed));
         }
       }
-      this.notify();
-    } finally {
-      this.refreshRunning = false;
-      // Keys seeded after the last batch but before the finally (or while a
-      // wedged call delayed this drain) get another drain.
-      if (this.refreshDirty.size > 0) this.scheduleRefresh();
+      const dirtyKeys = Array.from(this.refreshDirty);
+      this.refreshDirty.clear();
+      const batch = dirtyKeys.filter((key) => this.cache.has(key));
+      if (batch.length === 0) continue;
+      const batchGen = new Map(
+        batch.map((key) => [key, this.keyGeneration.get(key) ?? 0] as const),
+      );
+      lastFetchStart = Date.now();
+      onBatchResult(false);
+      try {
+        const routeReplica = this.readerReady && this.reader !== null;
+        let results: unknown[] | null = null;
+        if (routeReplica) {
+          try {
+            const candidate = await this.call("multiRead", [batch, this.requiredChannelSeq]);
+            if (Array.isArray(candidate) && candidate.length === batch.length) {
+              results = candidate;
+            }
+          } catch {
+            // Replica not streaming / rebuilding / lagging past the barrier:
+            // fall through to the authoritative writer for THIS refresh.
+            results = null;
+          }
+        }
+        if (results === null) {
+          results = routeReplica
+            ? ((await this.callWriter("multiRead", [batch])) as unknown[])
+            : ((await this.call("multiRead", [batch])) as unknown[]);
+        }
+        if (!Array.isArray(results) || results.length !== batch.length) {
+          throw new Error(
+            `multiRead returned ${Array.isArray(results) ? results.length : "a non-array"} results for ${batch.length} keys`,
+          );
+        }
+        batch.forEach((key, index) => {
+          if (!this.cache.has(key)) return;
+          // Re-dirtied or write-ack-refreshed while this fetch was in flight:
+          // never write the older snapshot back over the newer state.
+          if ((this.keyGeneration.get(key) ?? 0) !== batchGen.get(key)) return;
+          // Delta refresh: the worker answers READ_UNCHANGED for keys whose
+          // revision stamp is unchanged since its last serve.
+          if (!isReadUnchanged(results![index])) {
+            this.cache.set(key, results![index]);
+          }
+        });
+      } catch (error) {
+        // Re-dirty only keys nobody else refreshed while the read failed so
+        // a later retry still lands them; the delayed timer prevents hot spin.
+        for (const key of batch) {
+          if (
+            this.cache.has(key) &&
+            (this.keyGeneration.get(key) ?? 0) === batchGen.get(key)
+          ) {
+            this.refreshDirty.add(key);
+          }
+        }
+        onBatchResult(true);
+        const methods = batch.map((key) => {
+          try {
+            return (JSON.parse(key) as [string])[0];
+          } catch {
+            return key;
+          }
+        });
+        console.error(
+          `WorkerClient: read "${methods.join('", "')}" failed; keeping the cached values and retrying:`,
+          error instanceof Error ? error.message : error,
+        );
+        break;
+      }
     }
+    this.notify();
   }
 
   // --- read API (served from the cache; converges via "changed") -------------------------
@@ -2017,19 +2122,20 @@ export class WorkerClient {
   }
 
   private notify(): void {
-    // De-prioritize the refresh-driven render: the drain completes
-    // on a worker message / macrotask where React would otherwise render
-    // synchronously (performSyncWorkOnRoot) ahead of queued input. Inside a
-    // transition, keystrokes and clicks win the next frame.
-    startTransition(() => {
-      for (const listener of this.listeners) listener(this.lastChange);
-    });
+    // Cache values are already fresh before listeners run: notify directly
+    // (external-store semantics — no transition that a busy editor could
+    // starve or render half-fresh cached reads under).
+    for (const listener of this.listeners) listener(this.lastChange);
   }
 
   /** Terminate the worker; pending calls reject. */
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    if (this.refreshTimer !== null) {
+      clearTimeout(this.refreshTimer);
+      this.refreshTimer = null;
+    }
     if (typeof document !== "undefined") {
       document.removeEventListener("visibilitychange", this.flushOnHidden);
     }

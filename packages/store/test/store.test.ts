@@ -2848,6 +2848,36 @@ describe.each(adapters)("$name", ({ makeBackend, name }) => {
       ).toBe(1);
     });
 
+    it("re-create membership adds flag stateChanged and carry class/tag ids in affectedNodeIds", () => {
+      const store = baseStore();
+      const child = "0192a000-0000-7000-8000-0000000000d2";
+      store.apply(env("object.create", { objectId: child, parentId: NODE_PAGE }, 1727200002000));
+      const assigned = store.apply(
+        env("object.create", { objectId: child, classIds: [BOOK_CLASS] }, 1727200003000),
+      );
+      expect(assigned.ignored).toBe(true);
+      expect(assigned.stateChanged).toBe(true);
+      expect(assigned.affectedNodeIds).toContain(child);
+      expect(assigned.affectedNodeIds).toContain(BOOK_CLASS);
+
+      const repeated = store.apply(
+        env("object.create", { objectId: child, classIds: [BOOK_CLASS] }, 1727200004000),
+      );
+      expect(repeated.stateChanged ?? false).toBe(false);
+
+      const tagged = store.apply(
+        env("object.create", { objectId: child, tagIds: [BOOK_CLASS] }, 1727200005000),
+      );
+      expect(tagged.stateChanged).toBe(true);
+      expect(tagged.affectedNodeIds).toContain(BOOK_CLASS);
+
+      const freshId = "0192a000-0000-7000-8000-0000000000d3";
+      const fresh = store.apply(
+        env("object.create", { objectId: freshId, parentId: NODE_PAGE, classIds: [BOOK_CLASS] }, 1727200006000),
+      );
+      expect(fresh.affectedNodeIds).toContain(BOOK_CLASS);
+    });
+
     it("promotes an inline child to the main-children zone and demotes it back (the isEmbedded toggle)", () => {
       const store = makeStore();
       const parent = "0192a000-0000-7000-8000-0000000000f0";
