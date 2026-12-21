@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart' as share_plus;
 
+import 'confidential_share_section.dart';
 import '../../../data/repositories/node_repository.dart';
 import '../../../data/repositories/share_repository.dart';
 import '../../../domain/services/share_publisher.dart';
@@ -37,6 +38,7 @@ class SharesBottomSheet extends StatefulWidget {
 class _SharesBottomSheetState extends State<SharesBottomSheet> {
   final _maxAccessesController = TextEditingController();
   List<Share> _shares = [];
+  List<ConfidentialShareEntry> _confidentialShares = [];
   final _sessionUrls = <String, String>{};
   bool _loading = true;
   bool _busy = false;
@@ -60,12 +62,15 @@ class _SharesBottomSheetState extends State<SharesBottomSheet> {
     if (auth.dio == null) return;
     setState(() => _loading = true);
     try {
-      final shares = await ShareRepository(
-        dio: auth.dio!,
-      ).fetchNodeShares(widget.nodeUuid);
+      final repository = ShareRepository(dio: auth.dio!);
+      final results = await Future.wait([
+        repository.fetchNodeShares(widget.nodeUuid),
+        repository.fetchNodeConfidentialShares(widget.nodeUuid),
+      ]);
       if (mounted) {
         setState(() {
-          _shares = shares;
+          _shares = results[0] as List<Share>;
+          _confidentialShares = results[1] as List<ConfidentialShareEntry>;
           _error = null;
         });
       }
@@ -277,6 +282,13 @@ class _SharesBottomSheetState extends State<SharesBottomSheet> {
                 ),
               ),
             ),
+            const SizedBox(height: 16),
+            ConfidentialShareSection(
+              nodeUuid: widget.nodeUuid,
+              expiresAt: _expiryTimestamp,
+              maxAccesses: _maxAccesses,
+              onCreated: _loadShares,
+            ),
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
@@ -291,12 +303,83 @@ class _SharesBottomSheetState extends State<SharesBottomSheet> {
                 ),
               ),
             const SizedBox(height: 20),
-            Text('Links', style: Theme.of(context).textTheme.titleSmall),
+            Text('Public links', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 8),
             _buildSharesList(),
+            const SizedBox(height: 20),
+            Text(
+              'Confidential shares',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: 8),
+            _buildConfidentialList(),
           ],
         ),
       ),
+    );
+  }
+
+  Future<void> _revokeConfidentialShare(ConfidentialShareEntry share) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Revoke confidential share?'),
+        content: const Text(
+          'The recipient loses access to this sealed snapshot on their next request.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Keep share'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Revoke'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final auth = context.read<AuthProvider>();
+    setState(() => _busy = true);
+    try {
+      await ShareRepository(dio: auth.dio!).revokeShare(share.id);
+      await _loadShares();
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _buildConfidentialList() {
+    if (_loading) return const SizedBox.shrink();
+    if (_confidentialShares.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 16),
+        child: Text('No confidential shares yet'),
+      );
+    }
+    return Column(
+      children: [
+        for (final share in _confidentialShares)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(MdiIcons.lockOutline),
+            title: Text(share.displayName),
+            subtitle: Text(
+              '${share.subjectEmail ?? 'Recipient'} · ${share.active ? 'Active' : 'Revoked'}',
+            ),
+            trailing: share.active
+                ? TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => _revokeConfidentialShare(share),
+                    child: const Text('Revoke'),
+                  )
+                : null,
+          ),
+      ],
     );
   }
 

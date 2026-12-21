@@ -25,19 +25,21 @@ void main() {
             Response(
               requestOptions: options,
               data: {
-                'shares': [
-                  {
-                    'id': 'share-1',
-                    'nodeId': 'node-1',
-                    'workspaceId': 'workspace-1',
-                    'createdAt': 1000,
-                    'expiresAt': null,
-                    'revokedAt': null,
-                    'hasArtifact': true,
-                    'sealedAt': 900,
-                    'mode': 'snapshot',
-                  },
-                ],
+                'shares': options.queryParameters['kind'] == 'sealed'
+                    ? <dynamic>[]
+                    : [
+                        {
+                          'id': 'share-1',
+                          'nodeId': 'node-1',
+                          'workspaceId': 'workspace-1',
+                          'createdAt': 1000,
+                          'expiresAt': null,
+                          'revokedAt': null,
+                          'hasArtifact': true,
+                          'sealedAt': 900,
+                          'mode': 'snapshot',
+                        },
+                      ],
               },
             ),
           );

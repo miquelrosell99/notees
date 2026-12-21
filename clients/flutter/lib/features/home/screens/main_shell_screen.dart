@@ -94,6 +94,11 @@ class _MainShellScreenState extends State<MainShellScreen> {
       selectedIcon: MdiIcons.fileMultiple,
     ),
     _NavDestination(
+      label: 'Shares',
+      icon: MdiIcons.shareVariant,
+      selectedIcon: MdiIcons.shareVariant,
+    ),
+    _NavDestination(
       label: 'Notifications',
       icon: MdiIcons.bellOutline,
       selectedIcon: MdiIcons.bell,
@@ -325,8 +330,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
       case 5:
         context.push(Routes.assets);
       case 6:
-        context.push(Routes.notifications);
+        context.push(Routes.shares);
       case 7:
+        context.push(Routes.notifications);
+      case 8:
         context.push(Routes.settings);
     }
   }
