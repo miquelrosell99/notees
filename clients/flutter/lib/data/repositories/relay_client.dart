@@ -274,6 +274,7 @@ class RelayClient {
     required Uint8List bytes,
     required int upToSeq,
     int keyEpoch = 0,
+    int? storeSchemaVersion,
   }) async {
     await dio.put<List<int>>(
       _snapshotDataPath,
@@ -281,6 +282,7 @@ class RelayClient {
         'workspaceId': workspaceId,
         'upToSeq': upToSeq,
         'keyEpoch': keyEpoch,
+        'storeSchemaVersion': ?storeSchemaVersion,
       },
       data: bytes,
       options: Options(
@@ -297,6 +299,7 @@ class RelayClient {
     required String path,
     required int upToSeq,
     int keyEpoch = 0,
+    int? storeSchemaVersion,
   }) async {
     final file = File(path);
     final length = await file.length();
@@ -306,6 +309,7 @@ class RelayClient {
         'workspaceId': workspaceId,
         'upToSeq': upToSeq,
         'keyEpoch': keyEpoch,
+        'storeSchemaVersion': ?storeSchemaVersion,
       },
       data: file.openRead(),
       options: Options(
@@ -348,6 +352,7 @@ class RelayClient {
     required int parts,
     required int upToSeq,
     int keyEpoch = 0,
+    int? storeSchemaVersion,
   }) async {
     await dio.post<void>(
       _snapshotCommitPath,
@@ -357,6 +362,7 @@ class RelayClient {
         'parts': parts,
         'upToSeq': upToSeq,
         'keyEpoch': keyEpoch,
+        'storeSchemaVersion': ?storeSchemaVersion,
       },
     );
   }

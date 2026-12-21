@@ -79,6 +79,7 @@ class FakeLegacyRelay {
         'upToSeq': snapshotBlob != null ? snapshotUpToSeq : null,
         'keyEpoch': 0,
         'sealed': snapshotBlob != null,
+        'storeSchemaVersion': snapshotBlob != null ? 1 : null,
         'legacyEnvelopeCount': legacy.length,
         'legacyMaxSeq': legacyMaxSeq,
         'latestSeq': latestSeq ?? legacyMaxSeq,

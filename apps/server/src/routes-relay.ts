@@ -51,6 +51,8 @@ const snapshotPutQuerySchema = z.object({
   upToSeq: z.coerce.number().int().nonnegative(),
   /** Keyring epoch the checkpoint was sealed under (default 0). */
   keyEpoch: z.coerce.number().int().nonnegative().default(0),
+  /** Canonical checkpoint format version (opaque positive integer; absent = pre-canonical). */
+  storeSchemaVersion: z.coerce.number().int().positive().optional(),
 });
 
 const snapshotPartPutQuerySchema = z.object({
@@ -68,6 +70,7 @@ const snapshotCommitQuerySchema = z.object({
   parts: z.coerce.number().int().positive(),
   upToSeq: z.coerce.number().int().nonnegative(),
   keyEpoch: z.coerce.number().int().nonnegative().default(0),
+  storeSchemaVersion: z.coerce.number().int().positive().optional(),
 });
 
 /** Whether an encoding header (Accept-Encoding / Content-Encoding) carries a gzip token. */
@@ -269,6 +272,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
         upToSeq: null,
         keyEpoch: 0,
         sealed: false,
+        storeSchemaVersion: null,
         oldestSeq,
         prunedEnvelopeCount,
         legacyEnvelopeCount,
@@ -283,6 +287,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       upToSeq: snapshot.up_to_seq,
       keyEpoch: snapshot.key_epoch,
       sealed: snapshot.sealed === 1,
+      storeSchemaVersion: snapshot.store_schema_version ?? null,
       oldestSeq,
       prunedEnvelopeCount,
       legacyEnvelopeCount,
@@ -383,8 +388,9 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       );
     }
     const snapshotId = uuidv7();
+    const { storeSchemaVersion } = parsed.data;
     try {
-      ctx.relay.saveSnapshot(workspaceId, snapshotId, keyEpoch, upToSeq, body);
+      ctx.relay.saveSnapshot(workspaceId, snapshotId, keyEpoch, upToSeq, body, storeSchemaVersion ?? null);
     } catch (error) {
       if (error instanceof SnapshotGuardError) {
         throw new AppError(422, "validation_failed", error.message);
@@ -392,7 +398,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       throw error;
     }
     reply.code(201);
-    return { snapshotId, workspaceId, upToSeq, keyEpoch };
+    return { snapshotId, workspaceId, upToSeq, keyEpoch, storeSchemaVersion: storeSchemaVersion ?? null };
   });
 
   app.put("/snapshot/data/part", async (request, reply) => {
@@ -438,7 +444,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     if (!parsed.success) {
       throw new AppError(422, "validation_failed", "workspaceId, upload, parts and upToSeq query parameters required");
     }
-    const { workspaceId, upload, parts, upToSeq, keyEpoch } = parsed.data;
+    const { workspaceId, upload, parts, upToSeq, keyEpoch, storeSchemaVersion } = parsed.data;
     requireCredential(ctx, request, workspaceId, "write");
     const stored = ctx.relay.listSnapshotPartIndexes(upload);
     if (stored.length === 0) {
@@ -465,7 +471,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     }
     const snapshotId = uuidv7();
     try {
-      ctx.relay.saveSnapshot(workspaceId, snapshotId, keyEpoch, upToSeq, body);
+      ctx.relay.saveSnapshot(workspaceId, snapshotId, keyEpoch, upToSeq, body, storeSchemaVersion ?? null);
     } catch (error) {
       if (error instanceof SnapshotGuardError) {
         throw new AppError(422, "validation_failed", error.message);
@@ -474,7 +480,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     }
     ctx.relay.deleteSnapshotParts(upload);
     reply.code(201);
-    return { snapshotId, workspaceId, upToSeq, keyEpoch };
+    return { snapshotId, workspaceId, upToSeq, keyEpoch, storeSchemaVersion: storeSchemaVersion ?? null };
   });
 
   app.get("/stats", async (request) => {

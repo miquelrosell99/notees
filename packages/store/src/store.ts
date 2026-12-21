@@ -24,6 +24,13 @@ import type { ContentAst, Envelope, OpPayload, TextEdit, TextSplice, WorkspaceFe
 import { isFamilyFeature, managedClassIds } from "@notees/domain";
 
 import { applyEnvelope, scrubTrashTombstones, validateEnvelope, type ChangeSummary } from "./appliers.js";
+import {
+  CanonicalSnapshotError,
+  canonicalSnapshotManifest,
+  inspectCanonicalSnapshotDb,
+  populateCanonicalImage,
+  type CanonicalSnapshotManifest,
+} from "./canonical-snapshot.js";
 import { buildStoredTextMergeEdits, buildStoredTextSplice } from "./text-crdt-store.js";
 import type { SnapshotStreamSource, SqliteDB, StoreBackend } from "./db.js";
 import { betterSqlite3Backend } from "./adapters/better-sqlite3.js";
@@ -216,6 +223,7 @@ export class Store {
    * different table.
    */
   private appliedSeqCache: number | null = null;
+  private cachedCanonicalManifest: CanonicalSnapshotManifest | null = null;
 
   /**
    * Low-level opening: wrap a backend's connections. A bare path string is
@@ -1461,6 +1469,35 @@ export class Store {
     return this.db.serialize();
   }
 
+  /** The canonical checkpoint table/column/DDL manifest for this build (lazy). */
+  canonicalManifest(): CanonicalSnapshotManifest {
+    this.cachedCanonicalManifest ??= canonicalSnapshotManifest(this.backend);
+    return this.cachedCanonicalManifest;
+  }
+
+  /**
+   * Export a canonical checkpoint image (`storeSchemaVersion = 1`): semantic
+   * tables only at `PRAGMA user_version = SCHEMA_VERSION`, `app_meta` reduced
+   * to `workspace:<id>:activeKeyEpoch`, zero `local_op_log`/`sync_state`/FTS/
+   * `node_stats` bytes, and zero `quarantined_envelope` rows.
+   */
+  canonicalSnapshot(): Uint8Array {
+    if (this.db.serialize === undefined) {
+      throw new Error("store: this backend does not support serialize()");
+    }
+    const target = this.backend.openScratch();
+    try {
+      populateCanonicalImage(this.db, target, this.canonicalManifest());
+      const serialize = target.serialize;
+      if (serialize === undefined) {
+        throw new Error("store: this backend does not support serialize()");
+      }
+      return serialize.call(target);
+    } finally {
+      target.close?.();
+    }
+  }
+
   /**
    * Reclaim free pages in place (VACUUM) so a serialized image carries only
    * live content — replay- and delete-derived free pages otherwise ride into
@@ -1502,6 +1539,24 @@ export class Store {
    * which backend produced the snapshot.
    */
   restore(bytes: Uint8Array): void {
+    this.restoreInternal(bytes, false);
+  }
+
+  /**
+   * Restore a canonical relay checkpoint (`storeSchemaVersion = 1`). Verifies
+   * the exact canonical table/column manifest, `user_version`, `app_meta`
+   * allowlist, and empty quarantine on the candidate connection BEFORE any
+   * migration or swap; any mismatch rolls back to the prior store untouched.
+   */
+  restoreCanonical(bytes: Uint8Array): void {
+    this.restoreInternal(bytes, true);
+  }
+
+  async restoreCanonicalAsync(bytes: Uint8Array): Promise<void> {
+    await this.restoreAsyncInternal(bytes, true);
+  }
+
+  private restoreInternal(bytes: Uint8Array, canonical: boolean): void {
     // Close the current connection BEFORE the backend swaps the storage:
     // file-backed backends (the CLI's durable store) replace the database
     // file in place, and an OS that refuses to unlink an open file (Windows
@@ -1513,7 +1568,7 @@ export class Store {
     let candidate: SqliteDB | undefined;
     try {
       candidate = this.backend.restore(bytes);
-      this.adopt(candidate);
+      this.adopt(candidate, canonical);
     } catch (error) {
       try {
         candidate?.close?.();
@@ -1533,6 +1588,10 @@ export class Store {
    * failure.
    */
   async restoreAsync(bytes: Uint8Array): Promise<void> {
+    await this.restoreAsyncInternal(bytes, false);
+  }
+
+  private async restoreAsyncInternal(bytes: Uint8Array, canonical: boolean): Promise<void> {
     // Same close-first contract as restore() — see there.
     const previous = this.db.serialize?.();
     this.db.close?.();
@@ -1542,7 +1601,7 @@ export class Store {
         this.backend.restoreAsync !== undefined
           ? await this.backend.restoreAsync(bytes)
           : this.backend.restore(bytes);
-      this.adopt(candidate);
+      this.adopt(candidate, canonical);
     } catch (error) {
       try {
         candidate?.close?.();
@@ -1606,18 +1665,25 @@ export class Store {
   }
 
   /** The shared restore tail: schema ladder, FTS repair arm, connection swap. */
-  private adopt(next: SqliteDB): void {
+  private adopt(next: SqliteDB, canonical = false): void {
     this.abandonBulk();
     this.appliedSeqCache = null;
+    if (canonical) {
+      const inspection = inspectCanonicalSnapshotDb(next, this.canonicalManifest());
+      if (!inspection.ok) throw new CanonicalSnapshotError(inspection.code, inspection.reason);
+    }
     // The snapshot may carry an OLDER schema than this build (restore swaps
     // the whole database; nothing migrates it afterwards). Bump to the
     // current version — migrate() is version-gated and idempotent, and no-ops
     // when the bytes are already current.
+    // Probe BEFORE re-asserting DDL: a canonical image has no search_index,
+    // and creating the empty table first would mask the rebuild need.
+    const searchMissing = !isSearchIndexQueryable(next);
     migrate(next, this.backend.ftsModule);
     // A restored snapshot is another replica's bytes; its legacy permanent
     // tombstones get the same open-time sweep (idempotent no-op when clean).
     scrubTrashTombstones(next);
-    if (!isSearchIndexQueryable(next)) {
+    if (searchMissing) {
       dropSearchIndex(next);
       if (next.serialize === undefined) {
         next.close?.();
@@ -1627,7 +1693,8 @@ export class Store {
       next.close?.();
       next = this.backend.restore(repaired);
       // Idempotent DDL (not migrate(): the carried user_version already
-      // matches, but the rebuilt connection is missing the index tables).
+      // matches, but the rebuilt connection is missing the index tables —
+      // and a canonical image also omits node_stats/local_op_log/sync_state).
       next.exec(schemaSql(this.backend.ftsModule));
       // The same caveat for the v15 list-reads index — it lives outside the
       // canonical DDL (pre-v8 tables can't parse it), so the repair path
@@ -1640,7 +1707,14 @@ export class Store {
       next.exec(ALIAS_SOURCE_INDEX_DDL);
       next.exec(CHILD_ORDER_CHILD_INDEX_DDL);
       reindexAllSearch(next);
+    } else if (canonical) {
+      // Queryable FTS was carried, but other excluded tables may be absent.
+      next.exec(schemaSql(this.backend.ftsModule));
     }
+    // Canonical images omit node_stats (an order-sensitive derived read
+    // cache) — rebuild it exactly on canonical adopt; legacy whole-DB images
+    // carry their own node_stats and ride through as imaged.
+    if (canonical) rebuildAllNodeStats(next);
     this.db.close?.();
     this.db = next;
     // The restored image is a converged snapshot by contract — its carried

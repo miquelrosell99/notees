@@ -57,6 +57,7 @@ function trackingBackend(): { backend: StoreBackend; flags: { restore: boolean; 
       live = base.open();
       return live;
     },
+    openScratch: () => base.openScratch(),
     restore: (bytes) => {
       flags.restore = live !== null && isClosed(live);
       live = base.restore(bytes);

@@ -59,6 +59,7 @@ class FakeRebuildRelay {
         'upToSeq': snapshotBlob != null ? snapshotUpToSeq : null,
         'keyEpoch': 0,
         'sealed': snapshotSealed,
+        if (snapshotBlob != null) 'storeSchemaVersion': 1,
         'prunedEnvelopeCount': ?prunedEnvelopeCount,
         'oldestSeq': ?oldestSeq,
       };

@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS snapshot (
     up_to_seq INTEGER NOT NULL,
     size INTEGER NOT NULL,
     sealed INTEGER NOT NULL DEFAULT 1,
+    store_schema_version INTEGER,
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_snapshot_workspace ON snapshot (workspace_id, id);

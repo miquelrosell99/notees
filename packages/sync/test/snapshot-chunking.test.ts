@@ -56,9 +56,9 @@ const BIG_TEXT = "chunk-me ".repeat(2048); // ~18 KiB → sealed ~18 KiB
 
 interface SpiedTransport {
   transport: MemoryTransport;
-  single: MockInstance<(bytes: Uint8Array, upToSeq: number, keyEpoch?: number) => Promise<void>>;
+  single: MockInstance<(bytes: Uint8Array, upToSeq: number, keyEpoch?: number, storeSchemaVersion?: number) => Promise<void>>;
   part: MockInstance<(bytes: Uint8Array, uploadId: string, index: number) => Promise<void>>;
-  commit: MockInstance<(uploadId: string, parts: number, upToSeq: number, keyEpoch?: number) => Promise<void>>;
+  commit: MockInstance<(uploadId: string, parts: number, upToSeq: number, keyEpoch?: number, storeSchemaVersion?: number) => Promise<void>>;
 }
 
 function spiedTransport(relay: MemoryRelay): SpiedTransport {
@@ -93,33 +93,24 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("compaction before upload", () => {
-  it("a raw image at/above the compact threshold is vacuumed and re-serialized before sealing", async () => {
+describe("canonical image before upload", () => {
+  it("vacuums the scratch canonical image before sealing without touching the live store", async () => {
     const relay = new MemoryRelay();
     const spied = spiedTransport(relay);
-    const compact = vi.spyOn(Store.prototype, "compact");
-    const engine = await makeEngine(relay, spied.transport, {
-      snapshotCompactThreshold: 1, // any image compacts
-    });
+    const liveVacuum = vi.spyOn(Store.prototype, "compact");
+    const engine = await makeEngine(relay, spied.transport);
     engine.enqueue(makeEnvelope(T0 + 10, "Compact me"));
     await engine.syncOnce({ skipSnapshotUpload: false });
 
-    expect(compact).toHaveBeenCalled();
+    expect(liveVacuum).not.toHaveBeenCalled();
     expect(spied.single).toHaveBeenCalledTimes(1);
-  });
-
-  it("a raw image below the compact threshold uploads WITHOUT vacuuming", async () => {
-    const relay = new MemoryRelay();
-    const spied = spiedTransport(relay);
-    const compact = vi.spyOn(Store.prototype, "compact");
-    const engine = await makeEngine(relay, spied.transport, {
-      snapshotCompactThreshold: 64 * 1024 * 1024, // way above the tiny test image
-    });
-    engine.enqueue(makeEnvelope(T0 + 20, "Too small to compact"));
-    await engine.syncOnce();
-
-    expect(compact).not.toHaveBeenCalled();
-    expect(spied.single).toHaveBeenCalledTimes(1);
+    expect(spied.single.mock.calls[0]![3]).toBe(1);
+    const key = await importWorkspaceKey(KEY_BYTES);
+    const { decryptBytes } = await import("@notees/protocol");
+    const scratch = new Store();
+    scratch.restoreCanonical(await decryptBytes(key, relay.snapshotBlob()!));
+    expect(scratch.database.pragma("freelist_count", { simple: true })).toBe(0);
+    scratch.close();
   });
 });
 
@@ -146,8 +137,9 @@ describe("chunked upload over the threshold", () => {
     // The commit declares the part count, the upToSeq watermark, and the key
     // epoch; the reassembled relay blob is a SEALED image of the whole store.
     expect(spied.commit).toHaveBeenCalledTimes(1);
-    const [commitUpload, commitParts, commitUpToSeq, commitKeyEpoch] = spied.commit.mock.calls[0] as [
+    const [commitUpload, commitParts, commitUpToSeq, commitKeyEpoch, commitStoreSchemaVersion] = spied.commit.mock.calls[0] as [
       string,
+      number,
       number,
       number,
       number,
@@ -156,15 +148,14 @@ describe("chunked upload over the threshold", () => {
     expect(commitParts).toBe(partCalls.length);
     expect(commitUpToSeq).toBe(1);
     expect(commitKeyEpoch).toBe(0);
+    expect(commitStoreSchemaVersion).toBe(1);
 
     const key = await importWorkspaceKey(KEY_BYTES);
     const { decryptBytes } = await import("@notees/protocol");
-    // The reassembled relay blob is a SEALED image of the whole store —
-    // content, not raw bytes: app_meta is device-local bookkeeping (the
-    // sync-state row, now including the durable upload watermark) and
-    // legitimately advances after the blob was captured mid-sync.
+    // The reassembled relay blob is a SEALED canonical image — semantic
+    // tables only, zero device-local app_meta/outbox bookkeeping.
     const opened = new Store();
-    await opened.restoreAsync(await decryptBytes(key, relay.snapshotBlob()!));
+    await opened.restoreCanonicalAsync(await decryptBytes(key, relay.snapshotBlob()!));
     const objectId = `0192a000-0000-7000-8000-0000000000${(T0 + 30).toString(16).slice(-2)}`;
     const restored = opened.getNode(objectId);
     expect(restored).toBeDefined();

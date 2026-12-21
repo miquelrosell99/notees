@@ -79,6 +79,19 @@ file enforces the lockstep laws.
 - Add the op to the known-registry test surface and replay the fixture.
 - Not done until the TS reference and Flutter converge on the same fixture outcomes.
 
+## Canonical checkpoints (`storeSchemaVersion = 1`)
+
+Flutter snapshot export/restore and `SyncV2Service` snapshot gates are canonical-only:
+images follow `packages/protocol/conformance/snapshot/manifest-v1.json` (embedded as
+`canonical_manifest_v1.dart` via `scripts/generate-canonical-snapshot-manifest.mts`),
+`PRAGMA user_version = 43`, `app_meta` limited to `workspace:<id>:activeKeyEpoch`, and
+zero device bookkeeping (`lib/data/local/canonical_snapshot.dart`). Restore refuses
+`storeSchemaVersion != 1` (including null) before blob download and verifies the full
+manifest after decrypt; any refusal leaves local rows, cursor, and outbox untouched.
+`SyncV2Service.snapshotUploadEnabled` stays default `false` until S3's deterministic
+remote-purity health gate lands. `test/canonical_snapshot_test.dart` pins the C11
+TS↔Flutter digest round-trip over `rich-v1.ops.json`.
+
 ## Analyze pitfalls that break CI
 
 - Map literal types: dedupe with `<int, Node>{...}`, not `<Node>{...}`.

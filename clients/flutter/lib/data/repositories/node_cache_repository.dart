@@ -13,6 +13,7 @@ import '../../core/utils/ast_stringifier.dart';
 import '../../core/utils/node_display_name.dart';
 import '../../core/utils/search_index_builder.dart';
 import '../local/app_database.dart';
+import '../local/canonical_snapshot.dart';
 import '../models/class_extender.dart';
 import '../models/linked_reference.dart';
 import '../models/node.dart';
@@ -1019,111 +1020,18 @@ class NodeCacheRepository {
     Database? snapshotDb;
     try {
       snapshotDb = await snapshotDbOpener(path);
-      final snapshot = await readSnapshot(snapshotDb, workspaceId);
+      final refusal = await verifyCanonicalConnection(snapshotDb);
+      if (refusal != null) {
+        throw StateError('canonical snapshot refused: $refusal');
+      }
+      final restoredNodes = await readNodesFromSnapshotDatabase(snapshotDb, workspaceId);
       final db = await _database.database;
+      await importCanonicalSnapshot(db, snapshotDb, workspaceId);
       await db.transaction((txn) async {
-        await txn.delete('node_cache');
-        await txn.delete('search_index');
-        await txn.delete('class_cache');
-        await txn.delete('property_schema');
-        await txn.delete('class_property_edge');
-        // The snapshot's content is newer than any locally tracked content
-        // HLC; catch-up resumes from the snapshot cursor, so stale-op
-        // detection restarts from scratch.
-        await txn.delete('node_content_hlc');
-        await txn.delete('class_member_set');
-        await txn.delete('tag_member_set');
-        await txn.delete('class_extends');
-        await txn.delete('class_hierarchy');
-        await txn.delete('property_value');
-        await txn.delete('property_value_tombstone');
-        await txn.delete('property_value_element_tombstone');
-        await txn.delete('collection_member');
-        await txn.delete('node_asset');
-        final now = DateTime.now().millisecondsSinceEpoch;
-        final nodeBatch = txn.batch();
-        for (final node in snapshot.nodes) {
-          nodeBatch.insert(
-            'node_cache',
-            _nodeToRow(node, now),
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
-        }
-        await nodeBatch.commit(noResult: true);
         await _indexNodesInTxn(
           txn,
-          snapshot.nodes.where((n) => !n.isDeleted).toList(),
+          restoredNodes.where((n) => !n.isDeleted).toList(),
         );
-        final memberBatch = txn.batch();
-        for (final row in snapshot.classMemberRows) {
-          memberBatch.insert('class_member_set', row);
-        }
-        await memberBatch.commit(noResult: true);
-        final tagMemberBatch = txn.batch();
-        for (final row in snapshot.tagMemberRows) {
-          tagMemberBatch.insert('tag_member_set', row);
-        }
-        await tagMemberBatch.commit(noResult: true);
-        final valueBatch = txn.batch();
-        for (final row in snapshot.propertyValueRows) {
-          valueBatch.insert('property_value', row);
-        }
-        await valueBatch.commit(noResult: true);
-        final tombstoneBatch = txn.batch();
-        for (final row in snapshot.propertyTombstoneRows) {
-          tombstoneBatch.insert('property_value_tombstone', row);
-        }
-        await tombstoneBatch.commit(noResult: true);
-        final elementTombstoneBatch = txn.batch();
-        for (final row in snapshot.propertyElementTombstoneRows) {
-          elementTombstoneBatch.insert('property_value_element_tombstone', row);
-        }
-        await elementTombstoneBatch.commit(noResult: true);
-        final collectionBatch = txn.batch();
-        for (final row in snapshot.collectionMemberRows) {
-          collectionBatch.insert('collection_member', row);
-        }
-        await collectionBatch.commit(noResult: true);
-        final extendsBatch = txn.batch();
-        for (final (classId, parentId) in snapshot.classExtendsEdges) {
-          extendsBatch.insert('class_extends', {
-            'class_id': classId,
-            'parent_class_id': parentId,
-          });
-        }
-        await extendsBatch.commit(noResult: true);
-        final classBatch = txn.batch();
-        for (final cls in snapshot.classes) {
-          classBatch.insert(
-            'class_cache',
-            _classToRow(cls),
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
-        }
-        await classBatch.commit(noResult: true);
-        final propertyBatch = txn.batch();
-        for (final schema in snapshot.propertySchemas) {
-          propertyBatch.insert(
-            'property_schema',
-            _propertySchemaToRow(schema),
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
-        }
-        await propertyBatch.commit(noResult: true);
-        final edgeBatch = txn.batch();
-        for (final edge in snapshot.classPropertyEdges) {
-          edgeBatch.insert(
-            'class_property_edge',
-            _classPropertyEdgeToRow(edge),
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
-        }
-        await edgeBatch.commit(noResult: true);
-        final assetBatch = txn.batch();
-        for (final row in snapshot.assetRows) {
-          assetBatch.insert('node_asset', row);
-        }
-        await assetBatch.commit(noResult: true);
       });
       // Closure is rebuilt after the class cache + edges land.
       await rebuildClassHierarchy();
@@ -3246,6 +3154,10 @@ class NodeCacheRepository {
         hlcPhysical: node.hlcPhysical,
         hlcLogical: node.hlcLogical,
         actorId: node.actorId,
+        coverAssetId: node.coverAssetId,
+        bannerAssetId: node.bannerAssetId,
+        aliasedNodeId: node.aliasedNodeId,
+        description: node.description,
         listStyle: node.listStyle,
       ),
     );
@@ -3303,11 +3215,14 @@ class NodeCacheRepository {
   }
 
   /// Updates the extends list for a class.
-  Future<void> setClassExtends(String uuid, List<String> extendsUuids) async {
+  Future<void> setClassExtends(String uuid, List<String> extendsUuids, {String? updatedAt}) async {
     final db = await _database.database;
     await db.update(
       'class_cache',
-      {'extends_uuid': jsonEncode(extendsUuids)},
+      {
+        'extends_uuid': jsonEncode(extendsUuids),
+        'updated_at': ?updatedAt,
+      },
       where: 'uuid = ?',
       whereArgs: [uuid],
     );
@@ -4616,171 +4531,7 @@ class NodeCacheRepository {
   }
 
   Future<void> _createV2SnapshotSchema(Database db) async {
-    await db.execute('''
-      CREATE TABLE node (
-        id TEXT PRIMARY KEY,
-        workspace_id TEXT NOT NULL,
-        is_class INTEGER NOT NULL DEFAULT 0,
-        is_embedded INTEGER NOT NULL DEFAULT 1,
-        parent_id TEXT,
-        class_ids TEXT NOT NULL DEFAULT '[]',
-        name TEXT,
-        content TEXT NOT NULL DEFAULT '[]',
-        icon TEXT,
-        color TEXT,
-        is_active INTEGER NOT NULL DEFAULT 1,
-        created_at TEXT,
-        updated_at TEXT,
-        created_by TEXT,
-        updated_by TEXT,
-        hlc_physical INTEGER NOT NULL DEFAULT 0,
-        hlc_logical INTEGER NOT NULL DEFAULT 0,
-        actor_id TEXT,
-        CHECK (is_class = 0 OR parent_id IS NULL)
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE node_child_order (
-        parent_id TEXT NOT NULL,
-        child_id TEXT NOT NULL,
-        position TEXT NOT NULL,
-        PRIMARY KEY (parent_id, child_id)
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE node_asset (
-        node_id TEXT NOT NULL,
-        asset_id TEXT NOT NULL,
-        hash TEXT NOT NULL,
-        mime_type TEXT NOT NULL,
-        size INTEGER NOT NULL,
-        original_name TEXT NOT NULL,
-        uploaded_at TEXT NOT NULL,
-        PRIMARY KEY (node_id, asset_id)
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE class (
-        id TEXT PRIMARY KEY,
-        workspace_id TEXT NOT NULL,
-        name TEXT NOT NULL,
-        icon TEXT,
-        color TEXT,
-        description TEXT,
-        active INTEGER NOT NULL DEFAULT 1,
-        created_at TEXT,
-        updated_at TEXT
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE class_member_set (
-        node_id TEXT NOT NULL,
-        class_id TEXT NOT NULL,
-        present INTEGER NOT NULL,
-        hlc_physical INTEGER NOT NULL DEFAULT 0,
-        hlc_logical INTEGER NOT NULL DEFAULT 0,
-        actor_id TEXT,
-        PRIMARY KEY (node_id, class_id)
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE class_extends (
-        class_id TEXT NOT NULL,
-        parent_class_id TEXT NOT NULL,
-        PRIMARY KEY (class_id, parent_class_id)
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE class_hierarchy (
-        class_id TEXT NOT NULL,
-        ancestor_id TEXT NOT NULL,
-        PRIMARY KEY (class_id, ancestor_id)
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE property_schema (
-        id TEXT PRIMARY KEY,
-        workspace_id TEXT NOT NULL,
-        name TEXT NOT NULL,
-        type TEXT NOT NULL DEFAULT 'text',
-        multi INTEGER NOT NULL DEFAULT 0,
-        scope TEXT NOT NULL DEFAULT 'global',
-        options TEXT NOT NULL DEFAULT '[]',
-        target_class_filter TEXT,
-        active INTEGER NOT NULL DEFAULT 1,
-        created_at TEXT,
-        updated_at TEXT
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE property_value (
-        id TEXT PRIMARY KEY,
-        node_id TEXT NOT NULL,
-        property_schema_id TEXT NOT NULL,
-        value TEXT NOT NULL,
-        idx INTEGER NOT NULL DEFAULT 0,
-        metadata TEXT,
-        hlc_physical INTEGER NOT NULL DEFAULT 0,
-        hlc_logical INTEGER NOT NULL DEFAULT 0,
-        actor_id TEXT
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE property_value_tombstone (
-        node_id TEXT NOT NULL,
-        property_schema_id TEXT NOT NULL,
-        idx INTEGER NOT NULL DEFAULT 0,
-        hlc_physical INTEGER NOT NULL DEFAULT 0,
-        hlc_logical INTEGER NOT NULL DEFAULT 0,
-        actor_id TEXT,
-        PRIMARY KEY (node_id, property_schema_id, idx)
-      )
-    ''');
-    // The populate step below always copies element tombstones into this
-    // table — omitting its DDL made every build with element tombstones fail
-    // and return null. The image intentionally keeps PRAGMA user_version = 0
-    // until the full canonical manifest lands so peers refuse it instead of
-    // adopting a partial table set.
-    await db.execute('''
-      CREATE TABLE property_value_element_tombstone (
-        element_id TEXT PRIMARY KEY,
-        node_id TEXT NOT NULL,
-        property_schema_id TEXT NOT NULL,
-        hlc_physical INTEGER NOT NULL DEFAULT 0,
-        hlc_logical INTEGER NOT NULL DEFAULT 0,
-        actor_id TEXT
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE collection_member (
-        collection_id TEXT NOT NULL,
-        object_id TEXT NOT NULL,
-        present INTEGER NOT NULL,
-        hlc_physical INTEGER NOT NULL DEFAULT 0,
-        hlc_logical INTEGER NOT NULL DEFAULT 0,
-        actor_id TEXT,
-        PRIMARY KEY (collection_id, object_id)
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE edge (
-        id TEXT PRIMARY KEY,
-        workspace_id TEXT NOT NULL DEFAULT '',
-        source_id TEXT NOT NULL,
-        target_id TEXT,
-        resolved_target_id TEXT,
-        type TEXT NOT NULL,
-        verb TEXT,
-        metadata TEXT,
-        -- Link embedding (TS store schema parity): the mention token's
-        -- manual embedding flag, mined at edge-write time. The 2026-12-07
-        -- audit caught this DDL two columns behind the TS store — the
-        -- populate INSERT named is_embedded and the whole checkpoint build
-        -- failed on any workspace with mention edges.
-        is_embedded INTEGER NOT NULL DEFAULT 0,
-        created_at TEXT
-      )
-    ''');
+    await createCanonicalSchema(db);
   }
 
   /// Rows per chunk when copying the local projection into a snapshot
@@ -4788,185 +4539,7 @@ class NodeCacheRepository {
   static var snapshotBuildBatchSize = 500;
 
   Future<void> _populateV2Snapshot(Database db, String workspaceId) async {
-    final local = await _database.database;
-
-    // Page each table by rowid and commit the sqflite batch per chunk inside
-    // one transaction on the temp image: a large workspace never holds every
-    // table plus one giant batch in Dart memory right after a pull.
-    await db.transaction((txn) async {
-      Future<void> copyChunked(
-        String table, {
-        required String columns,
-        required void Function(Map<String, Object?> row, Batch batch) insert,
-      }) async {
-        var lastRowId = 0;
-        while (true) {
-          final rows = await local.rawQuery(
-            'SELECT rowid AS _chunk_rowid, $columns FROM $table '
-            'WHERE rowid > ? ORDER BY rowid LIMIT ?',
-            [lastRowId, snapshotBuildBatchSize],
-          );
-          if (rows.isEmpty) break;
-          final batch = txn.batch();
-          for (final row in rows) {
-            insert(row, batch);
-          }
-          await batch.commit(noResult: true);
-          lastRowId = rows.last['_chunk_rowid'] as int;
-          if (rows.length < snapshotBuildBatchSize) break;
-        }
-      }
-
-      // icon/color live in the node payload JSON (node_cache has no columns
-      // for them); title/position/is_class/hlc ride in the v16/v20 columns.
-      await copyChunked(
-        'node_cache',
-        columns: 'uuid, name, title, position, is_class, is_embedded, '
-            'parent_uuid, classes_uuid, is_deleted, is_archived, write_date, '
-            'hlc_physical, hlc_logical, actor_id, payload',
-        insert: (row, batch) {
-          final payload = jsonDecode(row['payload'] as String) as Map<String, dynamic>;
-          final isDeleted = (row['is_deleted'] as int? ?? 0) == 1;
-          final isArchived = (row['is_archived'] as int? ?? 0) == 1;
-          final content = row['name'] as String? ?? '[]';
-          final position = row['position'] as String?;
-          batch.insert('node', {
-            'id': row['uuid'],
-            'workspace_id': workspaceId,
-            'is_class': row['is_class'] ?? 0,
-            'is_embedded': row['is_embedded'] ?? 1,
-            'parent_id': row['parent_uuid'],
-            'class_ids': row['classes_uuid'] ?? '[]',
-            'name': row['title'],
-            'content': content,
-            'icon': payload['icon'],
-            'color': payload['color'],
-            'is_active': (isDeleted || isArchived) ? 0 : 1,
-            'created_at': payload['create_date'],
-            'updated_at': row['write_date'],
-            'hlc_physical': row['hlc_physical'] ?? 0,
-            'hlc_logical': row['hlc_logical'] ?? 0,
-            'actor_id': row['actor_id'],
-          });
-          if (row['parent_uuid'] != null && position != null) {
-            batch.insert('node_child_order', {
-              'parent_id': row['parent_uuid'],
-              'child_id': row['uuid'],
-              'position': position,
-            });
-          }
-        },
-      );
-
-      await copyChunked(
-        'class_cache',
-        columns:
-            'uuid, name, icon, color, description, active, created_at, updated_at',
-        insert: (row, batch) => batch.insert('class', {
-          'id': row['uuid'],
-          'workspace_id': workspaceId,
-          'name': row['name'],
-          'icon': row['icon'],
-          'color': row['color'],
-          'description': row['description'],
-          'active': row['active'] ?? 1,
-          'created_at': row['created_at'],
-          'updated_at': row['updated_at'],
-        }),
-      );
-
-      // class_member_set: the local projection keys rows by `node_uuid`, the
-      // snapshot image by `node_id` (the TS store schema).
-      await copyChunked(
-        'class_member_set',
-        columns: 'node_uuid, class_id, present, hlc_physical, hlc_logical, actor_id',
-        insert: (row, batch) => batch.insert('class_member_set', {
-          'node_id': row['node_uuid'],
-          'class_id': row['class_id'],
-          'present': row['present'],
-          'hlc_physical': row['hlc_physical'],
-          'hlc_logical': row['hlc_logical'],
-          'actor_id': row['actor_id'],
-        }),
-      );
-
-      for (final table in [
-        'class_extends',
-        'class_hierarchy',
-        'collection_member',
-        'node_asset',
-        'edge',
-      ]) {
-        await copyChunked(
-          table,
-          columns: '*',
-          insert: (row, batch) {
-            final copy = Map<String, dynamic>.from(row)..remove('_chunk_rowid');
-            batch.insert(table, copy);
-          },
-        );
-      }
-
-      await copyChunked(
-        'property_schema',
-        columns: '*',
-        insert: (row, batch) => batch.insert('property_schema', {
-          'id': row['uuid'],
-          'workspace_id': workspaceId,
-          'name': row['name'],
-          'type': row['type'],
-          'multi': row['multi'] ?? 0,
-          'scope': row['scope'] ?? 'global',
-          'options': row['options'] ?? '[]',
-          'target_class_filter': row['class_filter_uuids'],
-          'active': row['active'] ?? 1,
-          'created_at': row['created_at'],
-          'updated_at': row['updated_at'],
-        }),
-      );
-
-      await copyChunked(
-        'property_value',
-        columns: '*',
-        insert: (row, batch) => batch.insert('property_value', {
-          'id': row['id'],
-          'node_id': row['node_uuid'],
-          'property_schema_id': row['property_schema_id'],
-          'value': row['value'],
-          'idx': row['idx'] ?? 0,
-          'metadata': row['metadata'],
-          'hlc_physical': row['hlc_physical'] ?? 0,
-          'hlc_logical': row['hlc_logical'] ?? 0,
-          'actor_id': row['actor_id'],
-        }),
-      );
-
-      await copyChunked(
-        'property_value_tombstone',
-        columns: '*',
-        insert: (row, batch) => batch.insert('property_value_tombstone', {
-          'node_id': row['node_uuid'],
-          'property_schema_id': row['property_schema_id'],
-          'idx': row['idx'] ?? 0,
-          'hlc_physical': row['hlc_physical'] ?? 0,
-          'hlc_logical': row['hlc_logical'] ?? 0,
-          'actor_id': row['actor_id'],
-        }),
-      );
-
-      await copyChunked(
-        'property_value_element_tombstone',
-        columns: '*',
-        insert: (row, batch) => batch.insert('property_value_element_tombstone', {
-          'element_id': row['element_id'],
-          'node_id': row['node_uuid'],
-          'property_schema_id': row['property_schema_id'],
-          'hlc_physical': row['hlc_physical'] ?? 0,
-          'hlc_logical': row['hlc_logical'] ?? 0,
-          'actor_id': row['actor_id'],
-        }),
-      );
-    });
+    await populateCanonicalSnapshot(db, await _database.database, workspaceId);
   }
 
   // === Class → property bindings + effective read model ====================
@@ -5580,7 +5153,7 @@ class NodeCacheRepository {
   ///
   /// Edge ids are deterministic (sha256 over source/type/target/verb/
   /// metadata/occurrence), so wipe -> replay converges to identical rows.
-  Future<void> rebuildEdges(String sourceId, {String? at}) async {
+  Future<void> rebuildEdges(String sourceId, {String? at, String? workspaceId}) async {
     final db = await _database.database;
     final node = await getByUuid(sourceId);
     if (node == null) {
@@ -5686,18 +5259,26 @@ class NodeCacheRepository {
           .map((b) => b.toRadixString(16).padLeft(2, '0'))
           .join();
       desiredIds.add(id);
+      final existingCreated = edge.type == 'property'
+          ? null
+          : (await db.query('edge', columns: ['created_at'], where: 'id = ?', whereArgs: [id]))
+              .firstOrNull?['created_at'] as String?;
       batch.insert(
         'edge',
         {
           'id': id,
+          'workspace_id': workspaceId ?? '',
           'source_id': sourceId,
           'target_id': edge.targetId,
           'type': edge.type,
           'verb': edge.verb,
           'metadata': edge.metadata,
-          // Content-derived edges stamp the applying op; property edges stay
-          // NULL so cross-order replays do not diverge on a timestamp.
-          'created_at': edge.type == 'property' ? null : at,
+          // Content-derived edges keep the EARLIEST applying timestamp
+          // (TS edges.ts `MIN(edge.created_at, excluded.created_at)`);
+          // property edges stay NULL so cross-order replays never diverge.
+          'created_at': edge.type == 'property'
+              ? null
+              : (existingCreated == null || (at != null && at.compareTo(existingCreated) < 0) ? at : existingCreated),
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
@@ -6199,21 +5780,6 @@ class NodeCacheRepository {
       writeDate: row['updated_at'] as String?,
       extendsUuid: extendsUuid,
     );
-  }
-
-  Map<String, dynamic> _classToRow(_ClassRow cls) {
-    return {
-      'uuid': cls.uuid,
-      'name': cls.name,
-      'icon': cls.icon,
-      'color': cls.color,
-      'description': cls.description,
-      'parentless_role': cls.parentlessRole,
-      'extends_uuid': jsonEncode(cls.extendsUuids),
-      'active': cls.active ? 1 : 0,
-      'created_at': cls.createdAt,
-      'updated_at': cls.updatedAt,
-    };
   }
 
   // === Property schema helpers ===

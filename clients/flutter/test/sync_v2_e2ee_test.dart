@@ -98,6 +98,7 @@ void main() {
                 'restoreEpoch': 0,
                 'upToSeq': relay.snapshotUpToSeq,
                 'sealed': relay.snapshotSealed,
+                if (relay.snapshotBlob != null) 'storeSchemaVersion': 1,
               },
               statusCode: 200,
             ));

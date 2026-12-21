@@ -282,6 +282,7 @@ export function sqliteWasmBackend(sqlite3: SqliteWasmModule, options: SqliteWasm
     return {
       ftsModule: "fts5",
       open: () => new SqliteWasmDB(openOpfs(), sqlite3),
+      openScratch: () => new SqliteWasmDB(new sqlite3.oo1.DB(), sqlite3),
       restore: () => {
         throw new Error(
           "sqlite-wasm opfs backend: restore is staged async — use Store.restoreAsync " +
@@ -321,9 +322,14 @@ export function sqliteWasmBackend(sqlite3: SqliteWasmModule, options: SqliteWasm
   return {
     ftsModule: "fts5",
     open: () => new SqliteWasmDB(new sqlite3.oo1.DB(), sqlite3),
+    openScratch: () => new SqliteWasmDB(new sqlite3.oo1.DB(), sqlite3),
     restore: (bytes) => {
       const name = `/notees-restore-${++restoreCounter}.db`;
-      sqlite3.capi.sqlite3_js_posix_create_file(name, bytes);
+      // sqlite-wasm's WASM-heap allocator rejects Uint8Array subclasses such
+      // as Node's Buffer (better-sqlite3 serialize() / Node HTTP bodies) —
+      // copy those into a plain Uint8Array before create_file.
+      const plain = bytes.constructor === Uint8Array ? bytes : new Uint8Array(bytes);
+      sqlite3.capi.sqlite3_js_posix_create_file(name, plain);
       return new SqliteWasmDB(new sqlite3.oo1.DB({ filename: name }), sqlite3);
     },
     reset: () => new SqliteWasmDB(new sqlite3.oo1.DB(), sqlite3),

@@ -24,7 +24,15 @@ import {
   type PresenceClientFrame,
   type WireEnvelope,
 } from "@notees/protocol";
-import { SCHEMA_VERSION, validateEnvelope, type ChangeSummary, type Store } from "@notees/store";
+import {
+  CANONICAL_SNAPSHOT_FORMAT_VERSION,
+  CANONICAL_SNAPSHOT_STORE_SCHEMA_VERSION,
+  CanonicalSnapshotError,
+  SCHEMA_VERSION,
+  validateEnvelope,
+  type ChangeSummary,
+  type Store,
+} from "@notees/store";
 
 import { detectConflicts, type SyncConflict } from "./conflicts.js";
 import { summarizeAppliedChanges, summarizeEnvelopes, mergeChangeInfo, type BatchChangeInfo } from "./change-info.js";
@@ -956,7 +964,25 @@ export class SyncEngine {
       (meta.upToSeq ?? 0) > this.cursorSeq;
     if (snapshotIsNewer) {
       const upToSeq = meta.upToSeq ?? 0;
-      const data = await this.transport.getSnapshotData();
+      const detail = { upToSeq, cursorSeq: this.cursorSeq, restoreEpoch: meta.restoreEpoch };
+      if (meta.storeSchemaVersion === undefined || meta.storeSchemaVersion === null) {
+        throw new SnapshotCheckpointError(
+          "checkpoint_unsupported_schema",
+          `relay snapshot up to seq ${upToSeq} is a pre-canonical checkpoint (no storeSchemaVersion) — ` +
+            "refusing to restore; local store, cursor, and outbox left unchanged",
+          detail,
+        );
+      }
+      if (meta.storeSchemaVersion !== CANONICAL_SNAPSHOT_FORMAT_VERSION) {
+        throw new SnapshotCheckpointError(
+          "checkpoint_unsupported_schema",
+          `relay snapshot up to seq ${upToSeq} declares storeSchemaVersion ${meta.storeSchemaVersion} ` +
+            `(this client supports ${CANONICAL_SNAPSHOT_FORMAT_VERSION}) — refusing to restore; ` +
+            "local store, cursor, and outbox left unchanged",
+          detail,
+        );
+      }
+      const data = await this.transport.getSnapshotData(meta.snapshotId || undefined);
       const bytes = await this.decryptSnapshotOrThrow(data, meta.keyEpoch);
       const header = inspectSnapshotImageHeader(bytes);
       if (!header.ok) {
@@ -969,24 +995,43 @@ export class SyncEngine {
           header.code,
           `relay snapshot up to seq ${upToSeq} refused: ${header.reason} — ` +
             "local store, cursor, and outbox left unchanged",
-          { upToSeq, cursorSeq: this.cursorSeq, restoreEpoch: meta.restoreEpoch },
+          detail,
         );
-      } else {
-        const unpushedBefore = this.captureUnpushedIntent();
-        await this.store.restoreAsync(bytes);
-        // Snapshot images may carry the producer's local_op_log rows and omit
-        // our unacknowledged local echoes: drop producer rows and re-persist
-        // OUR unpushed intent + local echoes in their place.
-        this.persistUnpushedIntent(unpushedBefore, true);
-        this.cursorSeq = upToSeq;
-        // The restored image is UPSTREAM TRUST: its bytes may lag the
-        // watermark they claim (a poisoned checkpoint restores stale content
-        // with a current seq). Content stays unverified until the log is
-        // replayed locally (an epoch wipe, a fresh store) — the upload gate
-        // in maybeUploadSnapshot reads this.
-        this.verifiedSeq = 0;
-        this.persistState();
       }
+      if (header.userVersion !== CANONICAL_SNAPSHOT_STORE_SCHEMA_VERSION) {
+        throw new SnapshotCheckpointError(
+          "checkpoint_unsupported_schema",
+          `relay snapshot up to seq ${upToSeq} declares store user_version ${header.userVersion}, ` +
+            `expected ${CANONICAL_SNAPSHOT_STORE_SCHEMA_VERSION} for canonical format v${CANONICAL_SNAPSHOT_FORMAT_VERSION} — ` +
+            "local store, cursor, and outbox left unchanged",
+          detail,
+        );
+      }
+      const unpushedBefore = this.captureUnpushedIntent();
+      try {
+        await this.store.restoreCanonicalAsync(bytes);
+      } catch (error) {
+        if (error instanceof CanonicalSnapshotError) {
+          throw new SnapshotCheckpointError(
+            error.code,
+            `relay snapshot up to seq ${upToSeq} refused: ${error.message} — ` +
+              "local store, cursor, and outbox left unchanged",
+            detail,
+          );
+        }
+        throw error;
+      }
+      // Canonical images carry zero local_op_log rows and omit our unacknowledged
+      // local echoes: re-persist OUR unpushed intent + local echoes in their place.
+      this.persistUnpushedIntent(unpushedBefore, true);
+      this.cursorSeq = upToSeq;
+      // The restored image is UPSTREAM TRUST: its bytes may lag the
+      // watermark they claim (a poisoned checkpoint restores stale content
+      // with a current seq). Content stays unverified until the log is
+      // replayed locally (an epoch wipe, a fresh store) — the upload gate
+      // in maybeUploadSnapshot reads this.
+      this.verifiedSeq = 0;
+      this.persistState();
     }
 
     // Pre-v4 relay migration archive: any member client (existing or brand
@@ -1288,11 +1333,10 @@ export class SyncEngine {
         // exceed the single-body threshold the upload rides the part+commit
         // multipart flow.
         const sealStart = this.now();
-        let bytes = this.store.snapshot();
-        if (bytes.byteLength >= this.snapshotCompactThreshold) {
-          this.store.compact();
-          bytes = this.store.snapshot();
-        }
+        // Canonical image: semantic tables only at SCHEMA_VERSION, device
+        // bookkeeping stripped, VACUUMed on a scratch connection (the live
+        // store is never VACUUMed mid-session).
+        const bytes = this.store.canonicalSnapshot();
         this.reportSnapshotUpload({ phase: "sealing", sentBytes: 0, totalBytes: bytes.byteLength });
         const sealed = await this.crypto.encryptSnapshot(bytes);
         this.noteBlock("snapshot-seal", this.now() - sealStart, `${sealed.byteLength} bytes sealed`);
@@ -1319,9 +1363,9 @@ export class SyncEngine {
               totalBytes: sealed.byteLength,
             });
           }
-          await commitParts(uploadId, partCount, this.cursorSeq, this.crypto.activeEpoch ?? 0);
+          await commitParts(uploadId, partCount, this.cursorSeq, this.crypto.activeEpoch ?? 0, CANONICAL_SNAPSHOT_FORMAT_VERSION);
         } else {
-          await upload(sealed, this.cursorSeq, this.crypto.activeEpoch ?? 0);
+          await upload(sealed, this.cursorSeq, this.crypto.activeEpoch ?? 0, CANONICAL_SNAPSHOT_FORMAT_VERSION);
         }
       }
       this.uploadedSnapshotSeq = this.cursorSeq;

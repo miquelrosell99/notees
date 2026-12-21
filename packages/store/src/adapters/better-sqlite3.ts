@@ -152,6 +152,11 @@ export function betterSqlite3Backend(path = ":memory:"): StoreBackend {
   return {
     ftsModule: "fts5",
     open,
+    openScratch: () => {
+      const db = new BetterSqlite3DB(new (databaseClass())(":memory:"));
+      applyConnectionPragmas(db.raw);
+      return db;
+    },
     restore(bytes) {
       const dir = mkdtempSync(join(tmpdir(), "notees-store-"));
       const file = join(dir, "restored.db");

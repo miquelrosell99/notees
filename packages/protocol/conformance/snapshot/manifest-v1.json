@@ -1,0 +1,485 @@
+{
+  "formatVersion": 1,
+  "storeSchemaVersion": 43,
+  "appMetaKeyPattern": "^workspace:[^:]+:activeKeyEpoch$",
+  "excludedTables": [
+    "local_op_log",
+    "sync_state",
+    "search_index",
+    "search_index_docid",
+    "node_stats"
+  ],
+  "tables": [
+    {
+      "name": "app_meta",
+      "columns": [
+        "key",
+        "value"
+      ],
+      "primaryKey": [
+        "key"
+      ],
+      "ddl": "CREATE TABLE app_meta (\n    key TEXT PRIMARY KEY,\n    value TEXT NOT NULL\n)"
+    },
+    {
+      "name": "applied_envelope",
+      "columns": [
+        "id",
+        "seq",
+        "applied_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "ddl": "CREATE TABLE applied_envelope (\n    id TEXT PRIMARY KEY,\n    seq INTEGER NOT NULL,\n    applied_at TEXT NOT NULL\n)"
+    },
+    {
+      "name": "card_review",
+      "columns": [
+        "card_id",
+        "session_id",
+        "grade",
+        "algorithm",
+        "state_before",
+        "state_after",
+        "reviewed_at",
+        "hlc_physical",
+        "hlc_logical",
+        "actor_id"
+      ],
+      "primaryKey": [],
+      "ddl": "CREATE TABLE card_review (\n    card_id TEXT NOT NULL,\n    session_id TEXT NOT NULL,\n    grade TEXT NOT NULL,\n    algorithm TEXT NOT NULL,\n    state_before TEXT NOT NULL,\n    state_after TEXT NOT NULL,\n    reviewed_at TEXT NOT NULL,\n    hlc_physical INTEGER NOT NULL,\n    hlc_logical INTEGER NOT NULL,\n    actor_id TEXT\n)"
+    },
+    {
+      "name": "class",
+      "columns": [
+        "id",
+        "workspace_id",
+        "name",
+        "icon",
+        "color",
+        "description",
+        "parentless_role",
+        "display_template",
+        "active",
+        "created_at",
+        "updated_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "ddl": "CREATE TABLE class (\n    id TEXT PRIMARY KEY,\n    workspace_id TEXT NOT NULL,\n    name TEXT NOT NULL,\n    icon TEXT,\n    color TEXT,\n    description TEXT,\n    parentless_role TEXT,\n    display_template TEXT,\n    active INTEGER NOT NULL DEFAULT 1,\n    created_at TEXT,\n    updated_at TEXT\n)"
+    },
+    {
+      "name": "class_extends",
+      "columns": [
+        "class_id",
+        "parent_class_id"
+      ],
+      "primaryKey": [
+        "class_id",
+        "parent_class_id"
+      ],
+      "ddl": "CREATE TABLE class_extends (\n    class_id TEXT NOT NULL,\n    parent_class_id TEXT NOT NULL,\n    PRIMARY KEY (class_id, parent_class_id)\n)"
+    },
+    {
+      "name": "class_hierarchy",
+      "columns": [
+        "class_id",
+        "ancestor_id"
+      ],
+      "primaryKey": [
+        "class_id",
+        "ancestor_id"
+      ],
+      "ddl": "CREATE TABLE class_hierarchy (\n    class_id TEXT NOT NULL,\n    ancestor_id TEXT NOT NULL,\n    PRIMARY KEY (class_id, ancestor_id)\n)"
+    },
+    {
+      "name": "class_member_set",
+      "columns": [
+        "node_id",
+        "class_id",
+        "present",
+        "hlc_physical",
+        "hlc_logical",
+        "actor_id"
+      ],
+      "primaryKey": [
+        "node_id",
+        "class_id"
+      ],
+      "ddl": "CREATE TABLE class_member_set (\n    node_id TEXT NOT NULL,\n    class_id TEXT NOT NULL,\n    present INTEGER NOT NULL,\n    hlc_physical INTEGER NOT NULL DEFAULT 0,\n    hlc_logical INTEGER NOT NULL DEFAULT 0,\n    actor_id TEXT,\n    PRIMARY KEY (node_id, class_id)\n)"
+    },
+    {
+      "name": "class_property",
+      "columns": [
+        "class_id",
+        "property_schema_id",
+        "active",
+        "pinned",
+        "show_in_node_rows",
+        "hlc_physical",
+        "hlc_logical",
+        "actor_id"
+      ],
+      "primaryKey": [
+        "class_id",
+        "property_schema_id"
+      ],
+      "ddl": "CREATE TABLE class_property (\n    class_id TEXT NOT NULL,\n    property_schema_id TEXT NOT NULL,\n    active INTEGER NOT NULL DEFAULT 1,\n    pinned INTEGER NOT NULL DEFAULT 0,\n    show_in_node_rows INTEGER NOT NULL DEFAULT 0,\n    hlc_physical INTEGER NOT NULL DEFAULT 0,\n    hlc_logical INTEGER NOT NULL DEFAULT 0,\n    actor_id TEXT,\n    PRIMARY KEY (class_id, property_schema_id)\n)"
+    },
+    {
+      "name": "collection_member",
+      "columns": [
+        "collection_id",
+        "object_id",
+        "present",
+        "hlc_physical",
+        "hlc_logical",
+        "actor_id"
+      ],
+      "primaryKey": [
+        "collection_id",
+        "object_id"
+      ],
+      "ddl": "CREATE TABLE collection_member (\n    collection_id TEXT NOT NULL,\n    object_id TEXT NOT NULL,\n    present INTEGER NOT NULL,\n    hlc_physical INTEGER NOT NULL DEFAULT 0,\n    hlc_logical INTEGER NOT NULL DEFAULT 0,\n    actor_id TEXT,\n    PRIMARY KEY (collection_id, object_id)\n)"
+    },
+    {
+      "name": "edge",
+      "columns": [
+        "id",
+        "workspace_id",
+        "source_id",
+        "target_id",
+        "resolved_target_id",
+        "type",
+        "verb",
+        "metadata",
+        "is_embedded",
+        "created_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "ddl": "CREATE TABLE edge (\n    id TEXT PRIMARY KEY,\n    workspace_id TEXT NOT NULL,\n    source_id TEXT NOT NULL,\n    target_id TEXT,\n    resolved_target_id TEXT,\n    type TEXT NOT NULL,\n    verb TEXT,\n    metadata TEXT,\n    -- Link embedding: the mention token's manual\n    -- embedding flag (true = the link presents the target's content in\n    -- place when it is its block's sole content). Default FALSE — an\n    -- ordinary inline link; every pre-existing edge reads 0. Mined from\n    -- the token at edge-write time; NOT part of the edge identity.\n    is_embedded INTEGER NOT NULL DEFAULT 0,\n    created_at TEXT\n)"
+    },
+    {
+      "name": "external_ref",
+      "columns": [
+        "ref",
+        "workspace_id",
+        "node_id",
+        "hlc_physical",
+        "hlc_logical",
+        "actor_id"
+      ],
+      "primaryKey": [
+        "workspace_id",
+        "ref"
+      ],
+      "ddl": "CREATE TABLE external_ref (\n    ref TEXT NOT NULL,\n    workspace_id TEXT NOT NULL,\n    node_id TEXT NOT NULL,\n    hlc_physical INTEGER NOT NULL DEFAULT 0,\n    hlc_logical INTEGER NOT NULL DEFAULT 0,\n    actor_id TEXT,\n    PRIMARY KEY (workspace_id, ref)\n)"
+    },
+    {
+      "name": "external_ref_tombstone",
+      "columns": [
+        "ref",
+        "workspace_id",
+        "hlc_physical",
+        "hlc_logical",
+        "actor_id"
+      ],
+      "primaryKey": [
+        "workspace_id",
+        "ref"
+      ],
+      "ddl": "CREATE TABLE external_ref_tombstone (\n    ref TEXT NOT NULL,\n    workspace_id TEXT NOT NULL,\n    hlc_physical INTEGER NOT NULL DEFAULT 0,\n    hlc_logical INTEGER NOT NULL DEFAULT 0,\n    actor_id TEXT,\n    PRIMARY KEY (workspace_id, ref)\n)"
+    },
+    {
+      "name": "node",
+      "columns": [
+        "id",
+        "workspace_id",
+        "is_class",
+        "is_embedded",
+        "parent_id",
+        "class_ids",
+        "class_order",
+        "tag_ids",
+        "name",
+        "content",
+        "icon",
+        "color",
+        "cover_asset_id",
+        "banner_asset_id",
+        "aliased_node_id",
+        "description",
+        "list_style",
+        "parentless_role",
+        "is_active",
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "hlc_physical",
+        "hlc_logical",
+        "actor_id"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "ddl": "CREATE TABLE node (\n    id TEXT PRIMARY KEY,\n    workspace_id TEXT NOT NULL,\n    -- Revision-12 embedding model (replaces the node_type enumeration and\n    -- Revision 11's present_as_main render bit, renamed + inverted):\n    -- is_class is the ONLY identity marker — classes are always roots;\n    -- is_embedded is the embedding flag read by the third cascade branch\n    -- for parented non-class nodes: 1 (the DEFAULT) = the node's content\n    -- belongs to the parent's body — the Block role, inline + block\n    -- chrome; 0 = a standalone structural element under the parent — the\n    -- Page role, the main-children zone + document chrome when zoomed.\n    -- The flag is unread for parentless nodes (document chrome by the\n    -- second branch) and for classes (ClassView by the first branch).\n    is_class INTEGER NOT NULL DEFAULT 0,\n    is_embedded INTEGER NOT NULL DEFAULT 1,\n    parent_id TEXT REFERENCES node(id),\n    class_ids TEXT NOT NULL DEFAULT '[]',\n    -- User-defined class ORDER (class.reorder, LWW-by-arrival); the\n    -- effective class_ids = ordered members first, then unlisted members\n    -- sorted by id (recomputeClassIds).\n    class_order TEXT NOT NULL DEFAULT '[]',\n    tag_ids TEXT NOT NULL DEFAULT '[]',\n    name TEXT,\n    content TEXT NOT NULL DEFAULT '[]',\n    icon TEXT,\n    color TEXT,\n    -- Wire node fields (the icon/color precedent): platform-fixed node\n    -- fundamentals set via object.update (never object.create) — the asset\n    -- node behind the page cover/banner chrome, the main page a node\n    -- alias points at (many-to-one FROM the alias), and the page subtitle\n    -- in the core chrome (the Capacities header precedent, uncapped plain text).\n    -- NULL = unset; present-null on the wire CLEARS. Reference integrity is\n    -- a read-layer concern (the applier maps, it does not validate).\n    cover_asset_id TEXT,\n    banner_asset_id TEXT,\n    aliased_node_id TEXT,\n    description TEXT,\n    -- Per-block list style (SCHEMA.md \"Node structure\", store v23): the bullet\n    -- dot's replacement — \"numbered\" | \"alpha\" | \"roman\". NULL = bullet (the\n    -- default); the NUMBER is never stored — clients derive it at render time\n    -- from the contiguous run of same-style siblings.\n    list_style TEXT,\n    -- Class-level parentlessRole (SCHEMA.md \"Node structure\", owner\n    -- 2026-10-24, store v32): \"block\" = a parentless member of the class\n    -- renders in the Block role instead of with document chrome; NULL = the\n    -- \"page\" default. Meaningful on class rows only (mapped by class.create /\n    -- class.update, the icon/color precedent; presence writes, present-null\n    -- clears); read by render only (the render-contract law, PC1 — no\n    -- write-path enforcement) and extends-aware at read time via\n    -- class_hierarchy (own flag OR any ancestor's — one-way demote).\n    parentless_role TEXT,\n    is_active INTEGER NOT NULL DEFAULT 1,\n    created_at TEXT,\n    updated_at TEXT,\n    created_by TEXT,\n    updated_by TEXT,\n    -- Winning-op causality for row-level last-write-wins merges.\n    hlc_physical INTEGER NOT NULL DEFAULT 0,\n    hlc_logical INTEGER NOT NULL DEFAULT 0,\n    actor_id TEXT,\n    -- Classes are always roots; every other node may sit anywhere in the\n    -- tree, parentless nodes included (they render with document chrome).\n    CHECK (is_class = 0 OR parent_id IS NULL)\n)"
+    },
+    {
+      "name": "node_asset",
+      "columns": [
+        "node_id",
+        "asset_id",
+        "hash",
+        "mime_type",
+        "size",
+        "original_name",
+        "uploaded_at"
+      ],
+      "primaryKey": [
+        "node_id",
+        "asset_id"
+      ],
+      "ddl": "CREATE TABLE node_asset (\n    node_id TEXT NOT NULL,\n    asset_id TEXT NOT NULL,\n    hash TEXT NOT NULL,\n    mime_type TEXT NOT NULL,\n    size INTEGER NOT NULL DEFAULT 0,\n    original_name TEXT NOT NULL DEFAULT '',\n    uploaded_at TEXT,\n    PRIMARY KEY (node_id, asset_id)\n)"
+    },
+    {
+      "name": "node_child_order",
+      "columns": [
+        "parent_id",
+        "child_id",
+        "position"
+      ],
+      "primaryKey": [
+        "parent_id",
+        "child_id"
+      ],
+      "ddl": "CREATE TABLE node_child_order (\n    parent_id TEXT NOT NULL,\n    child_id TEXT NOT NULL,\n    position TEXT NOT NULL,\n    PRIMARY KEY (parent_id, child_id)\n)"
+    },
+    {
+      "name": "node_link",
+      "columns": [
+        "id",
+        "workspace_id",
+        "source_id",
+        "target_id",
+        "created_at",
+        "updated_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "ddl": "CREATE TABLE node_link (\n    id TEXT PRIMARY KEY,\n    workspace_id TEXT NOT NULL,\n    source_id TEXT NOT NULL,\n    target_id TEXT NOT NULL,\n    created_at TEXT,\n    updated_at TEXT\n)"
+    },
+    {
+      "name": "node_property",
+      "columns": [
+        "node_id",
+        "property_schema_id",
+        "hlc_physical",
+        "hlc_logical",
+        "actor_id"
+      ],
+      "primaryKey": [
+        "node_id",
+        "property_schema_id"
+      ],
+      "ddl": "CREATE TABLE node_property (\n    node_id TEXT NOT NULL,\n    property_schema_id TEXT NOT NULL,\n    hlc_physical INTEGER NOT NULL DEFAULT 0,\n    hlc_logical INTEGER NOT NULL DEFAULT 0,\n    actor_id TEXT,\n    PRIMARY KEY (node_id, property_schema_id)\n)"
+    },
+    {
+      "name": "node_text_crdt",
+      "columns": [
+        "node_id",
+        "elem_key",
+        "lamport",
+        "replica",
+        "idx",
+        "origin_key",
+        "atom_json",
+        "deleted",
+        "origin_known"
+      ],
+      "primaryKey": [
+        "node_id",
+        "elem_key"
+      ],
+      "ddl": "CREATE TABLE node_text_crdt (\n    node_id TEXT NOT NULL,\n    elem_key TEXT NOT NULL,\n    lamport INTEGER NOT NULL,\n    replica TEXT NOT NULL,\n    idx INTEGER NOT NULL,\n    origin_key TEXT,\n    atom_json TEXT,\n    deleted INTEGER NOT NULL DEFAULT 0,\n    origin_known INTEGER NOT NULL DEFAULT 1,\n    PRIMARY KEY (node_id, elem_key)\n)"
+    },
+    {
+      "name": "node_text_crdt_state",
+      "columns": [
+        "node_id",
+        "lamport",
+        "base_ast",
+        "base_anchors"
+      ],
+      "primaryKey": [
+        "node_id"
+      ],
+      "ddl": "CREATE TABLE node_text_crdt_state (\n    node_id TEXT PRIMARY KEY,\n    lamport INTEGER NOT NULL DEFAULT 0,\n    base_ast TEXT NOT NULL,\n    base_anchors TEXT NOT NULL\n)"
+    },
+    {
+      "name": "property_schema",
+      "columns": [
+        "id",
+        "workspace_id",
+        "name",
+        "type",
+        "multi",
+        "icon",
+        "scope_class_ids",
+        "validation_rules",
+        "options",
+        "target_class_filter",
+        "date_precision",
+        "date_qualified",
+        "number_pad",
+        "number_decimals",
+        "number_rounding",
+        "display",
+        "hide_when_empty",
+        "default_value",
+        "active",
+        "created_at",
+        "updated_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "ddl": "CREATE TABLE property_schema (\n    id TEXT PRIMARY KEY,\n    workspace_id TEXT NOT NULL,\n    name TEXT NOT NULL,\n    type TEXT NOT NULL,\n    multi INTEGER NOT NULL DEFAULT 0,\n    -- The schema's icon: an MDI icon name; NULL = none.\n    icon TEXT,\n    -- The SOLE locality authority:\n    -- a JSON array of class ids, NULL = GLOBAL (any node may carry the\n    -- property). A non-empty list is LOCAL to those classes and their\n    -- extends-ancestors (eligibility walks class_hierarchy, the same closure\n    -- binding resolution uses). RETIRES the display-only scope TEXT column\n    -- (rebuilt away at v24; the live log rewrite is\n    -- scripts/migrate-property-scope.mts). Bindings (class_property rows)\n    -- carry ZERO availability semantics — scope says who MAY carry the\n    -- property; a binding says what a class DOES WITH it.\n    scope_class_ids TEXT,\n    -- Value validation rules, JSON {min?, max?, pattern?};\n    -- NULL = none. min/max apply to number schemas, pattern to\n    -- text/email (apply-time enforcement against the stored type).\n    validation_rules TEXT,\n    options TEXT NOT NULL DEFAULT '[]',\n    target_class_filter TEXT,\n    -- SCHEMA.md \"Dates\": finest granularity a date value may claim\n    -- (year|month|day; NULL = day default) and, for node-typed schemas,\n    -- whether values may carry date qualifiers (metadata startDate/endDate).\n    date_precision TEXT,\n    date_qualified INTEGER,\n    -- SCHEMA.md \"Number formats\": display-only formatting for number\n    -- schemas (values stay exact; these shape render only). number_pad:\n    -- zero-pad the integer part to N digits; number_decimals: digits after\n    -- the point; number_rounding: round|floor|ceil|truncate.\n    number_pad INTEGER,\n    number_decimals INTEGER,\n    number_rounding TEXT,\n    -- The render contracts are PROPERTY-level — display (panel|bullet|inline|pill; NULL = panel) and the\n    -- hide-when-empty flag, wherever the property appears (class-bound\n    -- or not). The readonly flag retired outright at v27: never user configuration (no seed ever carried it),\n    -- clients DERIVE it from the system property list\n    -- (@notees/domain isReadonlyProperty) — the strict schemas reject\n    -- the retired key; the live log rewrite is\n    -- scripts/migrate-drop-schema-readonly.mts.\n    display TEXT,\n    hide_when_empty INTEGER,\n    -- The property's DEFAULT VALUE (-- moved from the class binding to the schema, the Logseq shape): ONE\n    -- global default per property, JSON-encoded, typed per the schema type\n    -- (PC2, validated at apply; node-typed schemas carry JSON null only).\n    -- NULL = no default. The derived-read law: the applier never writes\n    -- property_value rows for it; the effective read derives it.\n    default_value TEXT,\n    active INTEGER NOT NULL DEFAULT 1,\n    created_at TEXT,\n    updated_at TEXT\n)"
+    },
+    {
+      "name": "property_value",
+      "columns": [
+        "id",
+        "node_id",
+        "property_schema_id",
+        "value",
+        "idx",
+        "metadata",
+        "hlc_physical",
+        "hlc_logical",
+        "actor_id"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "ddl": "CREATE TABLE property_value (\n    id TEXT PRIMARY KEY,\n    node_id TEXT NOT NULL,\n    property_schema_id TEXT NOT NULL,\n    value TEXT NOT NULL,\n    idx INTEGER NOT NULL DEFAULT 0,\n    metadata TEXT,\n    hlc_physical INTEGER NOT NULL DEFAULT 0,\n    hlc_logical INTEGER NOT NULL DEFAULT 0,\n    actor_id TEXT\n)"
+    },
+    {
+      "name": "property_value_element_tombstone",
+      "columns": [
+        "element_id",
+        "node_id",
+        "property_schema_id",
+        "hlc_physical",
+        "hlc_logical",
+        "actor_id"
+      ],
+      "primaryKey": [
+        "element_id"
+      ],
+      "ddl": "CREATE TABLE property_value_element_tombstone (\n    element_id TEXT PRIMARY KEY,\n    node_id TEXT NOT NULL,\n    property_schema_id TEXT NOT NULL,\n    hlc_physical INTEGER NOT NULL DEFAULT 0,\n    hlc_logical INTEGER NOT NULL DEFAULT 0,\n    actor_id TEXT\n)"
+    },
+    {
+      "name": "property_value_tombstone",
+      "columns": [
+        "node_id",
+        "property_schema_id",
+        "idx",
+        "hlc_physical",
+        "hlc_logical",
+        "actor_id"
+      ],
+      "primaryKey": [
+        "node_id",
+        "property_schema_id",
+        "idx"
+      ],
+      "ddl": "CREATE TABLE property_value_tombstone (\n    node_id TEXT NOT NULL,\n    property_schema_id TEXT NOT NULL,\n    idx INTEGER NOT NULL DEFAULT 0,\n    hlc_physical INTEGER NOT NULL DEFAULT 0,\n    hlc_logical INTEGER NOT NULL DEFAULT 0,\n    actor_id TEXT,\n    PRIMARY KEY (node_id, property_schema_id, idx)\n)"
+    },
+    {
+      "name": "quarantined_envelope",
+      "columns": [
+        "id",
+        "workspace_id",
+        "op_type",
+        "error",
+        "payload",
+        "quarantined_at",
+        "hlc_physical",
+        "hlc_logical",
+        "actor_id"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "ddl": "CREATE TABLE quarantined_envelope (\n    id TEXT PRIMARY KEY,\n    workspace_id TEXT NOT NULL,\n    op_type TEXT NOT NULL,\n    error TEXT NOT NULL,\n    payload TEXT NOT NULL,\n    quarantined_at TEXT NOT NULL,\n    -- The envelope's LWW stamps (NULL on pre-v39 rows): a drained op\n    -- re-applies with its ORIGINAL winner identity (schema v39).\n    hlc_physical INTEGER,\n    hlc_logical INTEGER,\n    actor_id TEXT\n)"
+    },
+    {
+      "name": "subtree_capability",
+      "columns": [
+        "workspace_id",
+        "key_id",
+        "root_node_id",
+        "role",
+        "hlc_physical",
+        "hlc_logical",
+        "actor_id"
+      ],
+      "primaryKey": [
+        "workspace_id",
+        "key_id"
+      ],
+      "ddl": "CREATE TABLE subtree_capability (\n    workspace_id TEXT NOT NULL,\n    key_id TEXT NOT NULL,\n    root_node_id TEXT NOT NULL,\n    role TEXT NOT NULL CHECK (role IN ('read', 'edit', 'revoked')),\n    hlc_physical INTEGER NOT NULL DEFAULT 0,\n    hlc_logical INTEGER NOT NULL DEFAULT 0,\n    actor_id TEXT,\n    PRIMARY KEY (workspace_id, key_id)\n)"
+    },
+    {
+      "name": "tag_member_set",
+      "columns": [
+        "node_id",
+        "tag_id",
+        "present",
+        "hlc_physical",
+        "hlc_logical",
+        "actor_id"
+      ],
+      "primaryKey": [
+        "node_id",
+        "tag_id"
+      ],
+      "ddl": "CREATE TABLE tag_member_set (\n    node_id TEXT NOT NULL,\n    tag_id TEXT NOT NULL,\n    present INTEGER NOT NULL,\n    hlc_physical INTEGER NOT NULL DEFAULT 0,\n    hlc_logical INTEGER NOT NULL DEFAULT 0,\n    actor_id TEXT,\n    PRIMARY KEY (node_id, tag_id)\n)"
+    },
+    {
+      "name": "trash",
+      "columns": [
+        "node_id",
+        "deleted_at",
+        "is_permanent"
+      ],
+      "primaryKey": [
+        "node_id"
+      ],
+      "ddl": "CREATE TABLE trash (\n    node_id TEXT PRIMARY KEY,\n    deleted_at TEXT NOT NULL,\n    is_permanent INTEGER NOT NULL DEFAULT 0\n)"
+    },
+    {
+      "name": "workspace_feature",
+      "columns": [
+        "workspace_id",
+        "feature",
+        "enabled",
+        "settings",
+        "hlc_physical",
+        "hlc_logical",
+        "actor_id"
+      ],
+      "primaryKey": [
+        "workspace_id",
+        "feature"
+      ],
+      "ddl": "CREATE TABLE workspace_feature (\n    workspace_id TEXT NOT NULL,\n    feature TEXT NOT NULL,\n    enabled INTEGER NOT NULL,\n    settings TEXT,\n    hlc_physical INTEGER NOT NULL DEFAULT 0,\n    hlc_logical INTEGER NOT NULL DEFAULT 0,\n    actor_id TEXT,\n    PRIMARY KEY (workspace_id, feature)\n)"
+    }
+  ]
+}

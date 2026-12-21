@@ -212,12 +212,13 @@ export class HttpTransport implements Transport {
     return new Uint8Array(await response.arrayBuffer());
   }
 
-  async uploadSnapshot(bytes: Uint8Array, upToSeq: number, keyEpoch = 0): Promise<void> {
+  async uploadSnapshot(bytes: Uint8Array, upToSeq: number, keyEpoch = 0, storeSchemaVersion?: number): Promise<void> {
     const params = new URLSearchParams({
       workspaceId: this.workspaceId,
       upToSeq: String(upToSeq),
       keyEpoch: String(keyEpoch),
     });
+    if (storeSchemaVersion !== undefined) params.set("storeSchemaVersion", String(storeSchemaVersion));
     // Transfer-only gzip (no wire change): when CompressionStream exists
     // (browsers, Node 18+) the body crosses gzipped — the server's 512 MiB
     // body cap and the engine's SNAPSHOT_UPLOAD_BODY_LIMIT then bound the
@@ -267,12 +268,13 @@ export class HttpTransport implements Transport {
    * upload is chunked (no Content-Length); the relay reads the body the same
    * either way.
    */
-  async uploadSnapshotStream(upToSeq: number, keyEpoch: number, open: () => ReadableStream<Uint8Array>): Promise<void> {
+  async uploadSnapshotStream(upToSeq: number, keyEpoch: number, open: () => ReadableStream<Uint8Array>, storeSchemaVersion?: number): Promise<void> {
     const params = new URLSearchParams({
       workspaceId: this.workspaceId,
       upToSeq: String(upToSeq),
       keyEpoch: String(keyEpoch),
     });
+    if (storeSchemaVersion !== undefined) params.set("storeSchemaVersion", String(storeSchemaVersion));
     const headers: Record<string, string> = { "Content-Type": "application/octet-stream" };
     let body = open();
     if (typeof (globalThis as { CompressionStream?: unknown }).CompressionStream === "function") {
@@ -320,7 +322,7 @@ export class HttpTransport implements Transport {
    * run the relay's sanity gate, and store the checkpoint. The 201 body
    * mirrors the single PUT.
    */
-  async commitSnapshot(uploadId: string, parts: number, upToSeq: number, keyEpoch = 0): Promise<void> {
+  async commitSnapshot(uploadId: string, parts: number, upToSeq: number, keyEpoch = 0, storeSchemaVersion?: number): Promise<void> {
     const params = new URLSearchParams({
       workspaceId: this.workspaceId,
       upload: uploadId,
@@ -328,6 +330,7 @@ export class HttpTransport implements Transport {
       upToSeq: String(upToSeq),
       keyEpoch: String(keyEpoch),
     });
+    if (storeSchemaVersion !== undefined) params.set("storeSchemaVersion", String(storeSchemaVersion));
     await this.request(`/snapshot/data/commit?${params.toString()}`, { method: "POST" });
   }
 
@@ -628,6 +631,7 @@ export class MemoryRelay {
   private snapshotKeyEpoch = 0;
   private snapshotUpToSeq: number | null = null;
   private snapshotSealed = false;
+  private snapshotStoreSchemaVersion: number | null = null;
   private snapshotCounter = 0;
   private legacyLog: Array<{ seq: number } & LegacyEnvelopeInput> = [];
   private readonly subscribers = new Set<RealtimeHandlers>();
@@ -649,6 +653,7 @@ export class MemoryRelay {
     this.snapshotBytes = null;
     this.snapshotUpToSeq = null;
     this.snapshotSealed = false;
+    this.snapshotStoreSchemaVersion = null;
   }
 
   catchUpLegacy(afterSeq: number, limit = 1000): LegacyCatchUpResponse {
@@ -716,6 +721,7 @@ export class MemoryRelay {
       upToSeq: this.snapshotUpToSeq,
       keyEpoch: this.snapshotKeyEpoch,
       sealed: this.snapshotSealed,
+      storeSchemaVersion: this.snapshotBytes !== null ? this.snapshotStoreSchemaVersion : null,
       oldestSeq: this.log[0]?.seq ?? null,
       prunedEnvelopeCount: this.prunedCount,
       legacyEnvelopeCount: this.legacyLog.length,
@@ -734,12 +740,13 @@ export class MemoryRelay {
   }
 
   /** PUT /snapshot/data: record a client-produced SEALED snapshot covering `upToSeq` under `keyEpoch`. */
-  putSnapshot(bytes: Uint8Array, upToSeq = this.nextSeq - 1, keyEpoch = 0): void {
+  putSnapshot(bytes: Uint8Array, upToSeq = this.nextSeq - 1, keyEpoch = 0, storeSchemaVersion: number | null = 1): void {
     if (bytes.length === 0) throw new Error("MemoryRelay: refusing empty snapshot");
     this.snapshotBytes = Buffer.from(bytes);
     this.snapshotUpToSeq = upToSeq;
     this.snapshotKeyEpoch = keyEpoch;
     this.snapshotSealed = true;
+    this.snapshotStoreSchemaVersion = storeSchemaVersion;
     const legacyMax = this.legacyLog[this.legacyLog.length - 1]?.seq ?? 0;
     if (upToSeq >= legacyMax) this.legacyLog = this.legacyLog.filter((row) => row.seq > upToSeq);
   }
@@ -786,6 +793,7 @@ export class MemoryRelay {
     this.snapshotBytes = null;
     this.snapshotUpToSeq = null;
     this.snapshotSealed = false;
+    this.snapshotStoreSchemaVersion = null;
     if (options.clearLog) {
       this.log = [];
       this.seqById.clear();
@@ -862,16 +870,16 @@ export class MemoryTransport implements Transport {
     return this.relay.getSnapshotData(snapshotId);
   }
 
-  async uploadSnapshot(bytes: Uint8Array, upToSeq: number, keyEpoch = 0): Promise<void> {
-    this.relay.putSnapshot(bytes, upToSeq, keyEpoch);
+  async uploadSnapshot(bytes: Uint8Array, upToSeq: number, keyEpoch = 0, storeSchemaVersion?: number): Promise<void> {
+    this.relay.putSnapshot(bytes, upToSeq, keyEpoch, storeSchemaVersion ?? null);
   }
 
   async uploadSnapshotPart(bytes: Uint8Array, uploadId: string, index: number): Promise<void> {
     this.relay.putSnapshotPart(uploadId, index, bytes);
   }
 
-  async commitSnapshot(uploadId: string, parts: number, upToSeq: number, keyEpoch = 0): Promise<void> {
-    this.relay.putSnapshot(this.relay.commitSnapshotParts(uploadId, parts), upToSeq, keyEpoch);
+  async commitSnapshot(uploadId: string, parts: number, upToSeq: number, keyEpoch = 0, storeSchemaVersion?: number): Promise<void> {
+    this.relay.putSnapshot(this.relay.commitSnapshotParts(uploadId, parts), upToSeq, keyEpoch, storeSchemaVersion ?? null);
   }
 
   subscribe(handlers: RealtimeHandlers): () => void {

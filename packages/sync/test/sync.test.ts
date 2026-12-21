@@ -717,9 +717,9 @@ describe("snapshot upload — the content-verification gate", () => {
     const b = makeDevice(relay, DEVICE_B, () => nowMs);
     let bUploads = 0;
     const realUpload = b.transport.uploadSnapshot.bind(b.transport);
-    b.transport.uploadSnapshot = async (bytes, upToSeq, keyEpoch) => {
+    b.transport.uploadSnapshot = async (bytes, upToSeq, keyEpoch, storeSchemaVersion) => {
       bUploads += 1;
-      return realUpload(bytes, upToSeq, keyEpoch);
+      return realUpload(bytes, upToSeq, keyEpoch, storeSchemaVersion);
     };
     await b.engine.pull();
     expect(b.engine.getCursorSeq()).toBe(5);
@@ -789,9 +789,9 @@ describe("snapshot upload — the verified-rebuild self-heal", () => {
     });
     let uploads = 0;
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, upToSeq, keyEpoch) => {
+    transport.uploadSnapshot = async (bytes, upToSeq, keyEpoch, storeSchemaVersion) => {
       uploads += 1;
-      return realUpload(bytes, upToSeq, keyEpoch);
+      return realUpload(bytes, upToSeq, keyEpoch, storeSchemaVersion);
     };
     return { relay, a, store, transport, engine, phases, uploads: () => uploads, advanceClock: (ms: number) => { nowMs += ms; } };
   }
@@ -923,9 +923,9 @@ describe("snapshot upload — the verified-rebuild self-heal", () => {
     transport.catchUp = realCatchUp;
     let resumedUploads = 0;
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, upToSeq, keyEpoch) => {
+    transport.uploadSnapshot = async (bytes, upToSeq, keyEpoch, storeSchemaVersion) => {
       resumedUploads += 1;
-      return realUpload(bytes, upToSeq, keyEpoch);
+      return realUpload(bytes, upToSeq, keyEpoch, storeSchemaVersion);
     };
     const resumed = new SyncEngine(store, transport, new Clock(DEVICE_B), {
     crypto: testCrypto(),
@@ -1017,9 +1017,9 @@ describe("snapshot self-heal on a pruned relay log", () => {
     });
     const uploads = { count: 0 };
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, upToSeq, keyEpoch) => {
+    transport.uploadSnapshot = async (bytes, upToSeq, keyEpoch, storeSchemaVersion) => {
       uploads.count += 1;
-      return realUpload(bytes, upToSeq, keyEpoch);
+      return realUpload(bytes, upToSeq, keyEpoch, storeSchemaVersion);
     };
     return {
       relay,
@@ -1460,9 +1460,9 @@ describe("snapshot upload — the pre-flight size guard", () => {
     const transport = new MemoryTransport(relay);
     let uploadCalls = 0;
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, upToSeq, keyEpoch) => {
+    transport.uploadSnapshot = async (bytes, upToSeq, keyEpoch, storeSchemaVersion) => {
       uploadCalls++;
-      await realUpload(bytes, upToSeq, keyEpoch);
+      await realUpload(bytes, upToSeq, keyEpoch, storeSchemaVersion);
     };
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
     crypto: testCrypto(),
@@ -1543,9 +1543,9 @@ describe("snapshot upload — the min-interval throttle", () => {
     const transport = new MemoryTransport(relay);
     let uploadCalls = 0;
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, upToSeq, keyEpoch) => {
+    transport.uploadSnapshot = async (bytes, upToSeq, keyEpoch, storeSchemaVersion) => {
       uploadCalls++;
-      await realUpload(bytes, upToSeq, keyEpoch);
+      await realUpload(bytes, upToSeq, keyEpoch, storeSchemaVersion);
     };
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
     crypto: testCrypto(),
@@ -1609,9 +1609,9 @@ describe("snapshot upload — the min-interval throttle", () => {
     const transport = new MemoryTransport(relay);
     let uploadCalls = 0;
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, upToSeq, keyEpoch) => {
+    transport.uploadSnapshot = async (bytes, upToSeq, keyEpoch, storeSchemaVersion) => {
       uploadCalls++;
-      await realUpload(bytes, upToSeq, keyEpoch);
+      await realUpload(bytes, upToSeq, keyEpoch, storeSchemaVersion);
     };
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
     crypto: testCrypto(),
@@ -1711,11 +1711,11 @@ describe("snapshot upload — the 413 honesty", () => {
     // size cliff. Shadow the transport method the way a capped server answers.
     let failWith413 = true;
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, upToSeq, keyEpoch) => {
+    transport.uploadSnapshot = async (bytes, upToSeq, keyEpoch, storeSchemaVersion) => {
       if (failWith413) {
         throw new TransportError("entity_too_large", "Request body is too large", 413);
       }
-      await realUpload(bytes, upToSeq, keyEpoch);
+      await realUpload(bytes, upToSeq, keyEpoch, storeSchemaVersion);
     };
 
     for (const envelope of baseEnvelopes(DEVICE_A)) engine.enqueue(envelope);
@@ -1804,9 +1804,9 @@ describe("snapshot upload — the watermark survives restarts", () => {
   function countingTransport(relay: MemoryRelay, uploads: number[]) {
     const transport = new MemoryTransport(relay);
     const realUpload = transport.uploadSnapshot!.bind(transport);
-    transport.uploadSnapshot = async (bytes, upToSeq, keyEpoch) => {
+    transport.uploadSnapshot = async (bytes, upToSeq, keyEpoch, storeSchemaVersion) => {
       uploads.push(upToSeq);
-      return realUpload(bytes, upToSeq, keyEpoch);
+      return realUpload(bytes, upToSeq, keyEpoch, storeSchemaVersion);
     };
     return transport;
   }
@@ -2236,7 +2236,7 @@ describe("pre-v4 legacy archive migration (zero-touch on any device)", () => {
     const seedStore = new Store();
     seedStore.apply(historical[0]!);
     relay.bumpRestoreEpoch();
-    relay.putSnapshot(await testCrypto().encryptSnapshot(seedStore.snapshot()), 1);
+    relay.putSnapshot(await testCrypto().encryptSnapshot(seedStore.canonicalSnapshot()), 1, 0, 1);
     seedStore.close();
 
     const store = new Store();

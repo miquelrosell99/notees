@@ -158,6 +158,7 @@ export function sqljsBackend(SQL: SqlJsStatic): StoreBackend {
   return {
     ftsModule: "fts4",
     open,
+    openScratch: open,
     restore: (bytes) => new SqlJsDB(new SQL.Database(bytes)),
     reset: open,
   };

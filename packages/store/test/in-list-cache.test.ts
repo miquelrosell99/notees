@@ -32,6 +32,7 @@ function countingBackend(base: StoreBackend, seen: Set<string>): StoreBackend {
   return {
     ftsModule: base.ftsModule,
     open: () => wrapDb(base.open()),
+    openScratch: () => wrapDb(base.openScratch()),
     restore: (bytes) => wrapDb(base.restore(bytes)),
     ...(base.restoreAsync !== undefined
       ? { restoreAsync: async (bytes: Uint8Array) => wrapDb(await base.restoreAsync!(bytes)) }

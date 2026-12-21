@@ -250,10 +250,10 @@ class RelayAppliers {
       case 'tag.unassign':
         return _applyTagUnassign(envelope, payload);
       case 'propertySchema.create':
-        await _applyPropertySchemaCreate(payload);
+        await _applyPropertySchemaCreate(envelope, payload);
         return true;
       case 'propertySchema.update':
-        return _applyPropertySchemaUpdate(payload);
+        return _applyPropertySchemaUpdate(envelope, payload);
       case 'propertySchema.delete':
         await _applyPropertySchemaDelete(payload);
         return true;
@@ -510,7 +510,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
         // a tag add on the convergence carrier re-derives the node's edges
         // even though every other tree side effect stays skipped here
         // (the TS appliers' ruling).
-        await _cache.rebuildEdges(objectId, at: envelope.timestamp);
+        await _cache.rebuildEdges(objectId, at: envelope.timestamp, workspaceId: envelope.workspaceId);
       }
       return false;
     }
@@ -590,7 +590,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     // create re-derives the new node's edges once, after the membership
     // OR-Sets land — content mentions (blocks keep the rich token stream),
     // node-typed property values (none yet on a fresh node), and tag edges.
-    await _cache.rebuildEdges(objectId, at: envelope.timestamp);
+    await _cache.rebuildEdges(objectId, at: envelope.timestamp, workspaceId: envelope.workspaceId);
     return true;
   }
 
@@ -619,7 +619,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
         writeDate: envelope.timestamp,
       ),
     );
-    await _cache.rebuildEdges(objectId, at: envelope.timestamp);
+    await _cache.rebuildEdges(objectId, at: envelope.timestamp, workspaceId: envelope.workspaceId);
     return true;
   }
 
@@ -881,7 +881,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
         }
       }
       if (asserted.isNotEmpty) await _cache.recomputeClassIds(objectId);
-      await _cache.rebuildEdges(objectId, at: envelope.timestamp);
+      await _cache.rebuildEdges(objectId, at: envelope.timestamp, workspaceId: envelope.workspaceId);
     }
     return true;
   }
@@ -1075,11 +1075,11 @@ List<String> _contentClassLinkIds(dynamic tokens) {
         }
       }
       if (deletedIsClass) {
-        await _cache.deleteClass(objectId);
+        await _cache.setClassActive(objectId, false);
       }
       await _cache.recordTrashRoot(
         objectId,
-        deletedAt: DateTime.now().toUtc().toIso8601String(),
+        deletedAt: envelope.timestamp,
       );
       return true;
     }
@@ -1199,7 +1199,9 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     for (final id in toReactivate) {
       final node = await _cache.getByUuid(id);
       if (node != null && node.isArchived) {
-        await _cache.upsert(node.copyWithIsArchived(false));
+        await _cache.upsert(
+          _copyWith(node, isArchived: false, updatedDate: envelope.timestamp),
+        );
       }
     }
     // The registry projection follows a class node row out of the trash
@@ -2276,7 +2278,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     // Replace semantics: the payload array IS the class's full parent set —
     // drop every previous edge, insert the new ones, rebuild the closure.
     await _cache.replaceClassExtends(classId, parentClassIds);
-    await _cache.setClassExtends(classId, parentClassIds);
+    await _cache.setClassExtends(classId, parentClassIds, updatedAt: envelope.timestamp);
     await _cache.rebuildClassHierarchy();
   }
 
@@ -2443,13 +2445,13 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     // Tags project into the edge index (the "tags are links" ruling): the
     // untag re-derives the node's edges — port of the TS appliers' 
     // change (tag.unassign previously re-derived tag_ids only).
-    await _cache.rebuildEdges(objectId, at: envelope.timestamp);
+    await _cache.rebuildEdges(objectId, at: envelope.timestamp, workspaceId: envelope.workspaceId);
     return true;
   }
 
   // --- property schemas -----------------------------------------------------------
 
-  Future<void> _applyPropertySchemaCreate(Map<String, dynamic> payload) async {
+  Future<void> _applyPropertySchemaCreate(OperationEnvelope envelope, Map<String, dynamic> payload) async {
     final propertySchemaId = payload['propertySchemaId'] as String;
     const opType = 'propertySchema.create';
     // PC2 (moved from the binding): the default is
@@ -2476,7 +2478,9 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     await _cache.upsertPropertySchema(
       PropertySchemaRow(
         uuid: propertySchemaId,
-        workspaceId: '', // Workspace is implicit to the local cache.
+        workspaceId: envelope.workspaceId,
+        createdAt: envelope.timestamp,
+        updatedAt: envelope.timestamp,
         name: payload['name'] as String? ?? '',
         type: payload['type'] as String? ?? 'text',
         multi: payload['multi'] == true,
@@ -2519,7 +2523,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     );
   }
 
-  Future<bool> _applyPropertySchemaUpdate(Map<String, dynamic> payload) async {
+  Future<bool> _applyPropertySchemaUpdate(OperationEnvelope envelope, Map<String, dynamic> payload) async {
     final propertySchemaId = payload['propertySchemaId'] as String;
     final existing = await _cache.getPropertySchemaRow(propertySchemaId);
     if (existing == null) {
@@ -2645,6 +2649,8 @@ List<String> _contentClassLinkIds(dynamic tokens) {
         hideWhenEmpty: payload.containsKey('hideWhenEmpty')
             ? (payload['hideWhenEmpty'] as bool?) ?? false
             : existing.hideWhenEmpty,
+        createdAt: existing.createdAt,
+        updatedAt: envelope.timestamp,
       ),
     );
     return true;

@@ -55,6 +55,7 @@ export interface SnapshotRow {
   workspace_id: string;
   key_epoch: number;
   up_to_seq: number;
+  store_schema_version: number | null;
   size: number;
   sealed: number;
   created_at: string;
@@ -86,6 +87,8 @@ export interface RelayStats {
   restoreEpoch: number;
   latestSnapshotSeq: number | null;
   latestSnapshotKeyEpoch: number | null;
+  /** Canonical checkpoint format version (null on pre-canonical checkpoints). */
+  storeSchemaVersion: number | null;
   /** Pre-v4 envelopes archived by the relay migration awaiting client re-checkpoint. */
   legacyEnvelopeCount: number;
 }
@@ -224,6 +227,12 @@ export class RelayStorage {
     }
     if (!assetColumns.has("key_epoch")) {
       this.db.exec("ALTER TABLE asset ADD COLUMN key_epoch INTEGER NOT NULL DEFAULT 0");
+    }
+    const snapshotColumns = new Set(
+      (this.db.pragma('table_info("snapshot")') as { name: string }[]).map((c) => c.name),
+    );
+    if (!snapshotColumns.has("store_schema_version")) {
+      this.db.exec("ALTER TABLE snapshot ADD COLUMN store_schema_version INTEGER");
     }
     // Backfill the first-seq baseline for workspaces that predate workspace_log.
     this.db.exec(
@@ -488,6 +497,7 @@ export class RelayStorage {
     keyEpoch: number,
     upToSeq: number,
     bytes: Buffer,
+    storeSchemaVersion: number | null = null,
   ): void {
     if (bytes.length === 0) {
       throw new SnapshotGuardError("refusing to save an empty snapshot image");
@@ -498,10 +508,10 @@ export class RelayStorage {
     writeFileSync(path, bytes);
     this.db
       .prepare(
-        `INSERT INTO snapshot (id, workspace_id, key_epoch, up_to_seq, size, sealed, created_at)
-         VALUES (?, ?, ?, ?, ?, 1, ?)`,
+        `INSERT INTO snapshot (id, workspace_id, key_epoch, up_to_seq, size, sealed, store_schema_version, created_at)
+         VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
       )
-      .run(snapshotId, workspaceId, keyEpoch, upToSeq, bytes.length, new Date().toISOString());
+      .run(snapshotId, workspaceId, keyEpoch, upToSeq, bytes.length, storeSchemaVersion, new Date().toISOString());
     // A sealed checkpoint covering the archived pre-v4 range supersedes those
     // rows: any member client re-checkpointed the workspace, so every future
     // device bootstraps from this checkpoint instead.
@@ -676,6 +686,7 @@ export class RelayStorage {
       restoreEpoch: this.restoreEpoch(workspaceId),
       latestSnapshotSeq: snap?.up_to_seq ?? null,
       latestSnapshotKeyEpoch: snap?.key_epoch ?? null,
+      storeSchemaVersion: snap?.store_schema_version ?? null,
       legacyEnvelopeCount: this.legacyEnvelopeCount(workspaceId),
     };
   }

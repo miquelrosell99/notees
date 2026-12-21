@@ -143,15 +143,25 @@ publishes only when `verifiedSeq >= cursorSeq`, `quarantined_envelope` is empty,
 in-memory outbox has zero unacknowledged entries (including parked, failed, and
 quarantined entries), `local_op_log` has zero unpushed rows, and the pull generation did
 not just recover cross-batch quarantined ops out of seq order; `prunePushedLocalEnvelopes()`
-runs before serialization so `local_op_log` is empty in the exported image. On restore,
-`SyncEngine` drops any `local_op_log` rows carried by the producer's image and re-persists
-the restoring device's own unpushed intent and local echoes before any post-wipe push
+runs before serialization. Canonical checkpoints (`storeSchemaVersion = 1`) are exported
+via `Store.canonicalSnapshot()` into an isolated `StoreBackend.openScratch()` in-memory
+database (`packages/store/src/canonical-snapshot.ts`): exactly the 28 canonical semantic
+tables (introspected from a freshly migrated DB so the manifest can never drift from
+`schemaSql`) at `PRAGMA user_version = SCHEMA_VERSION`, `app_meta` filtered to
+`workspace:<id>:activeKeyEpoch`, and zero `local_op_log`/`sync_state`/FTS/`node_stats`
+tables (rebuilt on `adopt()`), VACUUMed on the scratch image and uploaded with
+`storeSchemaVersion=1` (single PUT or multipart commit). The relay stores that opaque
+integer in nullable `snapshot.store_schema_version` and serves it on `GET /snapshot` and
+`GET /stats`. On restore, canonical adopters (`store.restoreCanonical` /
+`restoreCanonicalAsync`, used by `@notees/sync`) verify the exact canonical table/column
+manifest, `user_version === SCHEMA_VERSION`, `app_meta` allowlist, and empty
+`quarantined_envelope` on the candidate connection before swapping, re-persist the
+restoring device's own unpushed intent and local echoes, and rebuild `node_stats` + FTS
 (`enqueue`/`enqueueMany` record `local_op_log` inside the engine; HTTP chunk acks and WS
 `ack` frames mark pushed and prune inside the engine as well). Decrypted snapshot bytes
-pass `inspectSnapshotImageHeader` before any store swap: SQLite header magic required and
-`PRAGMA user_version` (header bytes 60–63, big-endian) must be `> 0` and `<= SCHEMA_VERSION`
-(`1..SCHEMA_VERSION`; Flutter also enforces the non-zero/magic check). A refused newer
-snapshot raises `SnapshotCheckpointError` with local store, cursor, and outbox untouched —
+also pass `inspectSnapshotImageHeader` (`user_version === SCHEMA_VERSION` for canonical
+v1), and TS/Flutter clients refuse `storeSchemaVersion == null || storeSchemaVersion !== 1`
+**before downloading the blob**. A refused newersnapshot raises `SnapshotCheckpointError` with local store, cursor, and outbox untouched —
 never an automatic catch-up fallback, because pre-v4 history may live only in the
 checkpoint once `legacy_envelope_v3` rows have been cleared. Explicit recovery on an
 unpruned log is `rebuildFromServer()` (`ignoreSnapshot: true`, which itself refuses on
@@ -570,9 +580,11 @@ VFS caveats, and runs on either writer backend. Costs: ~2× memory (the replica 
 the projection in the WASM heap), double apply CPU, one bootstrap fetch per session.
 
 **Snapshot shortcut.** When the relay's sealed checkpoint covers a higher seq than the
-local cursor (`upToSeq > cursorSeq`), the client downloads and decrypts the SQLite image,
-preflights its header (`inspectSnapshotImageHeader`: SQLite magic, `0 < user_version <=
-SCHEMA_VERSION`), restores it while preserving local unpushed intent and echoes, sets
+local cursor (`upToSeq > cursorSeq`), a canonical-format client first checks
+`meta.storeSchemaVersion === 1` (refusing pre-canonical/unsupported versions before blob
+download), downloads and decrypts the SQLite image,
+preflights its header and canonical table/column manifest (`inspectSnapshotImageHeader` +
+`inspectCanonicalSnapshotDb`), restores it via `restoreCanonicalAsync` while preserving local unpushed intent and echoes, sets
 cursor to `upToSeq` and `verifiedSeq` to 0 (upstream trust), then catches up from there;
 envelope-id dedupe makes the overlap harmless. A refused checkpoint aborts the pull
 fail-loud with local state and cursor untouched. Clients may also *upload* a snapshot
@@ -606,9 +618,10 @@ the sealed checkpoint + tail instead of replaying only the post-prune tail. Unpu
 intent and its local echoes are re-persisted into `local_op_log` immediately after
 `requeueParked` and before the post-rebuild push, so a failed or interrupted push never
 loses local work. Flutter additionally gates checkpoint **publishing** off by
-default (`SyncV2Service.snapshotUploadEnabled`)
-while its checkpoint exporter is non-canonical — outbox push, catch-up pull, realtime
-apply, and manual local rebuilds run identically either way, and Flutter's Settings snapshot
+default (`SyncV2Service.snapshotUploadEnabled`, default `false`) — its canonical
+exporter/importer now round-trips `storeSchemaVersion = 1` (C11-verified against TS),
+and publishing stays default-off until deterministic remote-purity health (`ProjectionHealth`)
+lands — outbox push, catch-up pull, realtimeapply, and manual local rebuilds run identically either way, and Flutter's Settings snapshot
 row reports the paused state honestly instead of claiming an upload. Both
 clients implement the rebuild contract: `@notees/sync` and Flutter `SyncV2Service` (DB v49:
 `LatestSnapshotResponse.isServerLogComplete`, `PrunedRebuildSkippedException`).

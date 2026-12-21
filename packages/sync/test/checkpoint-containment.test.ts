@@ -198,7 +198,7 @@ describe("checkpoint upload purity gate", () => {
     expect(uploadSpy).toHaveBeenCalledTimes(1);
     const opened = await testCrypto().decryptSnapshot(relay.getSnapshotData());
     const imageStore = new Store();
-    imageStore.restore(opened);
+    imageStore.restoreCanonical(opened);
     const imageLocalRows = imageStore.database.prepare("SELECT COUNT(*) AS n FROM local_op_log").get() as { n: number };
     expect(imageLocalRows.n).toBe(0);
     imageStore.close();
@@ -261,7 +261,7 @@ describe("checkpoint upload purity gate", () => {
 });
 
 describe("snapshot restore and rebuild outbox preservation", () => {
-  it("snapshot restore drops producer local_op_log rows and keeps receiver unpushed intent + local echoes", async () => {
+  it("non-canonical snapshot carrying producer local_op_log refuses untouched; canonical snapshot keeps receiver unpushed intent + local echoes", async () => {
     const relay = new MemoryRelay();
     const base = baseLogEnvs();
     relay.ingest(await seal(base));
@@ -271,9 +271,7 @@ describe("snapshot restore and rebuild outbox preservation", () => {
     const producerUnpushed = createNodeEnv(EXTRA_NODE, "producer private draft", 30, "dev-producer");
     producer.apply(producerUnpushed);
     producer.recordLocalEnvelope(producerUnpushed);
-    const sealedSnapshot = await testCrypto().encryptSnapshot(producer.snapshot());
-    relay.putSnapshot(sealedSnapshot, 2, 0);
-    producer.close();
+    relay.putSnapshot(await testCrypto().encryptSnapshot(producer.snapshot()), 2, 0, 1);
 
     const receiver = new Store();
     receiver.applyMany(base);
@@ -284,6 +282,19 @@ describe("snapshot restore and rebuild outbox preservation", () => {
     engine.enqueue(localEdit);
     expect(receiver.unpushedEnvelopeCount()).toBe(2);
 
+    // A whole-DB image carrying producer local_op_log rows violates checkpoint
+    // purity and is refused BEFORE any swap — never silently stripped.
+    await expect(engine.pull()).rejects.toMatchObject({
+      name: "SnapshotCheckpointError",
+      code: "checkpoint_invalid_image",
+    });
+    expect(engine.getCursorSeq()).toBe(0);
+    expect(receiver.getNode(EXTRA_NODE)).toBeUndefined();
+    expect(receiver.unpushedEnvelopeCount()).toBe(2);
+
+    // The producer's canonical image strips local_op_log and restores cleanly.
+    relay.putSnapshot(await testCrypto().encryptSnapshot(producer.canonicalSnapshot()), 2, 0, 1);
+    producer.close();
     await engine.pull();
 
     const unpushedIds = receiver.unpushedEnvelopes().map((raw) => (raw as Envelope).id).sort();
@@ -451,6 +462,42 @@ describe("snapshot image header preflight and epoch wipe guards", () => {
     expect(store.getNode(BASE_NODE)).toBeUndefined();
     expect(store.unpushedEnvelopeCount()).toBe(1);
     store.close();
+  });
+
+  it("pre-canonical (missing), older (0), and newer (2) storeSchemaVersion refuse BEFORE blob download on unpruned and pruned logs", async () => {
+    for (const pruned of [false, true]) {
+      for (const version of [null, 0, 2]) {
+        const relay = new MemoryRelay();
+        relay.ingest(await seal(baseLogEnvs()));
+        if (pruned) relay.pruneUpToSeq(1);
+        const producer = new Store();
+        producer.applyMany(baseLogEnvs());
+        relay.putSnapshot(
+          await testCrypto().encryptSnapshot(producer.canonicalSnapshot()),
+          2,
+          0,
+          version,
+        );
+        producer.close();
+
+        const transport = new MemoryTransport(relay);
+        const downloadSpy = vi.spyOn(transport, "getSnapshotData");
+        const store = new Store();
+        store.apply(createNodeEnv(LOCAL_NODE, "local intact", 77, "dev-local"));
+        store.recordLocalEnvelope(createNodeEnv(EXTRA_NODE, "unpushed intact", 78, "dev-local"));
+        const engine = makeEngine(store, transport);
+
+        await expect(engine.pull()).rejects.toMatchObject({
+          name: "SnapshotCheckpointError",
+          code: "checkpoint_unsupported_schema",
+        });
+        expect(downloadSpy).not.toHaveBeenCalled();
+        expect(engine.getCursorSeq()).toBe(0);
+        expect(titleOf(store, LOCAL_NODE)).toBe("local intact");
+        expect(store.unpushedEnvelopeCount()).toBe(1);
+        store.close();
+      }
+    }
   });
 
   it("preflight rejects user_version above supported SCHEMA_VERSION explicitly", () => {

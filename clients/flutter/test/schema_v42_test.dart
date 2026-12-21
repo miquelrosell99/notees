@@ -111,7 +111,7 @@ void main() {
       expect(row['updated_at'], '2026-11-02T10:00:00.000Z');
     });
 
-    test('a soft delete bumps updated_at (TS parity) and restore leaves it',
+    test('a soft delete bumps updated_at (TS parity) and restore bumps it too',
         () async {
       await appliers.apply(envelope('object.create', page, 10,
           '2026-11-01T09:00:00.000Z', {
@@ -133,8 +133,8 @@ void main() {
       }));
       final restored = await nodeRow(page);
       expect(restored!['is_archived'], 0);
-      // TS restore does NOT bump node.updated_at (only the class registry).
-      expect(restored['updated_at'], '2026-11-03T08:00:00.000Z');
+      // TS applyObjectRestore stamps updated_at on reactivated rows (appliers.ts).
+      expect(restored['updated_at'], '2026-11-03T09:00:00.000Z');
     });
   });
 

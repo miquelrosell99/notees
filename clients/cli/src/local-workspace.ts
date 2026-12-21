@@ -236,6 +236,7 @@ export function durableFileBackend(path: string): StoreBackend {
   return {
     ftsModule: base.ftsModule,
     open: () => base.open(),
+    openScratch: () => base.openScratch(),
     restore(bytes: Uint8Array): SqliteDB {
       const tmpPath = `${path}.restore-${process.pid}-${Date.now()}.tmp`;
       try {

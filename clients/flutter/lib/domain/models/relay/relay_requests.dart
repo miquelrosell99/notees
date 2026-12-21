@@ -99,6 +99,7 @@ class LatestSnapshotResponse {
     this.upToSeq,
     this.keyEpoch = 0,
     this.sealed = false,
+    this.storeSchemaVersion,
     this.oldestSeq,
     this.prunedEnvelopeCount,
     this.legacyEnvelopeCount = 0,
@@ -122,6 +123,9 @@ class LatestSnapshotResponse {
   /// image (a keyed client sealed it); false = a plaintext derived store
   /// (a keyless client upload, or the server's own content-empty image).
   final bool sealed;
+
+  /// Canonical checkpoint format version (`1`); null on pre-canonical checkpoints.
+  final int? storeSchemaVersion;
 
   /// Oldest surviving envelope seq in the workspace log (null when empty).
   /// Optional: older relays omit it. Envelope seqs are server-wide across
@@ -161,6 +165,7 @@ class LatestSnapshotResponse {
         upToSeq: (json['upToSeq'] as num?)?.toInt(),
         keyEpoch: (json['keyEpoch'] as num?)?.toInt() ?? 0,
         sealed: json['sealed'] as bool? ?? false,
+        storeSchemaVersion: (json['storeSchemaVersion'] as num?)?.toInt(),
         oldestSeq: (json['oldestSeq'] as num?)?.toInt(),
         prunedEnvelopeCount: (json['prunedEnvelopeCount'] as num?)?.toInt(),
         legacyEnvelopeCount: (json['legacyEnvelopeCount'] as num?)?.toInt() ?? 0,

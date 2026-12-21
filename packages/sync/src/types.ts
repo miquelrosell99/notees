@@ -40,6 +40,12 @@ export interface SnapshotMeta {
   keyEpoch?: number;
   /** Always true on the v4 relay (every stored checkpoint is client-sealed). */
   sealed: boolean;
+  /**
+   * Canonical checkpoint format version (`1` = canonical semantic image at
+   * `@notees/store` `SCHEMA_VERSION` with device bookkeeping stripped).
+   * Null/undefined = pre-canonical checkpoint — refused before any restore.
+   */
+  storeSchemaVersion?: number | null;
   /** Oldest surviving envelope seq in the workspace log (null when empty). */
   oldestSeq?: number | null;
   /**
@@ -110,13 +116,13 @@ export interface Transport {
    */
   getSnapshotData(snapshotId?: string): Promise<Uint8Array>;
   /** PUT /snapshot/data — upload a client-sealed checkpoint covering `upToSeq` under `keyEpoch`. */
-  uploadSnapshot?(bytes: Uint8Array, upToSeq: number, keyEpoch?: number): Promise<void>;
+  uploadSnapshot?(bytes: Uint8Array, upToSeq: number, keyEpoch?: number, storeSchemaVersion?: number): Promise<void>;
   /** PUT /snapshot/data/part — one chunk of a multipart snapshot upload. */
   uploadSnapshotPart?(bytes: Uint8Array, uploadId: string, index: number): Promise<void>;
   /** POST /snapshot/data/commit — concatenate parts and store the sealed checkpoint. */
-  commitSnapshot?(uploadId: string, parts: number, upToSeq: number, keyEpoch?: number): Promise<void>;
+  commitSnapshot?(uploadId: string, parts: number, upToSeq: number, keyEpoch?: number, storeSchemaVersion?: number): Promise<void>;
   /** Streaming variant of `uploadSnapshot` (OPFS-VFS clients avoid materializing the image). */
-  uploadSnapshotStream?(upToSeq: number, keyEpoch: number, open: () => ReadableStream<Uint8Array>): Promise<void>;
+  uploadSnapshotStream?(upToSeq: number, keyEpoch: number, open: () => ReadableStream<Uint8Array>, storeSchemaVersion?: number): Promise<void>;
   /** POST /api/admin/prune — prune snapshot-covered envelopes past the retention tail (days). */
   pruneLog?(retentionDays: number): Promise<void>;
   /** Optional realtime channel (WIRE.md); HttpTransport implements it over WebSocket. */

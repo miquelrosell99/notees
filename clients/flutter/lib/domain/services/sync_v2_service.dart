@@ -13,6 +13,7 @@ import '../../core/constants/system.dart';
 import '../../core/utils/ast_builder.dart';
 import '../../core/utils/uuid7.dart';
 import '../../data/local/app_database.dart';
+import '../../data/local/canonical_snapshot.dart';
 import '../../data/models/node.dart';
 import '../../data/repositories/node_cache_repository.dart';
 import '../../data/repositories/relay_client.dart';
@@ -88,7 +89,6 @@ class SyncV2Service {
        _snapshotChunkThreshold = snapshotChunkThreshold ?? 48 * 1024 * 1024,
        _snapshotPartSize = snapshotPartSize ?? 64 * 1024 * 1024,
        _snapshotUploadLimit = snapshotUploadLimit ?? 256 * 1024 * 1024,
-       _snapshotCompactThreshold = snapshotCompactThreshold ?? 32 * 1024 * 1024,
        _snapshotSelfHealBehindOps = snapshotSelfHealBehindOps ?? 10000,
        _autoUploadGate = autoUploadGate ?? _allowAutoUpload;
 
@@ -892,6 +892,14 @@ class SyncV2Service {
     // blob is never held whole in RAM beyond the single-shot decrypt's
     // ciphertext + plaintext buffers).
     if (snapshotIsNewer) {
+      if (snapshot.storeSchemaVersion == null ||
+          snapshot.storeSchemaVersion != canonicalSnapshotFormatVersion) {
+        throw SyncV2Exception(
+          'relay snapshot up to seq ${snapshot.upToSeq} refused: '
+          '${snapshot.storeSchemaVersion == null ? 'pre-canonical checkpoint (no storeSchemaVersion)' : 'unsupported storeSchemaVersion ${snapshot.storeSchemaVersion} (supported: $canonicalSnapshotFormatVersion)'} — '
+          'local store, cursor, and outbox left unchanged',
+        );
+      }
       final tempDir = await getTemporaryDirectory();
       final stamp = DateTime.now().millisecondsSinceEpoch;
       final sealedPath = join(tempDir.path, 'notees_snapshot_$stamp.sealed');
@@ -948,7 +956,10 @@ class SyncV2Service {
             // Best-effort; the finally cleanup retries.
           }
 
-          final rejection = await _snapshotImageRejectionReason(plainPath);
+          final rejection = await _snapshotImageRejectionReason(
+            plainPath,
+            snapshot.storeSchemaVersion,
+          );
           if (rejection != null) {
             throw SyncV2Exception(
               'relay snapshot up to seq ${snapshot.upToSeq} refused: $rejection — '
@@ -1136,27 +1147,25 @@ class SyncV2Service {
   /// Preflight a decrypted snapshot SQLite image before restoring: rejects
   /// non-SQLite blobs and unversioned (PRAGMA user_version = 0) partial images
   /// so omitted tables can never silently wipe local semantic rows.
-  Future<String?> _snapshotImageRejectionReason(String plainPath) async {
-    const magic = 'SQLite format 3';
+  Future<String?> _snapshotImageRejectionReason(
+    String plainPath,
+    int? storeSchemaVersion,
+  ) async {
     final raf = await File(plainPath).open();
     try {
       final header = await raf.read(100);
-      if (header.length < 100) {
-        return 'decrypted snapshot is shorter than a SQLite header';
-      }
-      for (var i = 0; i < magic.length; i++) {
-        if (header[i] != magic.codeUnitAt(i)) {
-          return 'decrypted snapshot lacks the SQLite database header magic';
-        }
-      }
-      final userVersion =
-          (header[60] << 24) | (header[61] << 16) | (header[62] << 8) | header[63];
-      if (userVersion == 0) {
-        return 'snapshot image declares user_version = 0 (no canonical store schema version)';
-      }
-      return null;
+      final headerReason = canonicalHeaderRejectionReason(header, storeSchemaVersion);
+      if (headerReason != null) return headerReason;
     } finally {
       await raf.close();
+    }
+    final Database db = await NodeCacheRepository.snapshotDbOpener(plainPath);
+    try {
+      return await verifyCanonicalConnection(db);
+    } catch (error) {
+      return 'cannot read canonical snapshot manifest: $error';
+    } finally {
+      await db.close();
     }
   }
 
@@ -1802,14 +1811,9 @@ class SyncV2Service {
       final buildPath = await _cache.buildV2SnapshotFile(workspaceId);
       if (buildPath == null) return false;
       try {
-        // sync-engine.ts parity: SNAPSHOT_COMPACT_THRESHOLD — a raw image at
-        // ≥32 MiB gets VACUUM-compacted before sealing (the replay's free
-        // pages ride along otherwise). The upload always seals — E2EE is the
-        // only mode; a null key here is the unreachable locked state (the
-        // wire paths throw) and fails loud.
-        if (await File(buildPath).length() >= _snapshotCompactThreshold) {
-          await _cache.compactSnapshotFile(buildPath);
-        }
+        // buildV2SnapshotFile already wrote a VACUUMed canonical image on a
+        // scratch DB. The upload always seals — E2EE is the only mode; a null
+        // key here is the unreachable locked state and fails loud.
         if (_workspaceKey == null) {
           throw StateError(
             'snapshot upload without a workspace key (E2EE is the only mode)',
@@ -1860,6 +1864,7 @@ class SyncV2Service {
             parts: partCount,
             upToSeq: upToSeq,
             keyEpoch: _activeKeyEpoch,
+            storeSchemaVersion: canonicalSnapshotFormatVersion,
           );
           return true;
         }
@@ -1868,6 +1873,7 @@ class SyncV2Service {
           path: wirePath,
           upToSeq: upToSeq,
           keyEpoch: _activeKeyEpoch,
+          storeSchemaVersion: canonicalSnapshotFormatVersion,
         );
         return true;
       } finally {
@@ -1920,11 +1926,6 @@ class SyncV2Service {
   /// above it the upload skips with a warn-once report. Injectable for
   /// tests.
   final int _snapshotUploadLimit;
-
-  /// Raw-image compact threshold (`SNAPSHOT_COMPACT_THRESHOLD` in the TS
-  /// engine, 32 MiB): at or above it the build file gets VACUUM-compacted
-  /// before sealing. Injectable for tests.
-  final int _snapshotCompactThreshold;
 
   /// The network gate for the AUTO upload (sync-engine.ts has no such gate;
   /// this is the plan's mobile extension): the Settings "Wi-Fi only" switch

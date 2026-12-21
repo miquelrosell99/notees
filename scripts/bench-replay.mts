@@ -713,6 +713,7 @@ function instrumentedBackend(base: StoreBackend, instr: Instrumentation): StoreB
   return {
     ftsModule: base.ftsModule,
     open: () => wrapDb(base.open()),
+    openScratch: () => wrapDb(base.openScratch()),
     restore: (bytes) => wrapDb(base.restore(bytes)),
     restoreAsync: base.restoreAsync !== undefined ? async (bytes) => wrapDb(await base.restoreAsync!(bytes)) : undefined,
     snapshotStream: base.snapshotStream?.bind(base),

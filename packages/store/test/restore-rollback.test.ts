@@ -57,6 +57,7 @@ function failingOnceBackend(base: StoreBackend, kind: "restore" | "restoreAsync"
   const backend: StoreBackend = {
     ftsModule: base.ftsModule,
     open: () => base.open(),
+    openScratch: () => base.openScratch(),
     restore: (bytes) => {
       maybeFail("restore");
       return base.restore(bytes);
@@ -130,6 +131,7 @@ describe("Store restore/reset failure rollback", () => {
     const backend: StoreBackend = {
       ftsModule: base.ftsModule,
       open: () => base.open(),
+      openScratch: () => base.openScratch(),
       restore: (bytes) => base.restore(bytes),
       reset: () => base.reset(),
       restoreAsync: async (bytes) => {
@@ -174,6 +176,7 @@ describe("Store restore/reset failure rollback", () => {
     const backend: StoreBackend = {
       ftsModule: base.ftsModule,
       open: () => base.open(),
+      openScratch: () => base.openScratch(),
       restore: (bytes) => {
         const db = base.restore(bytes);
         openedCandidate = db;

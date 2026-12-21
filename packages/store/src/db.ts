@@ -54,6 +54,13 @@ export interface StoreBackend {
   /** Fresh, empty database. Connection pragmas applied; schema NOT migrated. */
   open(): SqliteDB;
   /**
+   * Fresh, isolated IN-MEMORY database that never opens or mutates the
+   * backend's durable file/OPFS storage. Used to build canonical checkpoint
+   * images and introspect the canonical DDL manifest without touching the
+   * live store.
+   */
+  openScratch(): SqliteDB;
+  /**
    * Database initialized from snapshot bytes; NOT migrated (bytes carry user_version).
    * The Store closes its current connection before invoking restore/reset:
    * file-backed backends replace the database file in place, which an OS may

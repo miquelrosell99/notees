@@ -64,6 +64,7 @@ class ContainmentFakeRelay {
   int partCount = 0;
   int commitCount = 0;
   int nextSeq = 0;
+  int? storeSchemaVersion = 1;
 
   Future<void> addRemote(Map<String, dynamic> plain, {int seq = 0}) async {
     final wire = await encryptEnvelope(workspaceKey, OperationEnvelope.fromJson(plain));
@@ -80,6 +81,7 @@ class ContainmentFakeRelay {
         'upToSeq': snapshotBlob != null ? snapshotUpToSeq : null,
         'keyEpoch': 0,
         'sealed': snapshotBlob != null,
+        'storeSchemaVersion': snapshotBlob != null ? storeSchemaVersion : null,
         'prunedEnvelopeCount': prunedEnvelopeCount,
         'oldestSeq': wireLog.isEmpty ? null : (prunedEnvelopeCount > 0 ? oldestSeq : seqs.first),
         'latestSeq': seqs.isEmpty ? 0 : seqs.reduce((a, b) => a > b ? a : b),
@@ -349,7 +351,7 @@ void main() {
       expect(await service.cache.getByUuid(nodeLocal), isNotNull);
     });
 
-    test('buildV2SnapshotFile still produces an unversioned partial image (user_version = 0) that is refused', () async {
+    test('buildV2SnapshotFile produces a canonical v43 image (user_version = 43)', () async {
       final db = await trackedDb();
       final service = SyncV2Service(
         database: db,
@@ -374,7 +376,7 @@ void main() {
       expect(path, isNotNull);
       final bytes = await File(path!).readAsBytes();
       await File(path).delete();
-      expect(bytes.sublist(60, 64), [0, 0, 0, 0]);
+      expect(bytes.sublist(60, 64), [0, 0, 0, 43]);
     });
 
     test('snapshot builder includes property_value_element_tombstone table and rows (missing-DDL regression)', () async {
@@ -434,7 +436,13 @@ void main() {
       final snapPath =
           await NodeCacheRepository(producerDb).buildV2SnapshotFile(workspaceId);
       expect(snapPath, isNotNull);
-      final sealed = await encryptBytes(workspaceKey, await File(snapPath!).readAsBytes());
+      final markerDb = await databaseFactoryFfi.openDatabase(
+        snapPath!,
+        options: OpenDatabaseOptions(singleInstance: false),
+      );
+      await markerDb.execute('PRAGMA user_version = 0');
+      await markerDb.close();
+      final sealed = await encryptBytes(workspaceKey, await File(snapPath).readAsBytes());
       await File(snapPath).delete();
       relay.snapshotBlob = sealed;
       relay.snapshotUpToSeq = 1;

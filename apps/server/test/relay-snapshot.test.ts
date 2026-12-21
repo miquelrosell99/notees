@@ -66,6 +66,7 @@ describe("snapshots", () => {
       upToSeq: null,
       keyEpoch: 0,
       sealed: false,
+      storeSchemaVersion: null,
       oldestSeq: null,
       prunedEnvelopeCount: 0,
       legacyEnvelopeCount: 0,
@@ -117,6 +118,68 @@ describe("snapshots", () => {
     expect(data.statusCode).toBe(200);
     expect(data.headers["content-type"]).toBe("application/octet-stream");
     expect(Buffer.from(data.rawPayload).equals(SNAPSHOT_BYTES)).toBe(true);
+  });
+
+  it("storeSchemaVersion round-trips on single PUT and multipart commit (absent stays null; invalid rejected)", async () => {
+    server = await makeTestServer();
+    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
+
+    const legacy = await putSnapshot(1, 0);
+    expect(legacy.json().storeSchemaVersion).toBeNull();
+
+    const put = await server.app.inject({
+      method: "PUT",
+      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&upToSeq=1&keyEpoch=0&storeSchemaVersion=1`,
+      headers: { "content-type": "application/octet-stream", ...server.authHeaders },
+      payload: SNAPSHOT_BYTES,
+    });
+    expect(put.statusCode).toBe(201);
+    expect(put.json().storeSchemaVersion).toBe(1);
+
+    const meta = await server.app.inject({
+      method: "GET",
+      url: `/api/relay/v2/snapshot?workspaceId=${server.workspaceId}`,
+      headers: server.authHeaders,
+    });
+    expect(meta.json().storeSchemaVersion).toBe(1);
+    const stats = await server.app.inject({
+      method: "GET",
+      url: `/api/relay/v2/stats?workspaceId=${server.workspaceId}`,
+      headers: server.authHeaders,
+    });
+    expect(stats.json().storeSchemaVersion).toBe(1);
+
+    const uploadId = "0192c000-0000-7000-8000-0000000000c9";
+    for (const [index, chunk] of [SNAPSHOT_BYTES.subarray(0, 4), SNAPSHOT_BYTES.subarray(4)].entries()) {
+      const part = await server.app.inject({
+        method: "PUT",
+        url: `/api/relay/v2/snapshot/data/part?workspaceId=${server.workspaceId}&upload=${uploadId}&index=${index}`,
+        headers: { "content-type": "application/octet-stream", ...server.authHeaders },
+        payload: chunk,
+      });
+      expect(part.statusCode).toBe(201);
+    }
+    const commit = await server.app.inject({
+      method: "POST",
+      url: `/api/relay/v2/snapshot/data/commit?workspaceId=${server.workspaceId}&upload=${uploadId}&parts=2&upToSeq=1&keyEpoch=0&storeSchemaVersion=1`,
+      headers: server.authHeaders,
+    });
+    expect(commit.statusCode).toBe(201);
+    expect(commit.json().storeSchemaVersion).toBe(1);
+    const afterCommit = await server.app.inject({
+      method: "GET",
+      url: `/api/relay/v2/snapshot?workspaceId=${server.workspaceId}`,
+      headers: server.authHeaders,
+    });
+    expect(afterCommit.json().storeSchemaVersion).toBe(1);
+
+    const bad = await server.app.inject({
+      method: "PUT",
+      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&upToSeq=1&storeSchemaVersion=0`,
+      headers: { "content-type": "application/octet-stream", ...server.authHeaders },
+      payload: SNAPSHOT_BYTES,
+    });
+    expect(bad.statusCode).toBe(422);
   });
 
   it("every checkpoint is SEALED by construction — the flag round-trips sealed:true (E2EE is the only mode; the sealed query param is retired)", async () => {
@@ -581,6 +644,7 @@ describe("GET /stats", () => {
       restoreEpoch: 0,
       latestSnapshotSeq: null,
       latestSnapshotKeyEpoch: null,
+      storeSchemaVersion: null,
       legacyEnvelopeCount: 0,
     });
   });

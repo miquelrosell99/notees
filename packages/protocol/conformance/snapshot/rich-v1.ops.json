@@ -1,0 +1,358 @@
+{
+  "workspaceId": "0192c000-0000-7000-8000-000000000001",
+  "actorId": "0192c000-0000-7000-8000-0000000000aa",
+  "deviceId": "canonical-rich-fixture",
+  "envelopes": [
+    {
+      "id": "0192c000-0001-7000-8000-000000000001",
+      "hlc": { "physical": 1730000000001, "logical": 0 },
+      "opType": "class.create",
+      "payload": {
+        "classId": "0192c000-0000-7000-8000-0000000000c1",
+        "contentAst": [{ "type": "text", "text": "Genre" }],
+        "icon": "mdiTag"
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000c1"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-000000000002",
+      "hlc": { "physical": 1730000000002, "logical": 0 },
+      "opType": "class.create",
+      "payload": {
+        "classId": "0192c000-0000-7000-8000-0000000000c2",
+        "contentAst": [{ "type": "text", "text": "Book" }],
+        "color": "sky"
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000c2"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-000000000003",
+      "hlc": { "physical": 1730000000003, "logical": 0 },
+      "opType": "class.setExtends",
+      "payload": {
+        "classId": "0192c000-0000-7000-8000-0000000000c2",
+        "parentClassIds": ["0192c000-0000-7000-8000-0000000000c1"]
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000c2", "0192c000-0000-7000-8000-0000000000c1"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-000000000004",
+      "hlc": { "physical": 1730000000004, "logical": 0 },
+      "opType": "propertySchema.create",
+      "payload": {
+        "propertySchemaId": "0192c000-0000-7000-8000-0000000000f1",
+        "name": "isbn",
+        "type": "text",
+        "multi": true,
+        "scopeClassIds": ["0192c000-0000-7000-8000-0000000000c2"]
+      },
+      "affectedNodeIds": []
+    },
+    {
+      "id": "0192c000-0001-7000-8000-000000000005",
+      "hlc": { "physical": 1730000000005, "logical": 0 },
+      "opType": "propertySchema.create",
+      "payload": {
+        "propertySchemaId": "0192c000-0000-7000-8000-0000000000f2",
+        "name": "rating",
+        "type": "select",
+        "options": [
+          { "id": "opt-good", "label": "Good", "color": "teal" },
+          { "id": "opt-great", "label": "Great", "icon": "mdiStar" }
+        ]
+      },
+      "affectedNodeIds": []
+    },
+    {
+      "id": "0192c000-0001-7000-8000-000000000006",
+      "hlc": { "physical": 1730000000006, "logical": 0 },
+      "opType": "class.property.set",
+      "payload": {
+        "classId": "0192c000-0000-7000-8000-0000000000c2",
+        "propertySchemaId": "0192c000-0000-7000-8000-0000000000f1",
+        "pinned": true,
+        "showInNodeRows": true
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000c2"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-000000000007",
+      "hlc": { "physical": 1730000000007, "logical": 0 },
+      "opType": "class.property.set",
+      "payload": {
+        "classId": "0192c000-0000-7000-8000-0000000000c2",
+        "propertySchemaId": "0192c000-0000-7000-8000-0000000000f2",
+        "pinned": false,
+        "showInNodeRows": false
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000c2"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-000000000008",
+      "hlc": { "physical": 1730000000008, "logical": 0 },
+      "opType": "object.create",
+      "payload": {
+        "objectId": "0192c000-0000-7000-8000-0000000000a9",
+        "isEmbedded": false,
+        "contentAst": [{ "type": "text", "text": "favorite" }]
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000a9"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-000000000009",
+      "hlc": { "physical": 1730000000009, "logical": 0 },
+      "opType": "object.create",
+      "payload": {
+        "objectId": "0192c000-0000-7000-8000-0000000000b1",
+        "isEmbedded": false,
+        "classIds": ["0192c000-0000-7000-8000-0000000000c2"],
+        "tagIds": ["0192c000-0000-7000-8000-0000000000a9"],
+        "contentAst": [{ "type": "text", "text": "The Left Hand of Darkness" }]
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000b1"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-00000000000a",
+      "hlc": { "physical": 1730000000010, "logical": 0 },
+      "opType": "object.update",
+      "payload": {
+        "objectId": "0192c000-0000-7000-8000-0000000000b1",
+        "coverAssetId": "0192c000-0000-7000-8000-0000000000a1",
+        "bannerAssetId": "0192c000-0000-7000-8000-0000000000a2",
+        "aliasedNodeId": "0192c000-0000-7000-8000-0000000000a9",
+        "description": "Ursula K. Le Guin, 1969",
+        "listStyle": "numbered",
+        "icon": "mdiBookOpen",
+        "color": "#336699"
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000b1"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-00000000000b",
+      "hlc": { "physical": 1730000000011, "logical": 0 },
+      "opType": "object.create",
+      "payload": {
+        "objectId": "0192c000-0000-7000-8000-0000000000b2",
+        "parentId": "0192c000-0000-7000-8000-0000000000b1",
+        "isEmbedded": true,
+        "contentAst": [
+          { "type": "text", "text": "Notes on " },
+          { "type": "mention", "targetNodeId": "0192c000-0000-7000-8000-0000000000a9" }
+        ]
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000b2", "0192c000-0000-7000-8000-0000000000b1"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-00000000000c",
+      "hlc": { "physical": 1730000000012, "logical": 0 },
+      "opType": "object.text.merge",
+      "payload": {
+        "objectId": "0192c000-0000-7000-8000-0000000000b2",
+        "lamport": 4,
+        "edits": [
+          {
+            "type": "insert",
+            "after": [0, "00000000-0000-0000-0000-000000000000", 9],
+            "atoms": [
+              { "kind": "text", "char": "!", "marks": ["bold"] }
+            ]
+          }
+        ]
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000b2"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-00000000000d",
+      "hlc": { "physical": 1730000000013, "logical": 0 },
+      "opType": "property.set",
+      "payload": {
+        "objectId": "0192c000-0000-7000-8000-0000000000b1",
+        "propertySchemaId": "0192c000-0000-7000-8000-0000000000f1",
+        "elementId": "0192c000-0000-7000-8000-0000000000e1",
+        "idx": 0,
+        "value": "978-0-441-47812-5"
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000b1"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-00000000000e",
+      "hlc": { "physical": 1730000000014, "logical": 0 },
+      "opType": "property.set",
+      "payload": {
+        "objectId": "0192c000-0000-7000-8000-0000000000b1",
+        "propertySchemaId": "0192c000-0000-7000-8000-0000000000f1",
+        "elementId": "0192c000-0000-7000-8000-0000000000e2",
+        "idx": 1,
+        "value": "0-441-47812-7"
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000b1"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-00000000000f",
+      "hlc": { "physical": 1730000000015, "logical": 0 },
+      "opType": "property.unset",
+      "payload": {
+        "objectId": "0192c000-0000-7000-8000-0000000000b1",
+        "propertySchemaId": "0192c000-0000-7000-8000-0000000000f1",
+        "elementId": "0192c000-0000-7000-8000-0000000000e1",
+        "idx": 0
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000b1"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-000000000010",
+      "hlc": { "physical": 1730000000016, "logical": 0 },
+      "opType": "property.unset",
+      "payload": {
+        "objectId": "0192c000-0000-7000-8000-0000000000b1",
+        "propertySchemaId": "0192c000-0000-7000-8000-0000000000f1",
+        "idx": 2
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000b1"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-000000000011",
+      "hlc": { "physical": 1730000000017, "logical": 0 },
+      "opType": "property.assign",
+      "payload": {
+        "objectId": "0192c000-0000-7000-8000-0000000000b1",
+        "propertySchemaId": "0192c000-0000-7000-8000-0000000000f2"
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000b1"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-000000000012",
+      "hlc": { "physical": 1730000000018, "logical": 0 },
+      "opType": "property.set",
+      "payload": {
+        "objectId": "0192c000-0000-7000-8000-0000000000b1",
+        "propertySchemaId": "0192c000-0000-7000-8000-0000000000f2",
+        "value": "opt-great",
+        "idx": 0,
+        "metadata": { "note": "re-read" }
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000b1"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-000000000013",
+      "hlc": { "physical": 1730000000019, "logical": 0 },
+      "opType": "asset.attach",
+      "payload": {
+        "objectId": "0192c000-0000-7000-8000-0000000000b1",
+        "assetId": "0192c000-0000-7000-8000-0000000000a1",
+        "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "mimeType": "image/png",
+        "size": 128,
+        "originalName": "cover.png"
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000b1", "0192c000-0000-7000-8000-0000000000a1"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-000000000014",
+      "hlc": { "physical": 1730000000020, "logical": 0 },
+      "opType": "asset.attach",
+      "payload": {
+        "objectId": "0192c000-0000-7000-8000-0000000000b1",
+        "assetId": "0192c000-0000-7000-8000-0000000000a2",
+        "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "mimeType": "image/jpeg",
+        "size": 256,
+        "originalName": "banner.jpg"
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000b1", "0192c000-0000-7000-8000-0000000000a2"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-000000000015",
+      "hlc": { "physical": 1730000000021, "logical": 0 },
+      "opType": "asset.detach",
+      "payload": {
+        "objectId": "0192c000-0000-7000-8000-0000000000b1",
+        "assetId": "0192c000-0000-7000-8000-0000000000a2"
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000b1"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-000000000016",
+      "hlc": { "physical": 1730000000022, "logical": 0 },
+      "opType": "workspace.feature.set",
+      "payload": {
+        "feature": "tasks",
+        "enabled": false,
+        "settings": { "defaultView": "board" }
+      },
+      "affectedNodeIds": []
+    },
+    {
+      "id": "0192c000-0001-7000-8000-000000000017",
+      "hlc": { "physical": 1730000000023, "logical": 0 },
+      "opType": "external_ref.set",
+      "payload": {
+        "ref": "cal:evt-42",
+        "nodeId": "0192c000-0000-7000-8000-0000000000b1"
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000b1"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-000000000018",
+      "hlc": { "physical": 1730000000024, "logical": 0 },
+      "opType": "object.create",
+      "payload": {
+        "objectId": "0192c000-0000-7000-8000-0000000000d1",
+        "isEmbedded": false,
+        "contentAst": [{ "type": "text", "text": "Trashed parent" }]
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000d1"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-000000000019",
+      "hlc": { "physical": 1730000000025, "logical": 0 },
+      "opType": "object.create",
+      "payload": {
+        "objectId": "0192c000-0000-7000-8000-0000000000d2",
+        "parentId": "0192c000-0000-7000-8000-0000000000d1",
+        "isEmbedded": true,
+        "contentAst": [{ "type": "text", "text": "Trashed child" }]
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000d2", "0192c000-0000-7000-8000-0000000000d1"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-00000000001a",
+      "hlc": { "physical": 1730000000026, "logical": 0 },
+      "opType": "object.delete",
+      "payload": {
+        "objectId": "0192c000-0000-7000-8000-0000000000d1",
+        "permanent": false
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000d1"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-00000000001b",
+      "hlc": { "physical": 1730000000027, "logical": 0 },
+      "opType": "workspace.key.rotate",
+      "payload": {
+        "newEpoch": 1,
+        "reason": "manual"
+      },
+      "affectedNodeIds": []
+    },
+    {
+      "id": "0192c000-0001-7000-8000-00000000001c",
+      "hlc": { "physical": 1730000000028, "logical": 0 },
+      "opType": "object.restore",
+      "payload": {
+        "objectId": "0192c000-0000-7000-8000-0000000000d1"
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000d1"]
+    },
+    {
+      "id": "0192c000-0001-7000-8000-00000000001d",
+      "hlc": { "physical": 1730000000029, "logical": 0 },
+      "opType": "object.delete",
+      "payload": {
+        "objectId": "0192c000-0000-7000-8000-0000000000d2",
+        "permanent": false
+      },
+      "affectedNodeIds": ["0192c000-0000-7000-8000-0000000000d2", "0192c000-0000-7000-8000-0000000000d1"]
+    }
+  ]
+}
