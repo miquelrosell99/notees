@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-21
 
+- **feat(tasks): add scoped recurring occurrence moves.** Recurring task date gestures now offer Only this event / This and following events / All events. A one-day move creates a detached ordinary node without Repeat and excludes the original day; following splits into a continuation carrying the rule and future exdates, with the old series ending at the previous occurrence. Anchor cases and All move the series date directly. Undo restores metadata and permanently removes created copies.
+  - Verification: full `flutter test` green (1,831 tests, including 7 occurrence regressions); `flutter analyze` clean; strict real detach/following/all gestures and journal-undo checks with reviewed phone capture, finishing with `stepFailed=false`.
+  - Files: `lib/{domain/services,features/tasks}`, `test/occurrence_service_test.dart`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/{tasks.md,calendar.md}`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(tasks): add scoped recurring occurrence deletion.** Day-context recurring deletion now asks Only this event / This and following events / All events. One-day exclusions write `exdates`, following truncates at the previous occurrence's `until`, and all moves the series to soft trash. Canonical `{nodeId}` Scheduled values now derive correctly for Today filters and reminders. Other task contexts retain whole-series deletion; every scope offers undo and reconciles occurrence reminders without materializing nodes.
   - Verification: full `flutter test` green (1,828 tests, including 4 occurrence regressions); `flutter analyze` clean; strict real Today swipe dialog covering all three scopes and undo with reviewed phone capture, finishing with `stepFailed=false`.
   - Files: `lib/{domain/services,features/tasks}`, `test/occurrence_service_test.dart`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/{tasks.md,calendar.md}`, `.audits/2026-12-19-flutter-full-parity/`.
