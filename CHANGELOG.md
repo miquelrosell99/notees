@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-21
 
+- **feat(flutter): port shared-space mirror conversion.** The complete forward/reverse converter now carries JSON-durable state, stable private-reference placeholders, support definitions, copied CAS metadata, recursive QueryAST/whiteboards, property lifecycles, duplicate/reflection suppression, source-authoritative deletion, and textSplice/object.text.merge anchors. Rejected input allocates no id and leaves state untouched. Bootstrap, the durable runner, and opening UI remain open.
+  - Verification: full `flutter test` green (1,857 tests, including 10 mirror conversion regressions); `flutter analyze` clean.
+  - Files: `clients/flutter/lib/domain/services/shared_space_mirror.dart`, `clients/flutter/test/shared_space_mirror_test.dart`, `clients/flutter/{AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/sharing.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.
+
 - **feat(flutter): add live public links.** The Share sheet now offers Snapshot and Live with shared lifecycle controls. Live publication reuses or registers X25519-wrapped subtree keys, installs their write capabilities, authors and flushes `workspace.capability.set`, seals deterministic live bundles, and sends one-time fragment-key URLs through native sharing. Existing keys are reused without another registration, and links retain history and revocation.
   - Verification: full `flutter test` green (1,847 tests, including the live publisher regression); `flutter analyze` clean; strict real live creation, native-share, bundle-decryption, and revocation walk with reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
   - Files: `clients/flutter/lib/{data/repositories,domain/services,features/shares}`, `clients/flutter/test/{live_share_publisher_test.dart,shares_bottom_sheet_test.dart}`, `clients/flutter/integration_test/visual_audit_test.dart`, `clients/flutter/{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/sharing.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.
