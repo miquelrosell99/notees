@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-21
 
+- **feat(sync): add the durable shared-space mirror runner.** The single-leader runner now persists mirror state, scope, cursors, queues, rejected inputs, and mode after every mutation. Bootstrap converts before independently keyed submission and is idempotent; live edits flow both directions without reflection, offline work reconnects, reader mode restores, rejected inputs retry, and subscriptions flush automatically. Opening and revocation UI remain open.
+  - Verification: full `flutter test` green (1,866 tests, including 6 runner integration regressions); `flutter analyze` clean.
+  - Files: `lib/domain/services/shared_space_runner.dart`, `test/shared_space_runner_test.dart`, `{AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/sharing.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(sync): add the shared-space bootstrap planner.** Serializable projections now validate duplicate, outside, missing, and parent-order constraints before converting schemas, inheritance/bindings, collections, the ordered subtree and operations, with memberships last. The planner detaches the root, copies destination CAS metadata, replays from JSON, and maps historical input ids to converted snapshots. The durable runner and opening UI remain open.
   - Verification: full `flutter test` green (1,860 tests, including 3 bootstrap regressions); `flutter analyze` clean.
   - Files: `lib/domain/services/shared_space_bootstrap.dart`, `test/shared_space_bootstrap_test.dart`, `{AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/sharing.md`, `.audits/2026-12-19-flutter-full-parity/`.

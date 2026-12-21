@@ -138,7 +138,7 @@ overlay/widget behavior still needs an Android device pass.
 | Public static shares | Sealed HTML + policy + revoke | Native sealed snapshot slice | Shipped in this branch |
 | Live public links | Subtree-key live stream | Native subtree capability + encrypted live bundle + one-time fragment URL | Shipped in this branch |
 | Confidential shares | Password-sealed recipient snapshots | Native scrypt/AES publishing, recipient inbox/open, and revocation | Shipped in this branch |
-| Shared spaces | Isolated mirror | Full converter + serializable bootstrap planner; durable runner and opening UI open | Conversion and planning shipped in this branch |
+| Shared spaces | Isolated mirror | Full converter, bootstrap planner, and durable single-leader runner; opening and revocation UI open | Runner shipped in this branch |
 | Ephemeral presence | Memory-only peer carets | Inline block chips, app-bar count, selection/caret publishing, stale expiry, and blur/dispose cleanup | Shipped in this branch |
 | Shares hub/inbox | All kinds + audit + incoming | Per-node static-link sheet only | Open |
 | Import | JSON/Markdown/Logseq/vCard/table | Source resolver only | Large gap |
@@ -917,6 +917,16 @@ overlay/widget behavior still needs an Android device pass.
   projection from JSON, and maps historical input ids to converted content
   snapshots. Three regressions pin valid ordering, invalid projections, and
   historical mappings. The durable runner and opening UI remain open.
+
+- The durable single-leader runner persists mirror state, scope, cursors,
+  incoming/outgoing queues, rejected inputs, and mode after every mutation.
+  Bootstrap persists converted operations before independently keyed target
+  submission, submits only after acceptance, and is idempotent. Live flows
+  convert both directions without reflection, keep offline work for reconnect,
+  restore reader mode, record/retry rejected input, and flush automatically on
+  subscriptions. Six integration regressions cover independent encryption,
+  idempotence, bidirectional edits, reconnects, restored mode, rejection retry,
+  and automatic start/stop. Opening and revocation UI remain open.
 
 ## Live public sharing continuation
 
