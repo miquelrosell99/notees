@@ -149,6 +149,28 @@ describe("object.text.merge — RGA sequence CRDT", () => {
     expect(JSON.parse(store.getNode(nodeId)!.content)).toEqual(nextAst);
     const afterKeys = (store.database.prepare("SELECT elem_key FROM node_text_crdt WHERE node_id = ?").all(nodeId) as Array<{ elem_key: string }>).map((r) => r.elem_key);
     expect(afterKeys).toEqual(beforeKeys);
+
+    // Second merge removes bold on part of the range — diffing must read effective marks, not atom_json insert-time marks.
+    const roundTwoAst: ContentAst = [
+      { type: "text", text: "he" },
+      { type: "text", text: "llo", marks: ["bold", { type: "link", href: "https://example.com" }] },
+      { type: "text", text: " world" },
+    ];
+    const second = buildStoredTextMergeEdits(store.database, nodeId, nextAst, roundTwoAst);
+    store.apply(newEnvelope({
+      workspaceId: WS, actorId: ACTOR, deviceId: "a",
+      hlc: { physical: 3000, logical: 0 }, opType: "object.text.merge",
+      payload: { objectId: nodeId, lamport: second.lamport, edits: second.edits },
+    }));
+    expect(JSON.parse(store.getNode(nodeId)!.content)).toEqual(roundTwoAst);
+    const thirdAst: ContentAst = [{ type: "text", text: "hello world" }];
+    const third = buildStoredTextMergeEdits(store.database, nodeId, roundTwoAst, thirdAst);
+    store.apply(newEnvelope({
+      workspaceId: WS, actorId: ACTOR, deviceId: "a",
+      hlc: { physical: 4000, logical: 0 }, opType: "object.text.merge",
+      payload: { objectId: nodeId, lamport: third.lamport, edits: third.edits },
+    }));
+    expect(JSON.parse(store.getNode(nodeId)!.content)).toEqual(thirdAst);
     store.close();
   });
 

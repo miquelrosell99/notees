@@ -12,7 +12,7 @@ import 'canonical_manifest_v1.dart';
 /// (embedded as [canonicalManifestV1Base64]; `test/canonical_snapshot_test.dart`
 /// asserts byte-equality with the monorepo file).
 const int canonicalSnapshotFormatVersion = 1;
-const int canonicalStoreSchemaVersion = 43;
+const int canonicalStoreSchemaVersion = 44;
 
 String get canonicalManifestV1Json => utf8.decode(base64Decode(canonicalManifestV1Base64));
 

@@ -159,6 +159,13 @@ export function diffMarkOps(from: readonly TextMark[] | undefined, to: readonly 
   return ops;
 }
 
+/** Atom with its current LWW mark registers resolved (what callers comparing live text must diff against). */
+export function effectiveAtomOf(el: TextElement): TextAtom {
+  if (el.atom.kind !== "text") return el.atom;
+  const marks = effectiveTextMarks(el.atom.marks, el.markRegs);
+  return { kind: "text", char: el.atom.char, ...(marks !== undefined ? { marks } : {}) };
+}
+
 /** Apply a `mark` edit's ops + any queued pending registers to one element under strict per-key LWW. */
 export function applyMarkRegistersToElement(el: TextElement, ops: readonly MarkEditOp[], version: MarkVersion): void {
   if (el.atom.kind !== "text") return;
@@ -457,14 +464,14 @@ export function buildTextSplice(state: TextCrdtState, nextAst: ContentAst): Text
   const nextAtoms = contentAstToAtoms(nextAst);
 
   let prefix = 0;
-  while (prefix < live.length && prefix < nextAtoms.length && sameAtom(live[prefix]!.atom, nextAtoms[prefix]!)) {
+  while (prefix < live.length && prefix < nextAtoms.length && sameAtom(effectiveAtomOf(live[prefix]!), nextAtoms[prefix]!)) {
     prefix += 1;
   }
   let suffix = 0;
   while (
     suffix < live.length - prefix &&
     suffix < nextAtoms.length - prefix &&
-    sameAtom(live[live.length - 1 - suffix]!.atom, nextAtoms[nextAtoms.length - 1 - suffix]!)
+    sameAtom(effectiveAtomOf(live[live.length - 1 - suffix]!), nextAtoms[nextAtoms.length - 1 - suffix]!)
   ) {
     suffix += 1;
   }
@@ -490,14 +497,14 @@ export function buildTextMergeEdits(
   const nextAtoms = contentAstToAtoms(nextAst);
 
   let prefix = 0;
-  while (prefix < live.length && prefix < nextAtoms.length && sameAtom(live[prefix]!.atom, nextAtoms[prefix]!)) {
+  while (prefix < live.length && prefix < nextAtoms.length && sameAtom(effectiveAtomOf(live[prefix]!), nextAtoms[prefix]!)) {
     prefix += 1;
   }
   let suffix = 0;
   while (
     suffix < live.length - prefix &&
     suffix < nextAtoms.length - prefix &&
-    sameAtom(live[live.length - 1 - suffix]!.atom, nextAtoms[nextAtoms.length - 1 - suffix]!)
+    sameAtom(effectiveAtomOf(live[live.length - 1 - suffix]!), nextAtoms[nextAtoms.length - 1 - suffix]!)
   ) {
     suffix += 1;
   }
@@ -515,7 +522,7 @@ export function buildTextMergeEdits(
     pendingOps = null;
   };
   while (paired < removed.length && paired < inserted.length) {
-    const fromAtom = removed[paired]!.atom;
+    const fromAtom = effectiveAtomOf(removed[paired]!);
     const toAtom = inserted[paired]!;
     if (!sameAtomContent(fromAtom, toAtom) || fromAtom.kind !== "text" || toAtom.kind !== "text") {
       flushMarks();

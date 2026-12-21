@@ -13,6 +13,7 @@
 import {
   applyMarkRegistersToElement,
   compareMarkVersions,
+  effectiveAtomOf,
   contentAstToAtoms,
   diffMarkOps,
   elementKey,
@@ -331,14 +332,14 @@ export function buildStoredTextSplice(
   const nextAtoms = contentAstToAtoms(nextAst);
 
   let prefix = 0;
-  while (prefix < live.length && prefix < nextAtoms.length && sameAtom(live[prefix]!.atom, nextAtoms[prefix]!)) {
+  while (prefix < live.length && prefix < nextAtoms.length && sameAtom(effectiveAtomOf(live[prefix]!), nextAtoms[prefix]!)) {
     prefix += 1;
   }
   let suffix = 0;
   while (
     suffix < live.length - prefix &&
     suffix < nextAtoms.length - prefix &&
-    sameAtom(live[live.length - 1 - suffix]!.atom, nextAtoms[nextAtoms.length - 1 - suffix]!)
+    sameAtom(effectiveAtomOf(live[live.length - 1 - suffix]!), nextAtoms[nextAtoms.length - 1 - suffix]!)
   ) {
     suffix += 1;
   }
@@ -363,14 +364,14 @@ export function buildStoredTextMergeEdits(
   const nextAtoms = contentAstToAtoms(nextAst);
 
   let prefix = 0;
-  while (prefix < live.length && prefix < nextAtoms.length && sameAtom(live[prefix]!.atom, nextAtoms[prefix]!)) {
+  while (prefix < live.length && prefix < nextAtoms.length && sameAtom(effectiveAtomOf(live[prefix]!), nextAtoms[prefix]!)) {
     prefix += 1;
   }
   let suffix = 0;
   while (
     suffix < live.length - prefix &&
     suffix < nextAtoms.length - prefix &&
-    sameAtom(live[live.length - 1 - suffix]!.atom, nextAtoms[nextAtoms.length - 1 - suffix]!)
+    sameAtom(effectiveAtomOf(live[live.length - 1 - suffix]!), nextAtoms[nextAtoms.length - 1 - suffix]!)
   ) {
     suffix += 1;
   }
@@ -388,7 +389,7 @@ export function buildStoredTextMergeEdits(
     pendingOps = null;
   };
   while (paired < removed.length && paired < inserted.length) {
-    const fromAtom = removed[paired]!.atom;
+    const fromAtom = effectiveAtomOf(removed[paired]!);
     const toAtom = inserted[paired]!;
     if (!sameAtomContent(fromAtom, toAtom) || fromAtom.kind !== "text" || toAtom.kind !== "text") {
       flushMarks();

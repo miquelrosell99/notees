@@ -351,7 +351,7 @@ void main() {
       expect(await service.cache.getByUuid(nodeLocal), isNotNull);
     });
 
-    test('buildV2SnapshotFile produces a canonical v43 image (user_version = 43)', () async {
+    test('buildV2SnapshotFile produces a canonical v44 image (user_version = 44)', () async {
       final db = await trackedDb();
       final service = SyncV2Service(
         database: db,
@@ -376,7 +376,7 @@ void main() {
       expect(path, isNotNull);
       final bytes = await File(path!).readAsBytes();
       await File(path).delete();
-      expect(bytes.sublist(60, 64), [0, 0, 0, 43]);
+      expect(bytes.sublist(60, 64), [0, 0, 0, 44]);
     });
 
     test('snapshot builder includes property_value_element_tombstone table and rows (missing-DDL regression)', () async {
@@ -509,7 +509,7 @@ void main() {
         snapPath!,
         options: OpenDatabaseOptions(singleInstance: false),
       );
-      await markerDb.execute('PRAGMA user_version = 43');
+      await markerDb.execute('PRAGMA user_version = 44');
       await markerDb.close();
       relay.snapshotBlob = await encryptBytes(workspaceKey, await File(snapPath).readAsBytes());
       relay.snapshotUpToSeq = 1;

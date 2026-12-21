@@ -186,7 +186,7 @@ void main() {
             plain[60] = 0;
             plain[61] = 0;
             plain[62] = 0;
-            plain[63] = 43;
+            plain[63] = 44;
             relay.snapshotBlob = await encryptBytes(relay.sealKey, plain);
             relay.snapshotUpToSeq =
                 (options.queryParameters['upToSeq'] as int?) ?? 0;

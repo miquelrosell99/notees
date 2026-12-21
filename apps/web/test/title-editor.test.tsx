@@ -201,7 +201,7 @@ describe("page title row", () => {
     expect(client.getNode(pageId)!.isActive).toBe(true);
   });
 
-  it("typing a URL through the slash Add URL flow authors linked markdown prose (no modal)", async () => {
+  it("typing a URL through the slash Add URL flow authors a semantic link mark (no modal)", async () => {
     const client = await seedClient();
     const pageId = await client.createObject({
       isEmbedded: false,
@@ -220,7 +220,8 @@ describe("page title row", () => {
     // run into the abutting title run (edit-apply's text-merge invariant).
     expect(screen.queryByRole("dialog", { name: "Edit Link" })).toBeNull();
     expect(client.getNode(pageId)!.contentAst).toEqual([
-      { type: "text", text: "Reading list [https://example.com](https://example.com)" },
+      { type: "text", text: "Reading list " },
+      { type: "text", text: "https://example.com", marks: [{ type: "link", href: "https://example.com" }] },
     ]);
     // Blur returns the row to display mode (the body-block contract,
     // unchanged)…

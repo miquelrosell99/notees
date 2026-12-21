@@ -196,7 +196,7 @@ describe("slash trigger popup", () => {
     expect(editor.textContent).toBe("\nab");
   });
 
-  it("Add URL strips the trigger and authors linked markdown prose (no modal)", async () => {
+  it("Add URL strips the trigger and authors a semantic link mark (no modal)", async () => {
     const client = await seedClient();
     const pageId = await client.createObject({ isEmbedded: false, name: "Home" });
     const blockId = await client.createObject({ parentId: pageId, contentAst: [] });
@@ -211,7 +211,7 @@ describe("slash trigger popup", () => {
     // at the caret.
     expect(screen.queryByRole("dialog", { name: "Edit Link" })).toBeNull();
     expect(client.getNode(blockId)?.contentAst).toEqual([
-      { type: "text", text: "[https://example.com](https://example.com)" },
+      { type: "text", text: "https://example.com", marks: [{ type: "link", href: "https://example.com" }] },
     ]);
     // Read mode renders the markdown span as a plain hyperlink (no chip chrome).
     fireEvent.blur(editor);
