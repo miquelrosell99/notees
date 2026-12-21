@@ -138,7 +138,7 @@ overlay/widget behavior still needs an Android device pass.
 | Public static shares | Sealed HTML + policy + revoke | Native sealed snapshot slice | Shipped in this branch |
 | Live public links | Subtree-key live stream | Native subtree capability + encrypted live bundle + one-time fragment URL | Shipped in this branch |
 | Confidential shares | Password-sealed recipient snapshots | Native scrypt/AES publishing, recipient inbox/open, and revocation | Shipped in this branch |
-| Shared spaces | Isolated mirror | Sync RGA | Open |
+| Shared spaces | Isolated mirror | Full forward/reverse mirror converter with durable state; bootstrap and runner UI open | Conversion shipped in this branch |
 | Ephemeral presence | Memory-only peer carets | Inline block chips, app-bar count, selection/caret publishing, stale expiry, and blur/dispose cleanup | Shipped in this branch |
 | Shares hub/inbox | All kinds + audit + incoming | Per-node static-link sheet only | Open |
 | Import | JSON/Markdown/Logseq/vCard/table | Source resolver only | Large gap |
@@ -893,6 +893,22 @@ overlay/widget behavior still needs an Android device pass.
   `captures/after-occurrence-move/02s2-occurrence-move.png` shows the move
   choices without clipping. Reviewed `captures/after-agenda/02t1-agenda.png`
   shows grouped occurrences and completion styling without clipping.
+
+## Shared-space mirror conversion continuation
+
+- Flutter now ports the complete forward/reverse mirror converter with
+  JSON-durable state. It remaps private node/class/schema/collection/asset
+  references through stable placeholders, handles copied CAS metadata,
+  recursive QueryAST and whiteboards, property values and support definitions,
+  and chained textSplice/object.text.merge anchors. Duplicate retries and
+  reflection are suppressed, reverse creates cannot capture private nodes,
+  support definitions and deletion stay source-authoritative, and rejected
+  input allocates no id and leaves durable state untouched.
+- Ten regression groups cover identity/attribution, durable retries and both
+  reflection directions, root/scope escapes, reference redaction/restoration,
+  property/schema lifecycles, QueryAST, copied assets, deletion authority,
+  allocator failures, and CRDT anchors. This is the conversion foundation only;
+  shared-space bootstrap, the durable runner, and opening UI remain open.
 
 ## Live public sharing continuation
 
