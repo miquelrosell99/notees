@@ -1,10 +1,23 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
+import { contentAstSchema, type ContentAst, type TextMark } from "@notees/protocol";
 
 import {
+  applyMark,
+  decodeInlineMarkdown,
+  encodeInlineMarkdown,
+  flattenAstToMarkdown,
+  normalizeAst,
   normalizeExternalHref,
   normalizeTextMarks,
+  removeMark,
+  resolveInsertionMarks,
   sameMarks,
   sameTextMark,
+  updateLink,
 } from "../src/index.js";
 
 describe("normalizeExternalHref", () => {
@@ -81,4 +94,75 @@ describe("parameterized text marks", () => {
     ]);
     expect(normalizeTextMarks([])).toBeUndefined();
   });
+});
+
+interface CodecVector {
+  name: string;
+  markdown: string;
+  encodedMarkdown?: string;
+  ast: ContentAst;
+  plain: string;
+}
+
+const codecFixture = JSON.parse(
+  readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../protocol/fixtures/rich-text-marks.json"), "utf8"),
+) as {
+  vectors: CodecVector[];
+  verbLoweringVectors: Array<{ name: string; markdown: string; ast: ContentAst }>;
+  boundaryVectors: Array<{ name: string; ast: ContentAst; pos: number; options: { storedLinkExit?: boolean; isPaste?: boolean }; expectedMarks: TextMark[] }>;
+};
+
+describe("canonical Markdown interchange codec (rich-text-marks.json)", () => {
+  for (const vector of codecFixture.vectors) {
+    it(`round-trips ${vector.name}`, () => {
+      const parsed = contentAstSchema.parse(vector.ast);
+      const expectedMarkdown = vector.encodedMarkdown ?? vector.markdown;
+      expect(decodeInlineMarkdown(vector.markdown)).toEqual(parsed);
+      expect(encodeInlineMarkdown(parsed)).toBe(expectedMarkdown);
+      expect(decodeInlineMarkdown(expectedMarkdown)).toEqual(normalizeAst(parsed));
+      expect(flattenAstToMarkdown(parsed)).toBe(vector.plain);
+    });
+  }
+
+  it("lowers verb marks to the canonical Markdown verb convention", () => {
+    for (const vector of codecFixture.verbLoweringVectors) {
+      expect(encodeInlineMarkdown(contentAstSchema.parse(vector.ast))).toBe(vector.markdown);
+    }
+    expect(encodeInlineMarkdown([{ type: "text", text: "claim", marks: [{ type: "verb", verb: "supports" }] }])).toBe("**supports** claim");
+  });
+
+  it("applying and removing a link mark across a formatted range never severs formatting", () => {
+    const base: ContentAst = [{ type: "text", text: "the API docs", marks: ["bold"] }];
+    const linked = applyMark(base, 4, 12, { type: "link", href: "https://example.com/api" });
+    expect(linked).toEqual([
+      { type: "text", text: "the ", marks: ["bold"] },
+      { type: "text", text: "API docs", marks: ["bold", { type: "link", href: "https://example.com/api" }] },
+    ]);
+    expect(encodeInlineMarkdown(linked)).toBe("**the** [**API docs**](https://example.com/api)");
+
+    const updated = updateLink(linked, 4, 7, "https://example.com/v2");
+    expect(updated.ok).toBe(true);
+    if (updated.ok) {
+      expect(encodeInlineMarkdown(updated.ast)).toBe("**the** [**API**](https://example.com/v2)[ **docs**](https://example.com/api)");
+    }
+
+    const cleared = removeMark(linked, 4, 12, "link");
+    expect(cleared).toEqual(base);
+  });
+
+  it("refuses unsafe authored URLs and clears links with null", () => {
+    const ast: ContentAst = [{ type: "text", text: "site" }];
+    expect(updateLink(ast, 0, 4, "javascript:alert(1)").ok).toBe(false);
+    const linked = updateLink(ast, 0, 4, " https://example.com ");
+    expect(linked.ok).toBe(true);
+    if (linked.ok) {
+      expect(updateLink(linked.ast, 0, 4, null)).toEqual({ ok: true, ast });
+    }
+  });
+
+  for (const vector of codecFixture.boundaryVectors) {
+    it(`insertion boundary: ${vector.name}`, () => {
+      expect(resolveInsertionMarks(vector.ast, vector.pos, vector.options)).toEqual(vector.expectedMarks);
+    });
+  }
 });

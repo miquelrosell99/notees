@@ -23,5 +23,8 @@ export * from "./system-seed-envelopes.js";
 export * from "./seed-sweep.js";
 export * from "./shared-space-mirror.js";
 export * from "./text-crdt.js";
+export * from "./rich-text/ast.js";
 export * from "./rich-text/links.js";
 export * from "./rich-text/marks.js";
+export * from "./rich-text/markdown-codec.js";
+export * from "./rich-text/mark-operations.js";

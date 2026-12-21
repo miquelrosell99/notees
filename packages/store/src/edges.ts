@@ -189,6 +189,22 @@ export function deriveDesiredEdges(db: StoreDatabase, nodeId: string): DesiredEd
             ? null
             : JSON.stringify({ ...(metadata ? (JSON.parse(metadata) as object) : {}), ...(text !== null ? { text } : {}) });
         desired.push({ targetId: null, type: "typed_link", verb, metadata: fullMetadata });
+      } else if (t.type === "text" && Array.isArray(t.marks)) {
+        for (const mark of t.marks) {
+          if (typeof mark !== "object" || mark === null || (mark as { type?: unknown }).type !== "verb") continue;
+          const verbMark = mark as { verb?: unknown; metadata?: unknown };
+          const verb =
+            typeof verbMark.verb === "string"
+              ? verbMark.verb
+              : typeof verbMark.verb === "object" && verbMark.verb !== null && "propertySchemaId" in verbMark.verb
+                ? String((verbMark.verb as { propertySchemaId: unknown }).propertySchemaId)
+                : null;
+          const fullMetadata = JSON.stringify({
+            ...(typeof verbMark.metadata === "object" && verbMark.metadata !== null ? verbMark.metadata : {}),
+            ...(typeof t.text === "string" ? { text: t.text } : {}),
+          });
+          desired.push({ targetId: null, type: "typed_link", verb, metadata: fullMetadata });
+        }
       } else if (t.type === "quote" && Array.isArray(t.children)) {
         walk(t.children);
       } else if (t.type === "heading" && Array.isArray(t.children)) {

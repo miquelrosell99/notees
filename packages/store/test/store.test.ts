@@ -670,6 +670,18 @@ describe.each(adapters)("$name", ({ makeBackend, name }) => {
       expect(mention?.target_id).toBe(NODE_BOOK);
     });
 
+    it("derives a typed_link edge from a semantic verb mark on a text run (rich-text-marks fixture)", async () => {
+      const store = baseStoreWithBlock();
+      store.applyMany(await loadFixture("rich-text-marks.json"));
+      const source = "0192a000-0000-7000-8000-000000000e92";
+      const edge = store.database
+        .prepare("SELECT * FROM edge WHERE source_id = ? AND type = 'typed_link'")
+        .get(source) as Record<string, unknown>;
+      expect(edge).toBeDefined();
+      expect(edge.verb).toBe("0192a000-0000-7000-8000-000000000e93");
+      expect(JSON.parse(edge.metadata as string)).toMatchObject({ locator: "p. 42", candidateSpans: ["tok_1"], text: "contradicts" });
+    });
+
     it("mines the mention token's manual isEmbedded into the edge column (default false, toggle in place)", () => {
       const store = makeStore();
       const target = "0192a000-0000-7000-8000-0000000000e9";

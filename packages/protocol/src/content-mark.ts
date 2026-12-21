@@ -294,13 +294,24 @@ export const contentAstSchema = z.array(contentTokenSchema);
 
 export function extractTypedLinkMarks(ast: ContentAst) {
   const marks: z.infer<typeof typedLinkMarkSchema>[] = [];
-  for (const token of ast) {
-    if (token.type === "typed_link") marks.push(token);
-    else if (token.type === "quote") {
-      for (const child of token.children) {
-        if (child.type === "typed_link") marks.push(child);
+  const visit = (token: ContentToken | InlineToken): void => {
+    if (token.type === "typed_link") {
+      marks.push(token);
+    } else if (token.type === "text") {
+      for (const mark of token.marks ?? []) {
+        if (typeof mark === "object" && mark.type === "verb") {
+          marks.push({
+            type: "typed_link",
+            verb: mark.verb,
+            text: token.text,
+            ...(mark.metadata !== undefined ? { metadata: mark.metadata } : {}),
+          });
+        }
       }
+    } else if (token.type === "quote" || token.type === "heading") {
+      for (const child of token.children) visit(child);
     }
-  }
+  };
+  for (const token of ast) visit(token);
   return marks;
 }
