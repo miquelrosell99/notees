@@ -76,7 +76,7 @@ function mention(target: string, isEmbedded = false): Record<string, unknown> {
 }
 
 function typedLink(verb: string, text: string, candidateSpans: string[]): Record<string, unknown> {
-  return { type: "typed_link", verb, text, metadata: { candidateSpans } };
+  return { type: "text", text, marks: [{ type: "verb", verb, metadata: { candidateSpans } }] };
 }
 
 /** Apply envelopes to a fresh in-memory store. */

@@ -126,16 +126,11 @@ describe("token → markdown mapping", () => {
 
   it("renders typed links as **verb** text with locator, resolving bound schema verbs", () => {
     const node = page("aaaaaaaa-0000-4000-8000-000000000005", "links", [
-      { type: "typed_link", verb: "cites", text: "Le Guin", metadata: { locator: "p. 42" } },
+      { type: "text", text: "Le Guin", marks: [{ type: "verb", verb: "cites", metadata: { locator: "p. 42" } }] },
       { type: "text", text: " and " },
-      {
-        type: "typed_link",
-        verb: { propertySchemaId: PUBLISHED_SCHEMA_ID },
-        text: "1962",
-        metadata: { locator: "ch. 3" },
-      },
+      { type: "text", text: "1962", marks: [{ type: "verb", verb: { propertySchemaId: PUBLISHED_SCHEMA_ID }, metadata: { locator: "ch. 3" } }] },
       { type: "text", text: " and " },
-      { type: "typed_link", verb: "glosses", text: "plain" },
+      { type: "text", text: "plain", marks: [{ type: "verb", verb: "glosses" }] },
     ]);
     const md = nodeToMarkdown(node, makeCtx());
     expect(md).toContain("**cites** Le Guin (p. 42)");

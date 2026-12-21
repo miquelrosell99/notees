@@ -254,6 +254,11 @@ function encodeTextToken(token: Extract<ContentToken, { type: "text" }>, marks: 
 }
 
 function encodeToken(token: ContentToken): string {
+  if ((token as { type: string }).type === "typed_link") {
+    const legacy = token as unknown as { verb: string | { propertySchemaId: string }; text: string; metadata?: { locator?: string } };
+    const locator = legacy.metadata?.locator;
+    return `**${escapePlainText(verbLabel(legacy))}** ${escapePlainText(legacy.text)}${locator !== undefined ? ` (${escapePlainText(locator)})` : ""}`;
+  }
   switch (token.type) {
     case "hard_break":
       return "\n";
@@ -263,10 +268,6 @@ function encodeToken(token: ContentToken): string {
       return `#${escapeLinkLabel(token.displayText ?? token.classId)}`;
     case "math":
       return `$${token.expression}$`;
-    case "typed_link": {
-      const locator = token.metadata?.locator;
-      return `**${escapePlainText(verbLabel(token))}** ${escapePlainText(token.text)}${locator !== undefined ? ` (${escapePlainText(locator)})` : ""}`;
-    }
     default:
       return "";
   }
@@ -315,7 +316,7 @@ export function flattenAstToMarkdown(tokens: readonly ContentToken[]): string {
     .map((token) => {
       if (token.type === "text") return flattenMarkdownText(token.text, linkMarkOf(token.marks) !== undefined);
       if (token.type === "quote" || token.type === "heading") return flattenAstToMarkdown(token.children);
-      if (token.type === "typed_link") return token.text;
+      if ((token as { type: string }).type === "typed_link") return String((token as unknown as { text?: unknown }).text ?? "");
       if (token.type === "mention") return token.customLabel ?? token.targetNodeId;
       if (token.type === "class_link") return token.displayText ?? token.classId;
       if (token.type === "math") return token.expression;

@@ -117,8 +117,8 @@ describe("buildJsonArchive", () => {
       { type: "mention", targetNodeId: AUTHOR_ID },
       { type: "embed_ref", nodeId: EMBED_ID },
       { type: "class_link", classId: PERSON_CLASS_ID },
-      { type: "typed_link", verb: "cites", text: "claim" },
-      { type: "typed_link", verb: { propertySchemaId: PUBLISHED_SCHEMA_ID }, text: "journal" },
+      { type: "text", text: "claim", marks: [{ type: "verb", verb: "cites" }] },
+      { type: "text", text: "journal", marks: [{ type: "verb", verb: { propertySchemaId: PUBLISHED_SCHEMA_ID } }] },
       { type: "asset_ref", assetId: ASSET_ID },
       { type: "quote", children: [{ type: "mention", targetNodeId: AUTHOR_ID }] },
     ]);

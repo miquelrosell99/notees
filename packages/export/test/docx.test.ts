@@ -270,7 +270,7 @@ describe("inline spans", () => {
 
   it("maps typed links to a bold verb run plus text and locator runs", async () => {
     const node = page("aaaaaaaa-0000-4000-8000-000000000026", "typed", [
-      { type: "typed_link", verb: "authored", text: "Le Guin", metadata: { locator: "p. 42" } },
+      { type: "text", text: "Le Guin", marks: [{ type: "verb", verb: "authored", metadata: { locator: "p. 42" } }] },
     ]);
     const { document } = await toDocx(node, makeCtx());
     expect(document).toContain('<w:b/><w:bCs/></w:rPr><w:t xml:space="preserve">authored</w:t>');

@@ -288,7 +288,7 @@ describe("shared-space mirror conversion", () => {
       { type: "mention", targetNodeId: ids.privateNode },
       { type: "embed_ref", nodeId: ids.privateNodeB, view: "small_card" },
       { type: "class_link", classId: ids.privateClass },
-      { type: "typed_link", verb: { propertySchemaId: ids.privateSchema }, text: "evidence" },
+      { type: "text", text: "evidence", marks: [{ type: "verb", verb: { propertySchemaId: ids.privateSchema } }] },
       { type: "quote", children: [{ type: "mention", targetNodeId: ids.privateDate }] },
       { type: "asset_ref", assetId: ids.sourceAsset },
       { type: "asset_ref", assetId: ids.privateAsset },

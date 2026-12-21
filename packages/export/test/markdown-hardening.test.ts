@@ -110,7 +110,7 @@ describe("metacharacter escaping", () => {
 
   it("escapes verb text inside **…** and the ) of a locator", () => {
     const node = page("aaaaaaaa-0000-4000-8000-000000000006", "verbs", [
-      { type: "typed_link", verb: "c*tes", text: "Le Guin", metadata: { locator: "p. 42) x" } },
+      { type: "text", text: "Le Guin", marks: [{ type: "verb", verb: "c*tes", metadata: { locator: "p. 42) x" } }] },
     ]);
     const md = nodeToMarkdown(node, makeCtx());
     expect(md).toContain("**c\\*tes** Le Guin (p. 42\\) x)");

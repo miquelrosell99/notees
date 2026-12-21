@@ -78,12 +78,7 @@ describe("ForwardPathSection", () => {
       contentAst: [
         { type: "text", text: "Plan P informs " },
         { type: "mention", targetNodeId: synthesisId },
-        {
-          type: "typed_link",
-          verb: "informs",
-          text: "informs",
-          metadata: { candidateSpans: [synthesisId] },
-        },
+        { type: "text", text: "informs", marks: [{ type: "verb", verb: "informs", metadata: { candidateSpans: [synthesisId] } }] },
       ],
     });
 
@@ -123,12 +118,7 @@ describe("ForwardPathSection", () => {
       contentAst: [
         { type: "text", text: "Plan C shapes " },
         { type: "mention", targetNodeId: synthId },
-        {
-          type: "typed_link",
-          verb: "shapes",
-          text: "shapes",
-          metadata: { candidateSpans: [synthId] },
-        },
+        { type: "text", text: "shapes", marks: [{ type: "verb", verb: "shapes", metadata: { candidateSpans: [synthId] } }] },
       ],
     });
 
@@ -155,12 +145,7 @@ describe("ForwardPathSection", () => {
       contentAst: [
         { type: "text", text: "Plan P informs " },
         { type: "mention", targetNodeId: sourceId },
-        {
-          type: "typed_link",
-          verb: "informs",
-          text: "informs",
-          metadata: { candidateSpans: [aliasId] },
-        },
+        { type: "text", text: "informs", marks: [{ type: "verb", verb: "informs", metadata: { candidateSpans: [aliasId] } }] },
       ],
     });
 

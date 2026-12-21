@@ -104,7 +104,6 @@ function collectParts(
     const tokenIndex = depth === 0 ? index : -1;
     switch (token.type) {
       case "text":
-      case "typed_link":
         pushPart(parts, token.text, tokenIndex);
         break;
       case "mention": {

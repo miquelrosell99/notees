@@ -74,12 +74,7 @@ async function seedMark(options: { candidates?: string[]; freeVerb?: boolean } =
   const blockId = await client.createObject({
     parentId: pageId,
     contentAst: [
-      {
-        type: "typed_link",
-        verb: options.freeVerb === true ? "nuances" : { propertySchemaId: schemaId },
-        text: "Smith",
-        metadata: { candidateSpans: candidates },
-      },
+      { type: "text", text: "Smith", marks: [{ type: "verb", verb: options.freeVerb === true ? "nuances" : { propertySchemaId: schemaId }, metadata: { candidateSpans: candidates } }] },
       { type: "text", text: " argues" },
     ] as unknown as ContentAst,
   });

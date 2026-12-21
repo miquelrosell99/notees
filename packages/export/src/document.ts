@@ -762,6 +762,16 @@ function buildSpans(tokens: readonly InlineToken[], ctx: ExportContext, options:
 }
 
 function buildSpan(token: InlineToken, ctx: ExportContext, options: ResolvedExportOptions): ExportSpan {
+  if ((token as { type: string }).type === "typed_link") {
+    const legacy = token as unknown as { verb: string | { propertySchemaId: string }; text: string; metadata?: { locator?: string } };
+    const locator = legacy.metadata?.locator;
+    return {
+      kind: "typedLink",
+      verb: normalizeInlineName(renderVerb(legacy.verb, ctx, options)),
+      text: legacy.text,
+      locator: locator === undefined ? null : normalizeInlineName(String(locator)),
+    };
+  }
   switch (token.type) {
     case "text":
       return { kind: "text", text: token.text, marks: token.marks ?? [] };
@@ -784,15 +794,6 @@ function buildSpan(token: InlineToken, ctx: ExportContext, options: ResolvedExpo
       // Chip convention: whitespace folds to "-", leading # stripped (kept
       // from the original renderer — the serializer emits `#${name}` verbatim).
       return { kind: "classLink", classId: token.classId, name: normalizeInlineName(raw).replace(/\s+/g, "-").replace(/^#+/, "") };
-    }
-    case "typed_link": {
-      const locator = token.metadata?.locator;
-      return {
-        kind: "typedLink",
-        verb: normalizeInlineName(renderVerb(token.verb, ctx, options)),
-        text: token.text,
-        locator: locator === undefined ? null : normalizeInlineName(String(locator)),
-      };
     }
     case "math":
       return { kind: "math", expression: token.expression };

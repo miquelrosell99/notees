@@ -3689,7 +3689,7 @@ describe.each(adapters)("$name", ({ makeBackend, name }) => {
             mention(kid, "Kid"),
             mention(gk, "Grandkid"),
             mention(inline, "inline"),
-            { type: "typed_link", text: "supports" },
+            { type: "text", text: "supports", marks: [{ type: "verb", verb: "supports" }] },
           ],
         }, 1727200002000),
       );
@@ -4997,7 +4997,7 @@ describe.each(adapters)("$name: edge.resolved_target_id (v17)", ({ makeBackend }
           objectId: BLOCK,
           contentAst: [
             { type: "text", text: "a " },
-            { type: "typed_link", verb: "cites", text: "mark", metadata: { candidateSpans: [] } },
+            { type: "text", text: "mark", marks: [{ type: "verb", verb: "cites", metadata: { candidateSpans: [] } }] },
           ],
         },
         1727200002000,

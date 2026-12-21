@@ -292,15 +292,23 @@ edge derivation: implemented (`packages/store/src/edges.ts`). Roll-up/filter-inh
 designed, not implemented (see below).*
 
 **Content.** A block's content is one flat token array (`contentAst: ContentToken[]`) —
-`text` (with `marks`), `class_link`, `mention`, `typed_link`, `asset_ref`, `embed_ref`,
+`text` (with `marks`: boolean marks plus parameterized `link` and `verb` marks),
+`class_link`, `mention`, `asset_ref`, `embed_ref`,
 `quote`, `query`, `whiteboard`, `math`, `hard_break`. Normative grammar in
 `SCHEMA.md`; executable form in `content-mark.ts`. Key semantics:
 
 - `mention` stores the target id only; display resolves at render (rename-free).
-- `typed_link` is a **mark on the prose word** — verb (property-schema ref or free
-  string) plus `metadata{locator?, candidateSpans?}`. **Record, don't resolve:**
-  `candidateSpans` is an ordered list of token ids recorded at capture; the resolution
-  *rule* is designed, not implemented. `target_id` is NULL in the edge index by design.
+- External links are `link` marks on text runs (`{ type: "link", href }`); typed
+  links are `verb` marks on text runs (`{ type: "verb", verb, metadata? }`) — the
+  word you wrote is editable text and the mark dies with it. Verb `candidateSpans`
+  record nearest-first mention targets without scoring (`target_id` is NULL in
+  the edge index for typed_link rows by design; resolution lowers to a confirmed
+  `property.set`). Markdown `[label](href)` is the interchange encoding, decoded
+  and encoded by `packages/domain/src/rich-text/markdown-codec.ts`.
+- First-class RGA `mark` edits (`object.text.merge` `{ type: "mark", targets, ops }`)
+  update per-key LWW registers on existing character atoms without re-minting
+  characters (store v44 `mark_regs` + `pending_marks`), pinned by
+  `object-text-mark-merge.json`.
 - The wire carrier for content is `contentAst`: whole-array on structural
   `object.create/update`, and per-atom RGA edits on `object.text.merge` (concurrent
   inline typing, mark toggles, and capture splices over Unicode code points + atomic

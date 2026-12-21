@@ -102,9 +102,13 @@ export function plainTextExcerpt(
   const parts: string[] = [];
   const walk = (tokens: readonly ContentToken[]) => {
     for (const token of tokens) {
+      if ((token as { type: string }).type === "typed_link") {
+        const legacyText = (token as unknown as { text?: unknown }).text;
+        if (typeof legacyText === "string") parts.push(legacyText);
+        continue;
+      }
       switch (token.type) {
         case "text":
-        case "typed_link":
           parts.push(token.text);
           break;
         case "mention": {
@@ -187,16 +191,42 @@ export function stringifyContentAst(
   resolveMentionName?: (targetNodeId: string) => string | null,
 ): ContentAst {
   if (!ast) return [];
-  const out: ContentAst = [];
+  const proseTokens: ContentToken[] = [];
+  const survivors: ContentToken[] = [];
   for (const token of ast) {
     if (token.type === "whiteboard" || token.type === "query" || token.type === "code_block") {
-      out.push(token);
+      survivors.push(token);
       continue;
     }
+    if (token.type === "text") {
+      const semanticMarks = (token.marks ?? []).filter((m) => typeof m !== "string");
+      if (semanticMarks.length > 0 && token.text.trim() !== "") {
+        proseTokens.push({ type: "text", text: token.text, marks: semanticMarks });
+      } else {
+        proseTokens.push({ type: "text", text: token.text });
+      }
+      continue;
+    }
+    const text = plainTextExcerpt([token], resolveClassName, resolveMentionName);
+    if (text !== "") proseTokens.push({ type: "text", text: `${text} ` });
   }
-  const text = plainTextExcerpt(ast, resolveClassName, resolveMentionName).trim();
-  if (text !== "") out.unshift({ type: "text", text });
-  return out;
+  const out: ContentAst = [];
+  let plain = "";
+  const flushPlain = () => {
+    const trimmed = plain.replace(/\s+/g, " ").trim();
+    plain = "";
+    if (trimmed !== "") out.push({ type: "text", text: trimmed });
+  };
+  for (const token of proseTokens) {
+    if (token.type === "text" && token.marks === undefined) {
+      plain += (plain !== "" && !plain.endsWith(" ") ? " " : "") + token.text;
+    } else if (token.type === "text") {
+      flushPlain();
+      out.push(token);
+    }
+  }
+  flushPlain();
+  return [...out, ...survivors];
 }
 
 /** True when every token is plain text or a structural widget (pages/classes only). */

@@ -255,7 +255,7 @@ describe("inline spans", () => {
 
   it("maps typed links to verb-strong + text + locator, escaped", () => {
     const node = page("aaaaaaaa-0000-4000-8000-000000000028", "typed", [
-      { type: "typed_link", verb: "auth*red", text: "Le <Guin>", metadata: { locator: "p. 42" } },
+      { type: "text", text: "Le <Guin>", marks: [{ type: "verb", verb: "auth*red", metadata: { locator: "p. 42" } }] },
     ]);
     const html = toHtml(node, makeCtx());
     expect(html).toContain('<strong class="verb">auth*red</strong> Le &lt;Guin&gt; (p. 42)');
@@ -492,11 +492,7 @@ describe("privacy: reference access gates", () => {
     const node = page(rootId, "Shared root", [
       { type: "mention", targetNodeId: privateId },
       { type: "class_link", classId: privateId },
-      {
-        type: "typed_link",
-        verb: { propertySchemaId: privateId },
-        text: "authored text",
-      },
+      { type: "text", text: "authored text", marks: [{ type: "verb", verb: { propertySchemaId: privateId } }] },
       { type: "embed_ref", nodeId: privateId },
     ], {
       properties: [

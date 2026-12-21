@@ -39,7 +39,10 @@ export function computeCandidateSpans(ast: readonly unknown[]): Map<number, stri
   ast.forEach((token, index) => {
     if (typeof token !== "object" || token === null) return;
     const t = token as Record<string, unknown>;
-    if (t.type !== "typed_link") return;
+    const isVerbToken =
+      t.type === "typed_link" ||
+      (t.type === "text" && Array.isArray(t.marks) && t.marks.some((m) => typeof m === "object" && m !== null && (m as { type?: unknown }).type === "verb"));
+    if (!isVerbToken) return;
     const markStart = spans[index]!.start;
     const nearest = [...mentionSpans]
       .sort((a, b) => Math.abs(a.start - markStart) - Math.abs(b.start - markStart) || a.start - b.start)

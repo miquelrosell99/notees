@@ -1443,7 +1443,7 @@ describe("deriveDisplayName", () => {
   it("falls back to the content excerpt for unnamed blocks", () => {
     const ast: ContentAst = [
       { type: "text", text: "Kuhn argues that paradigms" },
-      { type: "typed_link", verb: "cites", text: "cites" },
+      { type: "text", text: "cites", marks: [{ type: "verb", verb: "cites" }] },
       // A label-less mention excerpts to nothing without a resolver (the
       // no-stored-link-text ruling — the wire carries no text to flatten).
       { type: "mention", targetNodeId: "0192a000-0000-7000-8000-000000000011" },

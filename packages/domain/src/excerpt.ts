@@ -66,9 +66,13 @@ export function excerptOf(
   /** Walk returns true once the cut is decided (walk stops there). */
   const walk = (tokens: readonly ContentToken[]): boolean => {
     for (const token of tokens) {
+      if ((token as { type: string }).type === "typed_link") {
+        const legacyText = (token as unknown as { text?: unknown }).text;
+        if (typeof legacyText === "string") prose += legacyText;
+        continue;
+      }
       switch (token.type) {
         case "text":
-        case "typed_link":
           prose += token.text;
           break;
         case "mention": {

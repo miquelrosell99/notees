@@ -569,6 +569,23 @@ function mapContentToken(ctx: ConversionContext, token: unknown): unknown {
     fail(ctx, "INVALID_ENVELOPE", "content token must be an object", "payload.contentAst");
   }
   switch (token.type) {
+    case "text": {
+      const marks = token.marks;
+      if (!Array.isArray(marks)) return token;
+      const mappedMarks = marks.map((mark) => {
+        if (!isRecord(mark) || mark.type !== "verb" || !isRecord(mark.verb) || typeof mark.verb.propertySchemaId !== "string") {
+          return mark;
+        }
+        return {
+          ...mark,
+          verb: {
+            ...mark.verb,
+            propertySchemaId: mapReference(ctx, "propertySchema", mark.verb.propertySchemaId),
+          },
+        };
+      });
+      return { ...token, marks: mappedMarks };
+    }
     case "mention":
       return { ...token, targetNodeId: mapReference(ctx, "node", token.targetNodeId) };
     case "embed_ref":
@@ -601,7 +618,6 @@ function mapContentToken(ctx: ConversionContext, token: unknown): unknown {
           ? token.children.map((child) => mapContentToken(ctx, child))
           : token.children,
       };
-    case "text":
     case "math":
     case "hard_break":
     case "code_block":

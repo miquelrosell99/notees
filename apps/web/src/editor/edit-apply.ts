@@ -286,7 +286,9 @@ export function applyTextEdit(
       ...(resolveClassName !== undefined ? { resolveClassName } : {}),
       ...(resolveMentionName !== undefined ? { resolveMentionName } : {}),
     });
-    const firstMarks = runs.length > 0 ? resolvedMarks : precedingMarks(previous, spans, from, start);
+    const abuttingBooleans = (precedingMarks(previous, spans, from, start) ?? []).filter((m): m is Extract<TextMark, string> => typeof m === "string");
+    const linkVerbMarks = resolvedMarks.filter((m) => typeof m !== "string");
+    const firstMarks = [...abuttingBooleans, ...linkVerbMarks];
     const lastMarks = followingMarks(previous, spans, to, oldEnd);
     // Covered chips ride through the splice ahead of the inserted runs
     // (their labels were part of the covered prose the inserted text

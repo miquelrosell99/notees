@@ -240,7 +240,6 @@ export const hrTokenSchema = z.object({ type: z.literal("hr") }).strict();
 
 export const inlineTokenSchema = z.discriminatedUnion("type", [
   textTokenSchema,
-  typedLinkMarkSchema,
   mentionTokenSchema,
   classLinkTokenSchema,
   mathTokenSchema,
@@ -272,7 +271,6 @@ export const headingTokenSchema = z
 
 export const contentTokenSchema = z.discriminatedUnion("type", [
   textTokenSchema,
-  typedLinkMarkSchema,
   mentionTokenSchema,
   classLinkTokenSchema,
   mathTokenSchema,
@@ -290,13 +288,16 @@ export type InlineToken = z.infer<typeof inlineTokenSchema>;
 export type ContentToken = z.infer<typeof contentTokenSchema>;
 export type ContentAst = ContentToken[];
 
+export type TypedLinkMark = z.infer<typeof typedLinkMarkSchema>;
+
 export const contentAstSchema = z.array(contentTokenSchema);
 
 export function extractTypedLinkMarks(ast: ContentAst) {
   const marks: z.infer<typeof typedLinkMarkSchema>[] = [];
-  const visit = (token: ContentToken | InlineToken): void => {
-    if (token.type === "typed_link") {
-      marks.push(token);
+  const visit = (token: ContentToken): void => {
+    if ((token as { type: string }).type === "typed_link") {
+      const legacy = token as unknown as z.infer<typeof typedLinkMarkSchema>;
+      marks.push(legacy);
     } else if (token.type === "text") {
       for (const mark of token.marks ?? []) {
         if (typeof mark === "object" && mark.type === "verb") {

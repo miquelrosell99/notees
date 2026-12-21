@@ -133,7 +133,7 @@ const TPL_ROOT_AST: ContentAst = [
   { type: "text", text: "Weekly sync" },
   { type: "mention", targetNodeId: PERSON },
   { type: "class_link", classId: MEETING },
-  { type: "typed_link", verb: "prepares", text: "prepares" },
+  { type: "text", text: "prepares", marks: [{ type: "verb", verb: "prepares" }] },
   { type: "asset_ref", assetId: ASSET1 },
   { type: "embed_ref", nodeId: EMBED1 },
 ];

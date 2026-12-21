@@ -100,7 +100,7 @@ const CORPUS: CorpusEntry[] = [
   },
   {
     name: "typed_link counts its captured text",
-    ast: [{ type: "typed_link", verb: "inspired", text: "the quick fox", metadata: {} }],
+    ast: [{ type: "text", text: "the quick fox", marks: [{ type: "verb", verb: "inspired", metadata: {} }] }],
     prose: "the quick fox",
   },
   {
@@ -141,7 +141,7 @@ const CORPUS: CorpusEntry[] = [
       { type: "text", text: " about " },
       { type: "class_link", classId: CLASS_TASK },
       { type: "hard_break" },
-      { type: "typed_link", verb: { propertySchemaId: "0192b000-0000-7000-8000-0000000000e5" }, text: "deadline", metadata: { locator: "p. 3" } },
+      { type: "text", text: "deadline", marks: [{ type: "verb", verb: { propertySchemaId: "0192b000-0000-7000-8000-0000000000e5" }, metadata: { locator: "p. 3" } }] },
     ],
     prose: "Meet Alpha Page about task\ndeadline",
   },
@@ -314,16 +314,12 @@ describe("spliceTokens boundary trims", () => {
     expect(next).toEqual([{ type: "text", text: "xy" }]);
   });
 
-  it("typed_link boundary trims its captured text (head and tail stay separate tokens)", () => {
+  it("splicing inside a verb-marked text run keeps the verb mark on the remaining text", () => {
     const ast = [
-      { type: "typed_link", verb: "v", text: "abcdef", metadata: {} },
+      { type: "text", text: "abcdef", marks: [{ type: "verb", verb: "v", metadata: {} }] },
     ];
     const next = spliceTokens(ast, 2, 4, []);
-    // Only adjacent TEXT runs merge — a split typed_link stays two tokens.
-    expect(next).toEqual([
-      { type: "typed_link", verb: "v", text: "ab", metadata: {} },
-      { type: "typed_link", verb: "v", text: "ef", metadata: {} },
-    ]);
+    expect(next).toEqual([{ type: "text", text: "abef", marks: [{ type: "verb", verb: "v", metadata: {} }] }]);
   });
 
   it("merges adjacent text runs with equal marks after the splice", () => {
@@ -382,7 +378,7 @@ describe("candidateSpans (record-don't-resolve)", () => {
       { type: "mention", targetNodeId: NODE_A },
       { type: "text", text: " some prose " },
       { type: "mention", targetNodeId: NODE_B },
-      { type: "typed_link", verb: "v", text: "marked", metadata: {} },
+      { type: "text", text: "marked", marks: [{ type: "verb", verb: "v", metadata: {} }] },
     ];
     const spans = computeCandidateSpans(ast);
     // NODE_B's mention is nearer the typed_link's start than NODE_A's.
@@ -392,19 +388,19 @@ describe("candidateSpans (record-don't-resolve)", () => {
   it("withCandidateSpans stamps the metadata and is stable on re-application", () => {
     const ast = [
       { type: "mention", targetNodeId: NODE_A },
-      { type: "typed_link", verb: "v", text: "marked", metadata: {} },
+      { type: "text", text: "marked", marks: [{ type: "verb", verb: "v", metadata: {} }] },
     ];
     const stamped = withCandidateSpans(ast);
-    const token = stamped[1] as unknown as { metadata: { candidateSpans: string[] } };
-    expect(token.metadata.candidateSpans).toEqual([NODE_A]);
+    const token = stamped[1] as unknown as { marks: Array<{ metadata: { candidateSpans: string[] } }> };
+    expect(token.marks[0]!.metadata.candidateSpans).toEqual([NODE_A]);
     // Second pass: already current — the input reference comes back.
     expect(withCandidateSpans(stamped)).toBe(stamped);
   });
 
-  it("typed_links with no mentions record an explicit empty list", () => {
-    const ast = [{ type: "typed_link", verb: "v", text: "marked", metadata: {} }];
+  it("verb marks with no mentions record an explicit empty list", () => {
+    const ast = [{ type: "text", text: "marked", marks: [{ type: "verb", verb: "v", metadata: {} }] }];
     const stamped = withCandidateSpans(ast);
-    const token = stamped[0] as unknown as { metadata: { candidateSpans: string[] } };
-    expect(token.metadata.candidateSpans).toEqual([]);
+    const token = stamped[0] as unknown as { marks: Array<{ metadata: { candidateSpans: string[] } }> };
+    expect(token.marks[0]!.metadata.candidateSpans).toEqual([]);
   });
 });

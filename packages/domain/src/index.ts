@@ -28,3 +28,4 @@ export * from "./rich-text/links.js";
 export * from "./rich-text/marks.js";
 export * from "./rich-text/markdown-codec.js";
 export * from "./rich-text/mark-operations.js";
+export * from "./rich-text/migrate.js";

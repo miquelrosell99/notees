@@ -657,12 +657,7 @@ describe("capture: verb-on-selection typed link", () => {
     const ast = client.getNode(blockId)?.contentAst as ContentAst;
     expect(ast).toEqual([
       { type: "text", text: "hello " },
-      {
-        type: "typed_link",
-        verb: "cites",
-        text: "world",
-        metadata: { locator: "p. 3", candidateSpans: [] },
-      },
+      { type: "text", text: "world", marks: [{ type: "verb", verb: "cites", metadata: { locator: "p. 3", candidateSpans: [] } }] },
     ]);
     expect(editor.textContent).toBe("hello world");
   });
@@ -706,7 +701,7 @@ describe("candidateSpans (record-don't-resolve)", () => {
       { type: "text", text: " gamma " },
       mention(mid, "Mid"),
       { type: "text", text: " target" },
-      { type: "typed_link", verb: "cites", text: "target", metadata: {} },
+      { type: "text", text: "target", marks: [{ type: "verb", verb: "cites", metadata: {} }] },
     ];
     const computed = computeCandidateSpans(ast);
     expect(computed.get(7)).toEqual([mid, near, far]);
@@ -720,7 +715,7 @@ describe("candidateSpans (record-don't-resolve)", () => {
       ...many.flatMap((m) => [m, { type: "text", text: " " }]),
       mention(near, "Near"),
       mention(near, "Near again"),
-      { type: "typed_link", verb: "v", text: "x", metadata: {} },
+      { type: "text", text: "x", marks: [{ type: "verb", verb: "v", metadata: {} }] },
     ];
     const spans = computeCandidateSpans(dupAst).get(dupAst.length - 1)!;
     expect(spans[0]).toBe(near); // nearest, deduped to one entry
@@ -733,15 +728,10 @@ describe("candidateSpans (record-don't-resolve)", () => {
     const ast = [
       { type: "mention", targetNodeId: target, text: "T" },
       { type: "text", text: " cites " },
-      { type: "typed_link", verb: "cites", text: "x", metadata: { locator: "p. 1" } },
+      { type: "text", text: "x", marks: [{ type: "verb", verb: "cites", metadata: { locator: "p. 1" } }] },
     ];
     const next = withCandidateSpans(ast);
-    expect(next[2]).toEqual({
-      type: "typed_link",
-      verb: "cites",
-      text: "x",
-      metadata: { locator: "p. 1", candidateSpans: [target] },
-    });
+    expect(next[2]).toEqual({ type: "text", text: "x", marks: [{ type: "verb", verb: "cites", metadata: { locator: "p. 1", candidateSpans: [target] } }] });
     expect(next[0]).toBe(ast[0]); // untouched by reference
   });
 });

@@ -61,7 +61,7 @@ describe("PageView rendering", () => {
         { type: "text", text: "italic part", marks: ["italic"] },
         { type: "hard_break" },
         { type: "mention", targetNodeId: targetPageId },
-        { type: "typed_link", verb: "cites", text: "Kuhn" },
+        { type: "text", text: "Kuhn", marks: [{ type: "verb", verb: "cites" }] },
         { type: "quote", children: [{ type: "text", text: "quoted words" }] },
       ],
     });

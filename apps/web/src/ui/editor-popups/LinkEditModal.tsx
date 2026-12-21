@@ -679,42 +679,40 @@ function writeVerbLink(
   const node = client.getNode(target.blockId);
   if (node === undefined) return;
   const existing = node.contentAst[target.tokenIndex];
-  if (
-    typeof existing !== "object" ||
-    existing === null ||
-    (existing as { type?: unknown }).type !== "typed_link"
-  ) {
+  if (typeof existing !== "object" || existing === null || (existing as { type?: unknown }).type !== "text") {
     return;
   }
-  const current = existing as {
-    verb?: unknown;
-    text?: unknown;
-    metadata?: Record<string, unknown>;
-  };
-  if (typeof current.text !== "string") return;
-  const metadata: Record<string, unknown> = { ...(current.metadata ?? {}) };
+  const current = existing as { text?: unknown; marks?: Array<string | Record<string, unknown>> };
+  if (typeof current.text !== "string" || !Array.isArray(current.marks)) return;
+  const verbIndex = current.marks.findIndex((m) => typeof m === "object" && m !== null && m.type === "verb");
+  if (verbIndex === -1) return;
+  const prevMark = current.marks[verbIndex] as { metadata?: Record<string, unknown> };
+  const metadata: Record<string, unknown> = { ...(prevMark.metadata ?? {}) };
   if (locator !== "") metadata.locator = locator;
   else delete metadata.locator;
-  const token: Record<string, unknown> = {
-    type: "typed_link",
+  const nextVerb = {
+    type: "verb",
     verb,
-    text: current.text,
     ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
   };
-  const next = node.contentAst.map((t, i) => (i === target.tokenIndex ? (token as typeof t) : t));
+  const marks = current.marks.map((m, i) => (i === verbIndex ? nextVerb : m));
+  const token = { ...existing, marks } as (typeof node.contentAst)[number];
+  const next = node.contentAst.map((t, i) => (i === target.tokenIndex ? token : t));
   void client.updateObject(target.blockId, { contentAst: next });
 }
 
-/** Read the typed_link token's recorded candidateSpans (ordered, deduped). */
+/** Read the verb mark's recorded candidateSpans on the text token (ordered, deduped). */
 function candidatesOf(
   client: WorkspaceClient | WorkerClient,
   target: LinkEditTarget & { kind: "verb" },
 ): readonly string[] {
   const token = client.getNode(target.blockId)?.contentAst[target.tokenIndex];
-  if (typeof token !== "object" || token === null) return [];
-  const t = token as { type?: unknown; metadata?: { candidateSpans?: unknown } };
-  if (t.type !== "typed_link" || !Array.isArray(t.metadata?.candidateSpans)) return [];
-  return t.metadata.candidateSpans.filter((id): id is string => typeof id === "string");
+  if (typeof token !== "object" || token === null || (token as { type?: unknown }).type !== "text") return [];
+  const marks = (token as { marks?: unknown }).marks;
+  if (!Array.isArray(marks)) return [];
+  const verbMark = marks.find((m): m is { metadata?: { candidateSpans?: unknown } } => typeof m === "object" && m !== null && (m as { type?: unknown }).type === "verb");
+  if (!Array.isArray(verbMark?.metadata?.candidateSpans)) return [];
+  return verbMark.metadata.candidateSpans.filter((id): id is string => typeof id === "string");
 }
 
 /**

@@ -1,5 +1,5 @@
 {
-  "comment": "Acceptance scenario formerly covered by relation-create.json: a typed association with a locator. Model v2 (01-knowledge-model.md \u00a79): the verb is a MARK on the prose word \u2014 nothing inserted. candidateSpans is RECORD, DON'T RESOLVE data for the M2 target-resolution design. contentAst is the flat token stream (SCHEMA.md Content grammar).",
+  "comment": "Acceptance scenario formerly covered by relation-create.json: a typed association with a locator. Model v2 (01-knowledge-model.md §9): the verb is a MARK on the prose word — nothing inserted. candidateSpans is RECORD, DON'T RESOLVE data for the M2 target-resolution design. contentAst is the flat token stream (SCHEMA.md Content grammar).",
   "envelopes": [
     {
       "id": "0192a000-0000-7000-8000-000000000101",
@@ -25,16 +25,21 @@
             "text": "Kuhn "
           },
           {
-            "type": "typed_link",
-            "verb": "cites",
+            "type": "text",
             "text": "cites",
-            "metadata": {
-              "locator": "p. 42",
-              "candidateSpans": [
-                "tok_3",
-                "tok_7"
-              ]
-            }
+            "marks": [
+              {
+                "type": "verb",
+                "verb": "cites",
+                "metadata": {
+                  "locator": "p. 42",
+                  "candidateSpans": [
+                    "tok_3",
+                    "tok_7"
+                  ]
+                }
+              }
+            ]
           },
           {
             "type": "text",

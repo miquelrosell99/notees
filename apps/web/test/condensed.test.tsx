@@ -107,7 +107,7 @@ describe("hiddenLinksOf", () => {
     const ast: ContentAst = [
       { type: "text", text: "x" },
       { type: "hard_break" },
-      { type: "typed_link", verb: "supports", text: "claim" },
+      { type: "text", text: "claim", marks: [{ type: "verb", verb: "supports" }] },
       { type: "class_link", classId: "cls-1", displayText: "the class" },
     ];
     const { cutOffset } = excerptOf(ast);

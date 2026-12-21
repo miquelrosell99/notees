@@ -218,7 +218,7 @@ import {
 } from "react";
 
 import type { ContentAst, Mark, PresenceClientFrame, RemotePresence } from "@notees/protocol";
-import { applyMark as domainApplyMark, chainNodeIds, decodeInlineMarkdown, deriveDisplayName, linkMarkOf, parseDateNodeId, removeMark as domainRemoveMark, rendersAsInlineBlock, SYSTEM_CLASS_UUIDS } from "@notees/domain";
+import { applyMark as domainApplyMark, chainNodeIds, decodeInlineMarkdown, deriveDisplayName, linkMarkOf, normalizeExternalHref, parseDateNodeId, removeMark as domainRemoveMark, rendersAsInlineBlock, SYSTEM_CLASS_UUIDS, verbMarkOf } from "@notees/domain";
 import { uuidv7 } from "uuidv7";
 
 import { parentlessBlockResolverOf } from "../../ui/renderStateLabel.js";
@@ -1078,17 +1078,16 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
       return;
     }
     if (commandId === "url") {
-      // the LinkEditModal is node-only — the URL command writes
-      // a plain text token carrying markdown [href](href) at the trigger
-      // offset. The external_link token is retired (SCHEMA.md render
-      // grammar): links live as markdown spans inside text tokens, parsed at
-      // render time — the URL stays ordinary, editable prose that renders
-      // linked. (A URL containing ] or ) may not re-parse as a link; it then
-      // renders literally — same best-effort contract as imports.)
       const trimmed = query.trim();
       const remainder = /^url(\s+|$)/i.test(trimmed) ? trimmed.replace(/^url(\s+|$)/i, "").trim() : trimmed;
-      if (/^https?:\/\/\S+$/i.test(remainder)) {
-        applySplice(start, end, [{ type: "text", text: `[${remainder}](${remainder})` }], start + remainder.length + 2);
+      const normalized = normalizeExternalHref(remainder, "author");
+      if (normalized !== null) {
+        applySplice(
+          start,
+          end,
+          [{ type: "text", text: normalized, marks: [{ type: "link", href: normalized }] }],
+          start + normalized.length,
+        );
       } else {
         plainFallback(start);
       }
@@ -1745,12 +1744,12 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
       // verb field, mirroring the mention pill's "Edit link…" flow.
       if (atom === null) {
         const token = base[span.tokenIndex];
-        if (
-          typeof token === "object" &&
-          token !== null &&
-          (token as { type?: unknown }).type === "typed_link"
-        ) {
-          const mark = token as { verb?: unknown; metadata?: { locator?: unknown } };
+        const verbMark =
+          typeof token === "object" && token !== null && (token as { type?: unknown }).type === "text"
+            ? verbMarkOf((token as { marks?: never }).marks)
+            : undefined;
+        if (verbMark !== undefined) {
+          const mark = { verb: verbMark.verb, metadata: verbMark.metadata };
           const rawVerb =
             typeof mark.verb === "string"
               ? mark.verb

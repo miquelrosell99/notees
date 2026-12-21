@@ -83,7 +83,7 @@ describe("excerptOf", () => {
     const ast: ContentAst = [
       { type: "text", text: "see " },
       { type: "mention", targetNodeId: "00000000-0000-0000-0000-0000000000aa" },
-      { type: "typed_link", verb: "supports", text: "beta" },
+      { type: "text", text: "beta", marks: [{ type: "verb", verb: "supports" }] },
       { type: "math", expression: "x+y" },
     ];
     // Label-less + resolver-less: prose-invisible (the no-stored-link-text ruling).

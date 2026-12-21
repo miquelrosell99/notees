@@ -154,13 +154,6 @@ function edgesOf(node: ExportNode): JsonArchiveEdge[] {
         case "class_link":
           edges.push({ kind: "class", classId: token.classId });
           break;
-        case "typed_link":
-          edges.push(
-            typeof token.verb === "string"
-              ? { kind: "typedLink", verb: token.verb, schemaId: null }
-              : { kind: "typedLink", verb: null, schemaId: token.verb.propertySchemaId },
-          );
-          break;
         case "text":
           for (const mark of token.marks ?? []) {
             if (typeof mark === "object" && mark.type === "verb") {

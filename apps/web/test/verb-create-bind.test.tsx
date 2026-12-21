@@ -31,6 +31,17 @@ import type { AnyClient } from "../src/ui/app/Sidebar.js";
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
 
+function verbTokenOf(ast: ContentAst): { verb: { propertySchemaId: string } | string; text: string; metadata?: { locator?: string; candidateSpans?: string[] } } | undefined {
+  for (const token of ast) {
+    if (token.type !== "text") continue;
+    const mark = (token.marks ?? []).find((m) => typeof m === "object" && m.type === "verb");
+    if (mark && typeof mark === "object" && mark.type === "verb") {
+      return { verb: mark.verb, text: token.text, ...(mark.metadata !== undefined ? { metadata: mark.metadata } : {}) } as { verb: { propertySchemaId: string } | string; text: string; metadata?: { locator?: string; candidateSpans?: string[] } };
+    }
+  }
+  return undefined;
+}
+
 let sqlModule: SqlJsStatic;
 
 beforeAll(async () => {
@@ -145,15 +156,13 @@ describe("verb create-and-bind", () => {
 
     await waitFor(() => {
       const ast = client.getNode(blockId)?.contentAst as ContentAst;
-      const mark = ast.find((t) => (t as { type?: string }).type === "typed_link") as
-        | { verb: { propertySchemaId: string }; text: string; metadata?: { locator?: string } }
-        | undefined;
+      const mark = verbTokenOf(ast);
       expect(mark).toBeDefined();
       expect(mark!.text).toBe("Smith");
       // The schema exists with the PG1 shape: object, multi, no class filter.
       const schema = client
         .listPropertySchemas()
-        .find((s) => s.id === mark!.verb.propertySchemaId);
+        .find((s) => s.id === (mark!.verb as { propertySchemaId: string }).propertySchemaId);
       expect(schema).toBeDefined();
       expect(schema!.name).toBe("supports");
       expect(schema!.type).toBe("object");
@@ -162,14 +171,11 @@ describe("verb create-and-bind", () => {
     });
 
     const ast = client.getNode(blockId)?.contentAst as ContentAst;
-    const mark = ast.find((t) => (t as { type?: string }).type === "typed_link") as {
-      verb: { propertySchemaId: string };
-      text: string;
-    };
+    const mark = verbTokenOf(ast)!;
     // The mark's schema id flows into the derived edge index (verb = schema id).
     await waitFor(() => {
       const edge = edgesOf(client, blockId).find((e) => e.type === "typed_link");
-      expect(edge?.verb).toBe(mark.verb.propertySchemaId);
+      expect(edge?.verb).toBe((mark.verb as { propertySchemaId: string }).propertySchemaId);
     });
 
     // Read mode renders the bound verb with the SCHEMA NAME, not the raw id.
@@ -178,7 +184,7 @@ describe("verb create-and-bind", () => {
       const bound = container.querySelector<HTMLElement>(".nt-typed-link");
       expect(bound).not.toBeNull();
       expect(bound!.getAttribute("title")).toBe("supports");
-      expect(bound!.getAttribute("data-verb-bound")).toBe(mark.verb.propertySchemaId);
+      expect(bound!.getAttribute("data-verb-bound")).toBe((mark.verb as { propertySchemaId: string }).propertySchemaId);
     });
   });
 
@@ -213,10 +219,8 @@ describe("verb create-and-bind", () => {
 
     await waitFor(() => {
       const ast = client.getNode(blockId)?.contentAst as ContentAst;
-      const mark = ast.find((t) => (t as { type?: string }).type === "typed_link") as
-        | { verb: { propertySchemaId: string } }
-        | undefined;
-      expect(mark?.verb.propertySchemaId).toBe(existingId);
+      const mark = verbTokenOf(ast);
+      expect(mark?.verb).toEqual({ propertySchemaId: existingId });
     });
     expect(client.listPropertySchemas().map((s) => s.id).sort()).toEqual(schemaIdsBefore.sort());
   });
@@ -248,12 +252,7 @@ describe("verb create-and-bind", () => {
     await waitFor(() => {
       const ast = client.getNode(blockId)?.contentAst as ContentAst;
       expect(ast).toEqual([
-        {
-          type: "typed_link",
-          verb: "nuances",
-          text: "Smith",
-          metadata: { candidateSpans: [] },
-        },
+        { type: "text", text: "Smith", marks: [{ type: "verb", verb: "nuances", metadata: { candidateSpans: [] } }] },
         { type: "text", text: " argues" },
       ]);
     });
@@ -268,7 +267,7 @@ describe("verb create-and-bind", () => {
       parentId: pageId,
       contentAst: [
         { type: "text", text: "see " },
-        { type: "typed_link", verb: "cites", text: "Smith", metadata: {} },
+        { type: "text", text: "Smith", marks: [{ type: "verb", verb: "cites", metadata: {} }] },
       ],
     });
     const { container } = render(<PageView client={client} pageId={pageId} />);
@@ -296,7 +295,7 @@ describe("verb create-and-bind", () => {
       expect(client.getNode(blockId)?.contentAst).toEqual([
         { type: "text", text: "see " },
         // An empty metadata record is not re-emitted (nothing to carry).
-        { type: "typed_link", verb: "contradicts", text: "Smith" },
+        { type: "text", text: "Smith", marks: [{ type: "verb", verb: "contradicts" }] },
       ]);
     });
   });
