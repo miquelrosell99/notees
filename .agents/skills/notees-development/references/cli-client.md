@@ -56,11 +56,23 @@ and the monorepo root's `docs/developers/development.md`.
    and computes `behind = max(0, latestSeq - localCursorSeq)` (never
    `envelopeCount`), and post-bootstrap lag warnings go to stderr via
    `onWarning` only. Shared `@notees/store`/`@notees/sync` code must never
-   write to stdout (`console.warn`/`console.error` to stderr only). Durable
-   `local_op_log` recording/clearing and preservation across snapshot
-   restores/rebuilds is owned by `SyncEngine` — host callbacks must not
-   duplicate it, and `durableFileBackend.restore` stages temp + fsync + atomic
-   rename (never unlink-then-write the main DB file).
+   write to stdout (`console.warn`/`console.error` to stderr only). Unsent write
+   intent lives in `LocalWorkspace`'s separate durable outbox file
+   `<state-dir>/outbox/<ws>.db` (`SqliteOutboxPersistence` passed as
+   `SyncEngineOptions.outboxPersistence`) outside projection lifetime — owned
+   by `SyncEngine` (persist-before-echo, ack-commit delete, lease reset,
+   constructor `migrateLegacyLocalOpLog` + echo rehydrate) — host callbacks must
+   not write `store.recordLocalEnvelope` or loop `unpushedEnvelopes()` manually,
+   and `durableFileBackend.restore` stages temp + fsync + atomic rename (never
+   unlink-then-write the main DB file). Outbox transient classes (network/timeout/
+   5xx/429/auth/custody) NEVER quarantine; only bisected deterministic 4xx
+   singletons do. Verifiable `object property set` (default online ack + slot
+   read-back, `--offline` opt-out, exit 4 `lww_ignored`) and `--batch`
+   (`--atomic` pre-validation exit 2 zero writes, `--verify-remote`,
+   `--stop-on-error`) ride `clients/cli/src/property-write.ts` + pure
+   `validatePropertySetInput`/`readPropertySlotForVerification` in `@notees/store`
+   — never bypass that seam with bare `setProperty`+`pushWarning`. Shell
+   `submitOps`/`submitOp` return relay-acked `savedIds`/`savedCount` only.
    Object/children/list/search/query rows carry additive `linkTarget` +
    `titleKind` (`"link"` when content is a sole mention); `object get`/`children`/
    `list --format plain|markdown` add `rendered` in JSON, `object get

@@ -18,16 +18,17 @@ function isNotFoundError(error: unknown): boolean {
 }
 
 /**
- * OPFS-backed OpfsStore rooted at the `notees/` directory of the origin's
- * per-origin storage bucket. The directory handle is resolved lazily and
- * cached; loadFile returns null for a missing file so a first boot opens a
- * fresh store.
+ * OPFS-backed OpfsStore rooted at the given directory of the origin's
+ * per-origin storage bucket (default `notees/`; outbox sidecars use
+ * `notees-outbox/` so projection file writes/cleanup never touch them).
+ * The directory handle is resolved lazily and cached; loadFile returns null
+ * for a missing file so a first boot opens a fresh store.
  */
-export function opfsStore(): OpfsStore {
+export function opfsStore(dirName = "notees"): OpfsStore {
   let dirPromise: Promise<FileSystemDirectoryHandle> | null = null;
   const dir = (): Promise<FileSystemDirectoryHandle> => {
     dirPromise ??= navigator.storage.getDirectory().then((root) =>
-      root.getDirectoryHandle("notees", { create: true }),
+      root.getDirectoryHandle(dirName, { create: true }),
     );
     return dirPromise;
   };

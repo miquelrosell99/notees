@@ -97,8 +97,15 @@ terminate in a reverse proxy. Limits: relay batch ≤1000 envelopes / ≤1 MB;
 
 ## Sync
 
-`packages/sync`: outbox `pending → in_flight → acknowledged | failed →
-quarantined`, backoff 5 s/15 s/1 m/5 m/30 m; push chunks 100; catch-up pages
+`packages/sync`: durable outbox in a SEPARATE store (`OutboxPersistence` /
+`SqliteOutboxPersistence` — survives projection reset/restore/deletion), `pending →
+in_flight (lease, reset on open) → acknowledged (deleted)` / `failed` / `quarantined`
+(ONLY deterministic non-auth/non-429 4xx after recursive bisection); transient classes
+retry forever on ladder `5 s/15 s/1 m/5 m/30 m` (last rung cap, jitter) and 429 honors
+`Retry-After`; contiguous `keyId` chunks of 100 in causal order, stop-on-transient +
+lease release, `inFlightPush` serialization latch; `sync`/`syncOnce` run push and pull
+independently and resolve `SyncResult { pull, push }` (rejecting with `.syncResult` on
+pull failure); push chunks 100; catch-up pages
 default 1000 (server clamps [1,10000]); `restoreEpoch` + full client resync
 implemented; WS `/ws/{workspaceId}` framing v2 (`hello` + `ops`,
 acceleration-only; newer framing fails loud, close 1002).

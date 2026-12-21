@@ -28,7 +28,7 @@
  */
 
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import {
   SYSTEM_PROPERTY_UUIDS,
@@ -72,6 +72,7 @@ import {
   mergePlanFingerprint,
   planMerge,
   visiblePropertyValueRows,
+  type ChangeSummary,
   type NodeRow,
   type SqliteDB,
   type StoreBackend,
@@ -80,12 +81,15 @@ import { betterSqlite3Backend } from "@notees/store/better-sqlite3";
 import {
   HttpTransport,
   PrunedRebuildSkippedError,
+  SqliteOutboxPersistence,
   SyncEngine,
   SyncMeta,
   TransportError,
+  runPushForAck,
   keyCryptoProvider,
   keyringCryptoProvider,
   type EnvelopeCrypto,
+  type SyncPushOutcome,
   type SharedSpaceMirrorCatchUp,
   type SharedSpaceMirrorCursor,
   type WorkspaceKeyring,
@@ -107,6 +111,14 @@ export interface LocalWorkspaceOptions {
   workspaceId: string;
   /** Directory holding the per-workspace derived stores. */
   storeDir: string;
+  /**
+   * Directory holding the separate durable outbox SQLite files (outside
+   * projection lifetime). Defaults to sibling `<dirname(storeDir)>/outbox`
+   * (i.e. `<state-dir>/outbox/<workspaceId>.db` for standard `<state-dir>/stores`).
+   */
+  outboxDir?: string;
+  /** Explicit outbox SQLite file path override (tests / custom layouts). */
+  outboxPath?: string;
   fetchImpl?: typeof fetch;
   /** Sync-progress sink (the `notees sync` human output). */
   onSyncPhase?: (phase: string, message: string) => void;
@@ -856,8 +868,12 @@ async function fetchKdfRecord(base: string, apiKey: string, fetchImpl: typeof fe
 }
 
 export class LocalWorkspace {
-  /** Set when a best-effort push failed — callers surface it on stderr. */
+  /** Set when a push left unacknowledged local writes — callers surface it on stderr. */
   pushWarning: string | null = null;
+  /** Separate durable outbox persistence (never inside projection DB). */
+  readonly outboxPersistence: SqliteOutboxPersistence;
+  /** Most recent push outcome snapshot (real relay ack ids). */
+  lastPushOutcome: SyncPushOutcome | null = null;
   /**
    * Set when the open took the best-effort offline branch and served the last
    * synced store after a FAILED bootstrap sync: a read miss may be staleness,
@@ -886,7 +902,13 @@ export class LocalWorkspace {
     private readonly clock: Clock,
     private crypto: CliCryptoProvider | undefined,
     private readonly refreshCrypto?: () => Promise<CliCryptoProvider>,
-  ) {}
+  ) {
+    const outboxPath =
+      options.outboxPath ??
+      join(options.outboxDir ?? join(dirname(options.storeDir), "outbox"), `${options.workspaceId}.db`);
+    mkdirSync(dirname(outboxPath), { recursive: true });
+    this.outboxPersistence = new SqliteOutboxPersistence(betterSqlite3Backend(outboxPath).open());
+  }
 
   /** Engine bootstrap + one sync cycle (mirrors the web client's bootstrap). */
   async bootstrap(): Promise<void> {
@@ -902,15 +924,11 @@ export class LocalWorkspace {
       this.cursorSeq = parsed.cursorSeq ?? 0;
       this.restoreEpoch = parsed.restoreEpoch ?? 0;
     }
-    // Durable unpushed backlog (offline work from a previous run): apply is
-    // idempotent by envelope id, so already-applied ops no-op and the rest
-    // re-enter the outbox for this run's push (non-bricking rehydrate).
-    for (const env of this.store.unpushedEnvelopes()) {
-      if ((env as Envelope).workspaceId === this.options.workspaceId) {
-        engine.enqueueUnpushed(env as Envelope);
-      }
-    }
-    await engine.sync();
+    // SyncEngine constructor already rehydrated the durable outbox and ran
+    // the idempotent legacy local_op_log migration (copy → verify → marker →
+    // cleanup) before this sync cycle.
+    const cycle = await engine.sync();
+    if (!cycle.pull.success && cycle.pull.error !== undefined) throw cycle.pull.error;
     // Client-side seeding of an EMPTY workspace (every workspace is keyed
     // and client-seeded — the server retired its seed shim in the E2EE-only
     // removal): fixed system-class UUIDs converge across devices.
@@ -955,7 +973,7 @@ export class LocalWorkspace {
   }
 
   private engine_: SyncEngine | null = null;
-  private get engine(): SyncEngine {
+  get engine(): SyncEngine {
     if (this.engine_ === null) {
       // E2EE-only: the engine requires the envelope crypto — a session
       // without custody never reaches here (openLocalWorkspace resolves or
@@ -964,6 +982,7 @@ export class LocalWorkspace {
       this.engine_ = new SyncEngine(this.store, this.transport, this.clock, {
         workspaceId: this.options.workspaceId,
         crypto,
+        outboxPersistence: this.outboxPersistence,
         callbacks: {
           onSyncPhase: (phase, message) => this.options.onSyncPhase?.(phase, message),
           // Durable local op log recording/clearing is owned by SyncEngine;
@@ -1082,23 +1101,37 @@ export class LocalWorkspace {
     await this.engine.pull();
   }
 
-  /** One manual sync cycle (push the outbox, then pull). */
+  /**
+   * One independent push+pull cycle: engine.sync runs BOTH dimensions even
+   * when push fails, and pull failure throws (push failure leaves local
+   * writes queued and sets pushWarning).
+   */
   async sync(): Promise<void> {
-    await this.engine.sync();
-    this.pushWarning = null;
-    await this.engine.push().catch((error: Error) => {
-      this.pushWarning = error.message;
-    });
+    const result = await this.engine.sync({ forceRetry: true });
+    this.lastPushOutcome = result.push;
+    this.pushWarning = result.push.success
+      ? null
+      : (result.push.error?.message ?? "relay push incomplete — local writes remain queued in the durable outbox");
   }
 
-  /** Push pending outbox ops (write commands call this before exiting). */
+  /**
+   * Push pending outbox ops, keeping best-effort non-throwing behavior for
+   * legacy callers while recording real ack results on `lastPushOutcome` /
+   * `pushWarning`. Verifiable callers use `pushOutcome()` directly.
+   */
   async push(): Promise<void> {
-    try {
-      await this.engine.push();
-    } catch (error) {
-      // The write is durable in the local op log — surface, don't lose.
-      this.pushWarning = error instanceof Error ? error.message : String(error);
-    }
+    const outcome = await this.pushOutcome();
+    this.pushWarning = outcome.success
+      ? null
+      : (outcome.error?.message ??
+        `relay push incomplete (${outcome.pendingIds.length} pending, ${outcome.quarantinedIds.length} quarantined)`);
+  }
+
+  /** Push outbox via the engine's serialized latch and return real relay ack results (never throws on transport failure). */
+  async pushOutcome(): Promise<SyncPushOutcome> {
+    const outcome = await runPushForAck(this.engine);
+    this.lastPushOutcome = outcome;
+    return outcome;
   }
 
   async serverStats(): Promise<{ envelopeCount: number; latestSeq: number; restoreEpoch: number }> {
@@ -1120,8 +1153,9 @@ export class LocalWorkspace {
     return { cursorSeq: this.cursorSeq, restoreEpoch: this.restoreEpoch };
   }
 
+  /** Unacknowledged outbox entries (pending/failed/quarantined, including parked). */
   unpushedCount(): number {
-    return this.store.unpushedEnvelopeCount();
+    return this.engine.getOutboxEntries().length + this.engine.getParkedCount();
   }
 
   /** Count of remote envelopes currently quarantined in the local projection. */
@@ -1132,7 +1166,11 @@ export class LocalWorkspace {
   close(): void {
     this.mirrorChangeListeners.clear();
     this.mirrorEnvelopeListeners.clear();
-    this.store.close();
+    try {
+      this.store.close();
+    } finally {
+      this.outboxPersistence.close();
+    }
   }
 
   // --- write seam -----------------------------------------------------------
@@ -1151,18 +1189,54 @@ export class LocalWorkspace {
     });
   }
 
-  /** Apply + enqueue a prebuilt envelope (the shell's submitOps seam). */
-  async submitEnvelope(envelope: Envelope, options: { push?: boolean | undefined } = {}): Promise<void> {
+  /** Apply + enqueue a prebuilt envelope; returns real push ack outcome when pushed. */
+  async submitEnvelope(
+    envelope: Envelope,
+    options: { push?: boolean | undefined } = {},
+  ): Promise<{ envelope: Envelope; pushResult: SyncPushOutcome | null }> {
     this.engine.enqueue(envelope);
-    if (options.push !== false) await this.push();
+    if (options.push === false) return { envelope, pushResult: null };
+    const pushResult = await this.pushOutcome();
+    return { envelope, pushResult };
+  }
+
+  /** Atomic bulk enqueue on the engine (outbox intent batch + one store transaction + rollback on failure). */
+  enqueueMany(envelopes: Envelope[]): ChangeSummary[] {
+    return this.engine.enqueueMany(envelopes);
   }
 
   /**
-   * The single content-write seam: validate-stamp the envelope (protocol
-   * v3), apply it through the store appliers (fail-loud — an impossible or
-   * invalid op throws BEFORE anything enters the outbox, mirroring the
-   * retired server's loud 422s), enqueue it for push, and push now so a
-   * successful exit means the server has it.
+   * Write seam returning the applied `ChangeSummary` and real push ack
+   * outcome (`pushResult: null` when not pushed / `--offline`). Persists
+   * outbox intent before local echo; local guard rejection rolls back the
+   * outbox row and throws loud. Does not fabricate push success.
+   */
+  async submitWithSummary(
+    opType: string,
+    payload: Record<string, unknown>,
+    affectedNodeIds: string[],
+    options: { push?: boolean | undefined; offline?: boolean | undefined } = {},
+  ): Promise<{ envelope: Envelope; summary: ChangeSummary; pushResult: SyncPushOutcome | null }> {
+    const envelope = this.makeEnvelope(opType, payload, affectedNodeIds);
+    const summary = this.engine.enqueue(envelope);
+    if (options.push === false || options.offline === true) {
+      return { envelope, summary, pushResult: null };
+    }
+    const pushResult = await this.pushOutcome();
+    if (!pushResult.success) {
+      this.pushWarning =
+        pushResult.error?.message ??
+        `relay push incomplete (${pushResult.pendingIds.length} pending, ${pushResult.quarantinedIds.length} quarantined)`;
+    } else {
+      this.pushWarning = null;
+    }
+    return { envelope, summary, pushResult };
+  }
+
+  /**
+   * The single content-write seam: stamps, persists to the durable outbox,
+   * applies locally, and best-effort pushes (callers requiring relay ack use
+   * submitWithSummary/pushOutcome and inspect pushResult). Returns the envelope for compatibility.
    */
   async submit(
     opType: string,
@@ -1170,9 +1244,7 @@ export class LocalWorkspace {
     affectedNodeIds: string[],
     options: { push?: boolean | undefined } = {},
   ): Promise<Envelope> {
-    const envelope = this.makeEnvelope(opType, payload, affectedNodeIds);
-    this.engine.enqueue(envelope);
-    if (options.push !== false) await this.push();
+    const { envelope } = await this.submitWithSummary(opType, payload, affectedNodeIds, options);
     return envelope;
   }
 

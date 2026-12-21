@@ -144,6 +144,36 @@ export interface SyncPushProgress {
   total: number;
 }
 
+/** Pull dimension of a sync cycle (remote materialization + remote quarantine count). */
+export interface SyncPullOutcome {
+  success: boolean;
+  cursorSeq: number;
+  /** Relay latestSeq observed during this cycle (falls back to cursorSeq if unobserved). */
+  latestSeq: number;
+  /** Remote materialization quarantine count (quarantined_envelope) — never mixed with outbox quarantine. */
+  quarantinedCount: number;
+  error?: Error;
+}
+
+/** Push dimension of a sync cycle (local outbox acknowledgement). */
+export interface SyncPushOutcome {
+  /** True iff no unacknowledged non-quarantined ids and no outbox quarantined ids remain. */
+  success: boolean;
+  /** Envelope ids acknowledged by the relay during this push run (accumulated across serialized passes). */
+  acknowledgedIds: string[];
+  /** Still-unacknowledged, non-quarantined outbox envelope ids after this run. */
+  pendingIds: string[];
+  /** Local outbox quarantined envelope ids (deterministic 4xx isolated singletons). */
+  quarantinedIds: string[];
+  error?: Error;
+}
+
+/** Independent push/pull outcomes of one sync cycle. */
+export interface SyncResult {
+  pull: SyncPullOutcome;
+  push: SyncPushOutcome;
+}
+
 /**
  * One measured synchronous stretch on the embedding thread (the worker, in
  * the web client): an apply transaction, a snapshot seal. The engine records
@@ -219,8 +249,10 @@ export interface SyncEngineCallbacks {
   onEnqueued?: (envelope: Envelope) => void;
   /** A chunk of local envelopes was acknowledged by the server (durable-log hook). */
   onAcknowledged?: (ids: string[]) => void;
-  /** Outbox entries whose retry schedule exhausted and quarantined on a failed push (durable diagnostics hook). */
+  /** Outbox entries that quarantined on a deterministic 4xx rejection after bisection (durable diagnostics hook). */
   onQuarantined?: (ids: string[], error: string) => void;
+  /** Fired once per sync cycle with independent pull and push outcomes. */
+  onSyncResult?: (result: SyncResult) => void;
   /**
    * Client snapshot-upload progress (the footer bar / sync-details modal):
    * emitted on phase transitions and byte counts while a client-produced

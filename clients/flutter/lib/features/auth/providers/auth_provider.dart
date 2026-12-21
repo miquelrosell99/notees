@@ -848,20 +848,28 @@ class AuthProvider extends ChangeNotifier {
     await prefs.remove(_localProfileUuidKey);
     await prefs.remove(_localWorkspaceUuidKey);
     try {
-      await sync?.flush();
-      if (sync != null && _dio != null) {
+      await sync?.flushDetailed();
+    } on Exception catch (e) {
+      // Login itself succeeded; the outbox stays pending and retries later.
+      // A push/flush failure never suppresses the pull below.
+      debugPrint('AuthProvider: post-adoption flush failed: $e');
+    }
+    if (sync != null && _dio != null) {
+      try {
         final failures =
             await LocalAssetService(sync).uploadPendingAssets(_dio!);
         if (failures.isNotEmpty) {
           debugPrint('AuthProvider: ${failures.length} local asset(s) failed '
               'to upload during adoption: ${failures.first}');
         }
+      } on Exception catch (e) {
+        debugPrint('AuthProvider: post-adoption asset upload failed: $e');
       }
+    }
+    try {
       await sync?.pull();
     } on Exception catch (e) {
-      // Login itself succeeded; the outbox stays pending and the next
-      // connectivity-driven flush retries.
-      debugPrint('AuthProvider: post-adoption sync failed: $e');
+      debugPrint('AuthProvider: post-adoption pull failed: $e');
     }
   }
 

@@ -121,8 +121,17 @@ operations.)
   projection (delete it any time; the next command re-syncs). The state file
   keeps the session credential + the resolved name→workspace-id cache (mode
   0600); the sync cursor lives in the store's `app_meta`, not the state
-  file. Writes apply locally before they push — a failed push is durable in
-  the store's local op log, never lost with the process.
+  file. Unsent write intent lives in a SEPARATE durable outbox SQLite file
+  (`<state-dir>/outbox/<workspace-id>.db`, `SqliteOutboxPersistence` via
+  `@notees/sync` `SyncEngine` `outboxPersistence`) outside projection
+  lifetime — persisted before local echo, deleted on relay ack, surviving
+  projection reset/snapshot restore/store-file deletion; the projection's
+  `local_op_log` table is legacy/migration-only (never write new intent there
+  on normal paths). Network/5xx/timeout/auth/429/key-missing push failures
+  NEVER quarantine outbox rows (infinite backoff; 429 honors `Retry-After`);
+  only bisected deterministic 4xx singletons quarantine (explicit user
+  requeue only). Verifiable `object property set` / `--batch` additionally
+  require slot read-back + relay ack online (`--offline` opt-out).
 - **Exit-code contract** (`src/exit-codes.ts`): 0 ok, 1 domain, 2 usage,
   3 auth, 4 conflict, 5 network. Wire errors map onto these codes.
 - **`--json` is the stable machine surface**: the JSON output shape is

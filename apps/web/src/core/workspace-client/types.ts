@@ -148,6 +148,8 @@ export interface SyncQueueItem {
   nextRetryAt: number | null;
   /** done rows: "pushed" (out) or "applied" (in); null for active rows. */
   result: string | null;
+  /** Outbox error class (network/timeout/server_5xx/rate_limited/auth/custody_unavailable/validation/local_guard), additive. */
+  errorClass?: string | null;
 }
 
 /**
@@ -1088,6 +1090,12 @@ export interface WorkspaceClientOptions {
    * them, and pure log replay surfaces a delete-vs-concurrent-edit
    * divergence the snapshot shortcut otherwise masks.
    */
+  /**
+   * Durable outbox persistence OUTSIDE the derived projection (never wiped or
+   * replaced by snapshot restore / reset / rebuild). Injected by WorkerCore;
+   * absent in side sessions that keep session-only outbox state.
+   */
+  outboxPersistence?: import("@notees/sync").OutboxPersistence;
   sync?: {
     snapshotUploadMinIntervalMs?: number;
     snapshotUploadBehindOps?: number;

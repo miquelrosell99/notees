@@ -268,12 +268,13 @@ export class Store {
     );
   }
 
-  // --- durable local op log -----------------------------------------------------
+  // --- legacy local op log (migration / downgrade bridge) -----------------------
   //
-  // Every locally-authored envelope is recorded here until the server
-  // acknowledges it (the engine's outbox is memory-only; this table is what
-  // makes offline work survive reloads and lets a device push its local-only
-  // data on the first connection after logging in).
+  // Retained in schema for pre-separate-outbox migration and legacy downgrade
+  // export. The engine's durable outbox lives in a separate SQLite store
+  // (`SqliteOutboxPersistence`) outside projection lifetime and does NOT write
+  // this table on normal enqueue. These methods serve `migrateLegacyLocalOpLog`,
+  // `exportOutboxToLocalOpLog`, and rollback scripts.
 
   recordLocalEnvelope(envelope: { id: string } & Record<string, unknown>): void {
     this.db

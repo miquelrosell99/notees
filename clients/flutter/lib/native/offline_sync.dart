@@ -94,7 +94,7 @@ class _OfflineSyncState extends State<OfflineSync> with WidgetsBindingObserver {
 
     {
       try {
-        final syncErrors = await sync.flush();
+        final syncErrors = (await sync.flushDetailed()).errors;
         errors.addAll(syncErrors);
       } catch (e) {
         errors.add('Sync error: $e');

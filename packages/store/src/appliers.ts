@@ -2565,42 +2565,48 @@ function applyPropertySchemaDelete(db: StoreDatabase, env: Envelope): ChangeSumm
  * single-value slots and legacy positional writes. Element adds instead use
  * the writer-minted elementId AS the row id — the row id IS the element id.
  */
-function positionalPropertyValueId(nodeId: string, schemaId: string, idx: number): string {
+export function positionalPropertyValueId(nodeId: string, schemaId: string, idx: number): string {
   return `${nodeId}:${schemaId}:${idx}`;
 }
 
-function applyPropertySet(db: StoreDatabase, env: Envelope): ChangeSummary {
-  const opType = "property.set";
-  const p = env.payload as OpPayload<"property.set">;
-  const incoming = winnerFromEnvelope(env);
+export interface PropertySetValidationInput {
+  objectId: string;
+  propertySchemaId: string;
+  value: unknown;
+  idx: number;
+  elementId?: string;
+  metadata?: Record<string, unknown>;
+}
 
-  // PB2/PG6: one-shape-per-type + schema-linked integrity at the
-  // write path. The schema row (when known — property.set has no schema FK)
-  // types the slot: shape/scalar mismatch, a date ref finer than the
-  // schema's precision, a target outside the class filter, and a ref to a
-  // nonexistent node all fail loud; a legacy bare-uuid reference or numeric
-  // string normalizes to the canonical encoding.
-  // R3: the write fails loud when the target node
-  // is INELIGIBLE for the schema — scopeClassIds set and the node's class
-  // closure (its classes + extends ancestors) misses the list. Schema-less
-  // writes (unknown schema id) stay unchecked, exactly like the shape checks
-  // below. Narrowing a scope later never orphans history: pre-existing
-  // authored rows survive in the log and the effective read returns them
-  // tagged eligible=false — enforcement is never retroactive. A schema
-  // carrying validationRules validates the value before the write too (R2
-  // value enforcement — min/max on numbers, pattern full-string on
-  // text/email scalars, each multi element at its own add).
-  const schema = propertySchemaRowOf(db, p.propertySchemaId);
+/**
+ * Pure read-only property.set validation — the exact schema/scope/shape/rule/
+ * qualifier/cardinality checks `applyPropertySet` runs before touching any
+ * row. Callers that preview a write (`--dry-run`, batch pre-validation) run
+ * this so a preview and the real write can never disagree. Returns the
+ * normalized value and metadata the applier would store.
+ */
+export function validatePropertySetInput(
+  db: StoreDatabase,
+  input: PropertySetValidationInput,
+): { value: unknown; metadata: Record<string, unknown> | undefined } {
+  const opType = "property.set";
+  if (!Number.isSafeInteger(input.idx) || input.idx < 0) {
+    throw new PropertyValueShapeError(
+      `${opType}: idx must be a non-negative safe integer, got ${String(input.idx)}`,
+      opType,
+    );
+  }
+  const schema = propertySchemaRowOf(db, input.propertySchemaId);
   if (schema !== null) {
     const scope = scopeClassIdsOfRow(schema);
     if (scope !== null) {
-      const nodeRow = db.prepare("SELECT class_ids FROM node WHERE id = ?").get(p.objectId) as
+      const nodeRow = db.prepare("SELECT class_ids FROM node WHERE id = ?").get(input.objectId) as
         | { class_ids: string | null }
         | undefined;
       const carried = nodeRow === undefined ? null : (nodeRow.class_ids ?? null);
       if (!nodeEligibleForSchema(db, carried, scope)) {
         throw new MoveGuardError(
-          `${opType}: node ${p.objectId} is not eligible for schema ${p.propertySchemaId} ` +
+          `${opType}: node ${input.objectId} is not eligible for schema ${input.propertySchemaId} ` +
             "(its classes — extends-aware — do not intersect the schema's scopeClassIds)",
           opType,
         );
@@ -2609,20 +2615,95 @@ function applyPropertySet(db: StoreDatabase, env: Envelope): ChangeSummary {
   }
   const value =
     schema !== null
-      ? assertValueForSchema(db, schema, p.value ?? null, opType)
-      : (p.value ?? null);
-  // PC6: dateQualified schemas canonicalize the reserved qualifier keys to
-  // date-node refs; everything else rides through untouched.
-  const metadata = normalizeQualifierMetadata(schema, p.metadata);
-  // PG6 cardinality: a single-value schema takes idx 0 only. Higher slots
-  // would write rows no reader derives (the read model reads slot 0 for a
-  // single-value schema's editor), so the write is rejected, not parked.
-  if (schema !== null && schema.multi === 0 && p.idx > 0) {
+      ? assertValueForSchema(db, schema, input.value ?? null, opType)
+      : (input.value ?? null);
+  const metadata = normalizeQualifierMetadata(schema, input.metadata);
+  if (schema !== null && schema.multi === 0 && input.idx > 0) {
     throw new PropertyValueShapeError(
-      `${opType}: schema ${p.propertySchemaId} is single-value — idx must be 0, got ${p.idx}`,
+      `${opType}: schema ${input.propertySchemaId} is single-value — idx must be 0, got ${input.idx}`,
       opType,
     );
   }
+  return { value, metadata };
+}
+
+export interface PropertySlotReadback {
+  present: boolean;
+  value: unknown;
+  hlc: { physical: number; logical: number } | null;
+  actorId: string | null;
+  elementId: string | null;
+}
+
+/**
+ * Read the exact slot a `property.set` write addresses (by `elementId`, or the
+ * deterministic positional row id at `idx`), respecting visible-set tombstone
+ * suppression. A slot blocked by a tombstone (or absent) reports
+ * `present: false` with `hlc` pointing at the blocking stamp so a caller can
+ * distinguish an LWW drop from an applied write.
+ */
+export function readPropertySlotForVerification(
+  db: StoreDatabase,
+  input: { objectId: string; propertySchemaId: string; idx: number; elementId?: string },
+): PropertySlotReadback {
+  const targetRowId =
+    input.elementId !== undefined
+      ? input.elementId
+      : positionalPropertyValueId(input.objectId, input.propertySchemaId, input.idx);
+  const visible = visiblePropertyValueRows(db, input.objectId).find(
+    (row) => row.property_schema_id === input.propertySchemaId && row.id === targetRowId,
+  );
+  if (visible !== undefined) {
+    return {
+      present: true,
+      value: JSON.parse(visible.value) as unknown,
+      hlc: { physical: visible.hlc_physical, logical: visible.hlc_logical },
+      actorId: visible.actor_id,
+      elementId: visible.id,
+    };
+  }
+  const tomb = input.elementId !== undefined
+    ? (db
+        .prepare("SELECT hlc_physical, hlc_logical FROM property_value_element_tombstone WHERE element_id = ?")
+        .get(input.elementId) as { hlc_physical: number; hlc_logical: number } | undefined)
+    : (db
+        .prepare(
+          "SELECT hlc_physical, hlc_logical FROM property_value_tombstone WHERE node_id = ? AND property_schema_id = ? AND idx = ?",
+        )
+        .get(input.objectId, input.propertySchemaId, input.idx) as { hlc_physical: number; hlc_logical: number } | undefined);
+  if (tomb !== undefined) {
+    return {
+      present: false,
+      value: null,
+      hlc: { physical: tomb.hlc_physical, logical: tomb.hlc_logical },
+      actorId: null,
+      elementId: null,
+    };
+  }
+  const raw = db
+    .prepare("SELECT hlc_physical, hlc_logical, actor_id FROM property_value WHERE id = ?")
+    .get(targetRowId) as { hlc_physical: number; hlc_logical: number; actor_id: string | null } | undefined;
+  return {
+    present: false,
+    value: null,
+    hlc: raw !== undefined ? { physical: raw.hlc_physical, logical: raw.hlc_logical } : null,
+    actorId: raw?.actor_id ?? null,
+    elementId: null,
+  };
+}
+
+function applyPropertySet(db: StoreDatabase, env: Envelope): ChangeSummary {
+  const opType = "property.set";
+  const p = env.payload as OpPayload<"property.set">;
+
+  const { value, metadata } = validatePropertySetInput(db, {
+    objectId: p.objectId,
+    propertySchemaId: p.propertySchemaId,
+    value: p.value ?? null,
+    idx: p.idx,
+    ...(p.elementId !== undefined ? { elementId: p.elementId } : {}),
+    ...(p.metadata !== undefined ? { metadata: p.metadata } : {}),
+  });
 
   let dropped = false;
   if (p.elementId !== undefined) {

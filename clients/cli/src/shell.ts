@@ -200,8 +200,8 @@ giant heredoc):
   detachAsset(assetId, objectId)             remove a node's asset link (the CAS blob and asset metadata survive)
   exportMd(ids) (alias: export)              markdown bundle text for the given object ids
   makeOp(opType, payload, affected?)         build an envelope-v3 op (HLC-stamped; NOT submitted)
-  submitOp(opType, payload, affected?)       apply one op locally + push it through the outbox -> {savedCount, savedIds}
-  submitOps(envelopes)                       apply makeOp-built envelopes locally + push them
+  submitOp(opType, payload, affected?)       apply one op locally + push it through the outbox -> {savedCount, savedIds} (relay-acked ids only)
+  submitOps(envelopes)                       apply makeOp-built envelopes locally + push -> {savedCount, savedIds} (relay-acked ids only)
   ops()                                      the op catalog: opType + one-liner per registered op
   opHelp(opType)                             one op's description, example payload, affected-node shape
   pool(items, concurrency, fn)               run fn over items with N workers (1-32) -> per-item results in input order; failures are {ok:false,error}, never thrown
@@ -229,8 +229,11 @@ function buildHelpers(client: ApiClient, local: LocalWorkspace): ShellHelpers {
     for (const envelope of envelopes) {
       await local.submitEnvelope(envelope, { push: false });
     }
-    await local.push();
-    return { savedCount: envelopes.length, savedIds: envelopes.map((envelope) => envelope.id) };
+    const outcome = await local.pushOutcome();
+    // savedCount / savedIds derive ONLY from real relay acknowledgements.
+    const acked = new Set(outcome.acknowledgedIds);
+    const savedIds = envelopes.map((envelope) => envelope.id).filter((id) => acked.has(id));
+    return { savedCount: savedIds.length, savedIds };
   };
   return {
     api: client,

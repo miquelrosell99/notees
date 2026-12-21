@@ -84,13 +84,29 @@ file enforces the lockstep laws.
 Flutter snapshot export/restore and `SyncV2Service` snapshot gates are canonical-only:
 images follow `packages/protocol/conformance/snapshot/manifest-v1.json` (embedded as
 `canonical_manifest_v1.dart` via `scripts/generate-canonical-snapshot-manifest.mts`),
-`PRAGMA user_version = 43`, `app_meta` limited to `workspace:<id>:activeKeyEpoch`, and
+`PRAGMA user_version = SCHEMA_VERSION`, `app_meta` limited to `workspace:<id>:activeKeyEpoch`, and
 zero device bookkeeping (`lib/data/local/canonical_snapshot.dart`). Restore refuses
 `storeSchemaVersion != 1` (including null) before blob download and verifies the full
 manifest after decrypt; any refusal leaves local rows, cursor, and outbox untouched.
-`SyncV2Service.snapshotUploadEnabled` stays default `false` until S3's deterministic
-remote-purity health gate lands. `test/canonical_snapshot_test.dart` pins the C11
+`SyncV2Service.snapshotUploadEnabled` stays default `false` until deterministic
+remote-purity health gates land. `test/canonical_snapshot_test.dart` pins the C11
 TS↔Flutter digest round-trip over `rich-v1.ops.json`.
+
+## Outbox durability & push/pull state machine (DB v52)
+
+`relay_outbox` carries `envelope_id` + `error_class` (nullable, guarded
+`migrateRelayOutboxV52`, backfilled from envelope JSON; non-unique index) and lives outside
+canonical projection tables so `_cache.clear()`/rebuild never drops it. `in_flight` rows
+reset to `pending` on service open (`recoverInFlightLeases`). `markRetry` retries transient
+classes (`network`, `timeout`, `server_5xx`, `rate_limited` with `Retry-After`, `auth`,
+`custody_unavailable`) forever with capped jittered ladder — never quarantines. Only
+deterministic 4xx (`validation`, excluding 401/403/408/429) bisects recursively by
+contiguous `keyId` runs in causal order and quarantines isolated singletons; first
+transient failure stops the round and releases leases. `flushDetailed()` returns real
+`acknowledgedIds`/`pendingIds`/`quarantinedIds` and coalesces concurrent callers;
+`syncCycle()` runs flush and pull independently (`pullSuccess` never suppressed by push
+failure). Keep local outbox quarantine counts separate from remote materialization
+quarantine (`quarantined_envelope` / `ProjectionHealth`).
 
 ## Analyze pitfalls that break CI
 

@@ -8,7 +8,12 @@
  */
 
 import { newEnvelope, wireEnvelopeSchema, type Envelope, type WireEnvelope } from "@notees/protocol";
-import { deserializeWorkspaceKeyring, keyringCryptoProvider, OfflineTransport } from "@notees/sync";
+import {
+  deserializeWorkspaceKeyring,
+  keyringCryptoProvider,
+  OfflineTransport,
+  runPushForAck,
+} from "@notees/sync";
 import { SyncEngine, type BlockSample, type EnvelopeCrypto } from "@notees/sync";
 import { buildSystemSeedEnvelopes } from "@notees/domain";
 
@@ -132,6 +137,9 @@ export class WorkspaceClientSync {
       // client-driven twin; syncOptions may override.
       autoPrune: true,
       ...(this.ctx.syncOptions ?? {}),
+      ...(this.ctx.outboxPersistence !== undefined
+        ? { outboxPersistence: this.ctx.outboxPersistence }
+        : {}),
       crypto,
       callbacks: {
         onConflict: (conflicts) => {
@@ -184,7 +192,7 @@ export class WorkspaceClientSync {
         // Realtime (WS) frames applied to the store refresh the UI exactly
         // like a pull does.
         onRemoteBatch: (_applied, info) => this.ctx.notifyFromInfo(info),
-        // Durable local_op_log recording/clearing is owned by SyncEngine;
+        // Durable outbox persistence/recording/clearing is owned by SyncEngine;
         // this callback fans out local envelopes and captures done-feed data.
         onEnqueued: (envelope) => {
           this.ctx.sharedSpaceEnvelopeListener?.(envelope);
@@ -283,11 +291,12 @@ export class WorkspaceClientSync {
       database: this.ctx.store.database,
       rules: () => this.fetchWorkflowRules(),
       writeActions: async (envelopes) => {
-        for (const envelope of envelopes) this.ctx.engine!.enqueue(envelope);
-        await this.ctx.engine!.push();
-        // Fresh action-envelope ids — the relay saves them (duplicates are
-        // the client's own echoes, which the evaluator never re-fires on).
-        return { savedIds: envelopes.map((envelope) => envelope.id) };
+        const engine = this.ctx.requireEngine();
+        for (const envelope of envelopes) engine.enqueue(envelope);
+        const pushResult = await runPushForAck(engine);
+        // Only relay-acknowledged envelope ids — never local intent.
+        const acked = new Set(pushResult.acknowledgedIds);
+        return { savedIds: envelopes.map((envelope) => envelope.id).filter((id) => acked.has(id)) };
       },
       makeEnvelope: (input) =>
         newEnvelope({
@@ -305,16 +314,9 @@ export class WorkspaceClientSync {
         this.postWorkflowRun(run);
       },
     });
-    // Re-envelope the durable unpushed backlog (offline work from a previous
-    // session): apply is idempotent by envelope id, so already-applied ops
-    // are no-ops and the rest re-enter the outbox for the next push. Only
-    // envelopes of THIS workspace re-enter — a backlog from another local
-    // workspace never leaks across a workspace switch.
-    for (const env of this.ctx.store.unpushedEnvelopes()) {
-      if ((env as Envelope).workspaceId === workspaceId) {
-        this.ctx.engine.enqueueUnpushed(env as Envelope);
-      }
-    }
+    // SyncEngine's constructor performs unified outbox rehydration and the
+    // idempotent legacy local_op_log migration (copy → verify → marker →
+    // cleanup) before any sync runs — no manual re-enqueue loop here.
     return crypto;
   }
 
@@ -401,13 +403,29 @@ export class WorkspaceClientSync {
   }
 
   /**
-   * One push+pull sync cycle against the relay. The engine's onPush/onPull/
-   * status callbacks notify with change-info; no wrapper notify here (a
-   * no-op cycle must not invalidate the read cache).
+   * Explicit sync-now cycle: clears failed-row backoff (`forceRetry: true`,
+   * quarantined rows untouched) and runs engine push and pull INDEPENDENTLY
+   * (push failure never skips pull), then surfaces whichever dimension failed with
+   * real pending/quarantined ids attached. A no-op cycle does not invalidate
+   * the read cache beyond the engine's own onPush/onPull notifications.
    */
   async sync(): Promise<void> {
-    await this.ctx.flushPush();
-    await this.ctx.requireEngine().sync();
+    const result = await this.ctx.requireEngine().sync({ forceRetry: true });
+    if (!result.pull.success && result.pull.error !== undefined) throw result.pull.error;
+    if (!result.push.success) {
+      const error =
+        result.push.error ??
+        new Error(
+          `push incomplete: ${result.push.pendingIds.length} still pending, ` +
+            `${result.push.quarantinedIds.length} quarantined in outbox`,
+        );
+      (error as Error & { details?: unknown }).details = {
+        pendingIds: result.push.pendingIds,
+        quarantinedIds: result.push.quarantinedIds,
+        acknowledgedIds: result.push.acknowledgedIds,
+      };
+      throw error;
+    }
   }
 
   /**
@@ -530,6 +548,7 @@ export class WorkspaceClientSync {
         attempts: entry.attemptCount,
         lastError: entry.lastError,
         nextRetryAt: entry.nextRetryAt,
+        errorClass: entry.errorClass ?? null,
         result: null,
       }));
     // Reversed before the merge sort so same-millisecond appends keep their

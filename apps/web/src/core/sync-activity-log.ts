@@ -1,8 +1,8 @@
 /**
  * sync-activity-log — the durable, per-client, per-workspace sync journal.
  *
- * The sync details modal's Queue tab is a SESSION view (the engine's outbox
- * is memory-only and its done feed resets on reload). This journal is the
+ * The sync details modal's Queue tab shows LIVE outbox rows plus this
+ * session's done feed (which resets on reload). This journal is the durable
  * history that survives: every completed transfer (outgoing pushes,
  * incoming applies) and every quarantined op, newest-first, capped FIFO.
  *

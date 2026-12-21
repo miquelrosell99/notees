@@ -25,7 +25,7 @@
 import initSqlJs from "sql.js";
 import { default as initSqliteWasm } from "@sqlite.org/sqlite-wasm";
 
-import { HttpTransport, OfflineTransport } from "@notees/sync";
+import { HttpTransport, OfflineTransport, SqliteOutboxPersistence } from "@notees/sync";
 import type { Envelope, RemotePresence } from "@notees/protocol";
 
 import { sqliteWasmBackend, type SqliteWasmModule } from "@notees/store/sqlitewasm";
@@ -49,6 +49,7 @@ const ctx: WorkerContext = {
       : new HttpTransport({ baseUrl: serverUrl, apiKey, workspaceId });
     const fileName = `${workspaceId}.db`;
     const opfs = opfsStore();
+    const outboxStorage = opfsStore("notees-outbox");
     // The change payload (revision/affected/structural) rides
     // along so the main-thread cache refreshes incrementally.
     const onNotify = (change: object) => workerScope.postMessage({ type: "changed", ...change });
@@ -64,6 +65,7 @@ const ctx: WorkerContext = {
       workerScope.postMessage({ type: "keyEpochRotate", newEpoch, reason });
     const common = {
       opfs,
+      outboxStorage,
       fileName,
       workspaceId,
       transport,
@@ -99,6 +101,15 @@ const ctx: WorkerContext = {
         if (sqlite3.capi.sqlite3_vfs_find("opfs") && sqlite3.oo1.OpfsDb !== undefined) {
           ctx.core = await WorkerCore.create({
             ...common,
+            // Separate OPFS database for the outbox — page-durable via VFS and
+            // never touched by projection restore/reset/snapshot export.
+            outboxPersistence: new SqliteOutboxPersistence(
+              sqliteWasmBackend(sqlite3, {
+                kind: "opfs",
+                fileName: `${workspaceId}-outbox.db`,
+                writeFile: (bytes) => opfs.saveFile(`${workspaceId}-outbox.db`, bytes),
+              }).open(),
+            ),
             backend: sqliteWasmBackend(sqlite3, {
               kind: "opfs",
               fileName,

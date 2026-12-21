@@ -48,7 +48,8 @@ import type { CompileOptions } from "@notees/query";
 
 import { Store, validateEnvelope, type StoreBackend } from "@notees/store";
 import { sqljsBackend } from "@notees/store/sqljs";
-import type { CatchUpResponse, SendBatchResult, SnapshotMeta, SyncConflict, Transport } from "@notees/sync";
+import { createOpfsPersistedOutbox, type OpfsPersistedOutbox } from "./outbox-persistence.js";
+import { SqliteOutboxPersistence, type CatchUpResponse, type SendBatchResult, type SnapshotMeta, type SyncConflict, type Transport } from "@notees/sync";
 import type { BlockSample } from "@notees/sync";
 
 import {
@@ -305,6 +306,18 @@ export interface WorkerCoreOptions {
   persistent?: boolean;
   /** Persistence target; the entry passes opfsStore(), tests a Map-backed fake. */
   opfs: OpfsStore;
+  /**
+   * Separate durable outbox store outside projection lifecycle. Injected by
+   * the OPFS-VFS worker entry (a second sqlite-wasm OPFS DB).
+   */
+  outboxPersistence?: import("@notees/sync").OutboxPersistence;
+  /**
+   * Separate OPFS storage seam for the outbox sidecar (sql.js fallback mode;
+   * entry passes a `notees-outbox/` OPFS directory store). Used only when
+   * `outboxPersistence` is omitted. When neither is passed (bare tests), the
+   * outbox runs on an in-memory SQLite DB and never touches `opfs`.
+   */
+  outboxStorage?: OpfsStore;
   /** File name within the opfs root (e.g. `<workspaceId>.db`). */
   fileName: string;
   workspaceId: string;
@@ -325,6 +338,8 @@ export interface WorkerCoreOptions {
   debounceMs?: number;
   /** Notification coalescing window; defaults to 50 ms. */
   notifyDebounceMs?: number;
+  /** Outbox transient backoff ladder override (forwarded to SyncEngineOptions.retryDelaysMs; tests pass [0]). */
+  retryDelaysMs?: readonly number[];
   /**
    * The replication channel to the read-replica worker (the main thread
    * transfers the other end to the reader). When present, every
@@ -380,6 +395,8 @@ export class WorkerCore {
   private readonly notifyDebounceMs: number;
   private readonly readServer: ReadServer;
   private readonly readerPort: MessagePort | undefined;
+  private readonly outboxPersistence: import("@notees/sync").OutboxPersistence;
+  private readonly outboxSidecar: OpfsPersistedOutbox | undefined;
   private stopReplication: (() => void) | undefined;
   private replicationChannelSeq: () => number = () => 0;
   private replicationPost: ((body: Record<string, unknown>) => number) | null = null;
@@ -406,8 +423,12 @@ export class WorkerCore {
     options: WorkerCoreOptions,
     setTimer: typeof setTimeout,
     clearTimer: typeof clearTimeout,
+    outboxPersistence: import("@notees/sync").OutboxPersistence,
+    outboxSidecar: OpfsPersistedOutbox | undefined,
   ) {
     this.client = client;
+    this.outboxPersistence = outboxPersistence;
+    this.outboxSidecar = outboxSidecar;
     this.opfs = options.opfs;
     this.fileName = options.fileName;
     this.debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
@@ -424,6 +445,23 @@ export class WorkerCore {
   /** Open (restoring saved bytes when present) and bootstrap the workspace. */
   static async create(options: WorkerCoreOptions): Promise<WorkerCore> {
     const persistent = options.persistent === true;
+    const storeBackend =
+      options.backend ??
+      (options.SQL !== undefined
+        ? sqljsBackend(options.SQL)
+        : (() => {
+            throw new Error("worker-core: either SQL (sql.js) or a StoreBackend is required");
+          })());
+    // Separate outbox store BEFORE opening the client/engine: outbox intent
+    // never lives in the projection Store connection or its snapshot image.
+    const outboxSidecar =
+      options.outboxPersistence === undefined && options.outboxStorage !== undefined
+        ? await createOpfsPersistedOutbox(storeBackend, options.outboxStorage, `${options.fileName}.outbox`)
+        : undefined;
+    const outboxPersistence =
+      options.outboxPersistence ??
+      outboxSidecar?.persistence ??
+      new SqliteOutboxPersistence(storeBackend.openScratch());
     // Stale-while-revalidate boot: a device WITH a local copy renders it
     // immediately and syncs in the background; a device with NO local copy
     // keeps the open blocking through the cold restore — there is nothing
@@ -432,14 +470,7 @@ export class WorkerCore {
     // chrome with the sync hero while the restore runs behind it, instead
     // of the connecting screen — the same end state, one modal less.
     let hadLocal = persistent;
-    const store = Store.open(
-      options.backend ??
-        (options.SQL !== undefined
-          ? sqljsBackend(options.SQL)
-          : (() => {
-              throw new Error("worker-core: either SQL (sql.js) or a StoreBackend is required");
-            })()),
-    );
+    const store = Store.open(storeBackend);
     const replication = options.readerPort !== undefined
       ? WorkerCore.installReplication(store, options.readerPort)
       : undefined;
@@ -462,6 +493,7 @@ export class WorkerCore {
       ...(options.deviceId !== undefined ? { deviceId: options.deviceId } : {}),
       ...(options.serverUrl !== undefined ? { serverUrl: options.serverUrl } : {}),
       ...(options.apiKey !== undefined ? { apiKey: options.apiKey } : {}),
+      outboxPersistence,
       ...(options.workspaceKey !== undefined ? { workspaceKey: options.workspaceKey } : {}),
       ...(options.workspaceKeyring !== undefined ? { workspaceKeyring: options.workspaceKeyring } : {}),
       ...(options.onKeyEpochRotate !== undefined ? { onKeyEpochRotate: options.onKeyEpochRotate } : {}),
@@ -478,7 +510,10 @@ export class WorkerCore {
       // Activity log) — a sidecar file next to the store image, written by
       // the writer session only (the replica never journals).
       activityLog: createSyncActivityLog(options.opfs, `${options.workspaceId}-sync-activity.json`),
-      sync: { waitForIdle: () => coreRef?.waitForReadIdle() ?? Promise.resolve() },
+      sync: {
+        waitForIdle: () => coreRef?.waitForReadIdle() ?? Promise.resolve(),
+        ...(options.retryDelaysMs !== undefined ? { retryDelaysMs: options.retryDelaysMs } : {}),
+      },
     });
     const core = new WorkerCore(
       client,
@@ -489,6 +524,8 @@ export class WorkerCore {
       // timers don't, which is why no in-process test ever caught it.
       setTimeout.bind(globalThis),
       clearTimeout.bind(globalThis),
+      outboxPersistence,
+      outboxSidecar,
     );
     coreRef = core;
     core.stopReplication = replication?.stop;
@@ -841,6 +878,7 @@ export class WorkerCore {
     if (this.dirty) {
       throw this.lastPersistError ?? new Error("workspace persistence failed after retry");
     }
+    await this.outboxSidecar?.flush();
     this.flushPendingNotify();
   }
 
@@ -1594,5 +1632,10 @@ export class WorkerCore {
     }
     await this.flush();
     this.client.close();
+    if (this.outboxSidecar !== undefined) {
+      await this.outboxSidecar.close();
+    } else {
+      this.outboxPersistence.close?.();
+    }
   }
 }

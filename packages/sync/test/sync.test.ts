@@ -187,6 +187,7 @@ function makeDevice(
     crypto: testCrypto(),
     workspaceId: WS,
     now,
+    random: () => 0.5,
     ...((onConflict !== undefined || onError !== undefined)
       ? { callbacks: { ...(onConflict !== undefined ? { onConflict } : {}), ...(onError !== undefined ? { onError } : {}) } }
       : {}),
@@ -406,6 +407,7 @@ describe("retry and quarantine", () => {
       workspaceId: WS,
       now: () => nowMs,
       retryDelaysMs: [10, 100],
+      random: () => 0.5,
     });
     engine.enqueue(
       makeEnvelope(DEVICE_A, T0 + 3000, "object.create", {
@@ -413,7 +415,10 @@ describe("retry and quarantine", () => {
         contentAst: [{ type: "text", text: "custom-schedule" }],
       }),
     );
-    await expect(engine.syncOnce()).rejects.toThrow("network down");
+    const failedCycle = await engine.syncOnce();
+    expect(failedCycle.pull.success).toBe(true);
+    expect(failedCycle.push.success).toBe(false);
+    expect(failedCycle.push.error?.message).toBe("network down");
     // The production ladder's first slot is 5 s — the custom 10 ms one makes
     // the very next push due.
     nowMs += 11;
@@ -423,7 +428,7 @@ describe("retry and quarantine", () => {
     expect(relay.getSnapshotMeta().hasSnapshot).toBe(true);
   });
 
-  it("backs off through the schedule, then quarantines and recovers", async () => {
+  it("backs off transient failures and recovers without ever quarantining network errors", async () => {
     const relay = new MemoryRelay();
     let nowMs = 100_000;
     let sendAttempts = 0;
@@ -432,15 +437,16 @@ describe("retry and quarantine", () => {
       hooks: {
         beforeSendBatch: async () => {
           sendAttempts += 1;
-          if (failSend) throw new Error("network down");
+          if (failSend) throw new TransportError("network_error", "network down", 0);
         },
       },
     });
     const store = new Store();
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
-    crypto: testCrypto(),
+      crypto: testCrypto(),
       workspaceId: WS,
       now: () => nowMs,
+      random: () => 0.5,
     });
     const create = (id: string, name: string, physical: number) =>
       makeEnvelope(DEVICE_A, physical, "object.create", { objectId: id, contentAst: [{ type: "text", text: name }] });
@@ -449,47 +455,53 @@ describe("retry and quarantine", () => {
     const RETRY_NODE = "0192a000-0000-7000-8000-0000000000d1";
     engine.enqueue(create(RETRY_NODE, "retry-me", T0 + 3000));
 
-    await expect(engine.syncOnce()).rejects.toThrow("network down");
+    const first = await engine.syncOnce();
+    expect(first.pull.success).toBe(true);
+    expect(first.push.success).toBe(false);
+    expect(first.push.pendingIds).toEqual([engine.getOutboxEntries()[0]!.envelope.id]);
     expect(engine.getOutboxCounts()).toEqual({ pending: 0, failed: 1, quarantined: 0 });
     expect(engine.getStatus()).toBe("error");
 
-    // Not due yet: a push sends nothing.
+    // Not due yet: a push sends nothing (and resolves rather than throwing).
     const attemptsAfterFailure = sendAttempts;
-    await engine.push();
+    const notDue = await engine.push();
+    expect(notDue.success).toBe(false);
     expect(sendAttempts).toBe(attemptsAfterFailure);
 
     nowMs += 5_000;
-    await expect(engine.syncOnce()).rejects.toThrow("network down");
+    const second = await engine.syncOnce();
+    expect(second.pull.success).toBe(true);
+    expect(second.push.success).toBe(false);
     expect(engine.getOutboxCounts()).toEqual({ pending: 0, failed: 1, quarantined: 0 });
 
     nowMs += 15_000;
     failSend = false;
-    await engine.syncOnce();
+    const third = await engine.syncOnce();
+    expect(third.push.success).toBe(true);
+    expect(third.push.acknowledgedIds).toHaveLength(1);
     expect(engine.getOutboxCounts()).toEqual({ pending: 0, failed: 0, quarantined: 0 });
     expect(engine.getStatus()).toBe("idle");
     expect(titleOf(store, RETRY_NODE)).toBe("retry-me");
 
-    // Permanently failing transport: backoff exhausts → quarantined.
+    // Permanently failing network: retries forever past the old 5-rung budget — NEVER quarantines.
     failSend = true;
-    const QUAR_NODE = "0192a000-0000-7000-8000-0000000000d2";
-    engine.enqueue(create(QUAR_NODE, "quarantine-me", T0 + 4000));
-    const backoff = [5_000, 15_000, 60_000, 300_000, 1_800_000] as const;
-    for (let attempt = 1; attempt <= backoff.length; attempt += 1) {
-      await expect(engine.syncOnce()).rejects.toThrow("network down");
+    const STICKY_NODE = "0192a000-0000-7000-8000-0000000000d2";
+    engine.enqueue(create(STICKY_NODE, "sticky-network-write", T0 + 4000));
+    for (let round = 0; round < 12; round += 1) {
+      nowMs += 2_000_000; // past every backoff cap
+      const cycle = await engine.syncOnce();
+      expect(cycle.pull.success).toBe(true);
+      expect(cycle.push.success).toBe(false);
       expect(engine.getOutboxCounts()).toEqual({ pending: 0, failed: 1, quarantined: 0 });
-      nowMs += backoff[attempt - 1]!;
     }
-    await expect(engine.syncOnce()).rejects.toThrow("network down");
-    expect(engine.getOutboxCounts()).toEqual({ pending: 0, failed: 0, quarantined: 1 });
-
-    // requeueQuarantined recovers once the transport heals.
     failSend = false;
-    await engine.requeueQuarantined();
+    nowMs += 2_000_000;
+    await engine.push();
     expect(engine.getOutboxCounts()).toEqual({ pending: 0, failed: 0, quarantined: 0 });
-    expect(titleOf(store, QUAR_NODE)).toBe("quarantine-me");
+    expect(titleOf(store, STICKY_NODE)).toBe("sticky-network-write");
   });
 
-  it("fires onQuarantined with the exhausted ids and the error (the durable-journal hook)", async () => {
+  it("never fires onQuarantined for exhausted-budget network failures, even with an empty ladder", async () => {
     const relay = new MemoryRelay();
     let nowMs = 100_000;
     const transport = new MemoryTransport(relay, {
@@ -505,22 +517,27 @@ describe("retry and quarantine", () => {
       crypto: testCrypto(),
       workspaceId: WS,
       now: () => nowMs,
-      // An empty ladder: the very first failure quarantines.
       retryDelaysMs: [],
+      random: () => 0.5,
       callbacks: {
         onQuarantined: (ids, error) => quarantinedLog.push({ ids, error }),
       },
     });
     const env = makeEnvelope(DEVICE_A, T0 + 3000, "object.create", {
       objectId: "0192a000-0000-7000-8000-0000000000e7",
-      contentAst: [{ type: "text", text: "quarantine-callback" }],
+      contentAst: [{ type: "text", text: "no-quarantine-callback" }],
     });
     engine.enqueue(env);
-    await expect(engine.syncOnce()).rejects.toThrow("network down");
-    expect(engine.getOutboxCounts()).toEqual({ pending: 0, failed: 0, quarantined: 1 });
-    expect(quarantinedLog.length).toBe(1);
-    expect(quarantinedLog[0]!.ids).toEqual([env.id]);
-    expect(quarantinedLog[0]!.error).toBe("network down");
+    for (let round = 0; round < 10; round += 1) {
+      nowMs += 60_000;
+      const cycle = await engine.syncOnce();
+      expect(cycle.pull.success).toBe(true);
+      expect(cycle.push.success).toBe(false);
+      expect(cycle.push.pendingIds).toEqual([env.id]);
+      expect(cycle.push.quarantinedIds).toEqual([]);
+    }
+    expect(engine.getOutboxCounts()).toEqual({ pending: 0, failed: 1, quarantined: 0 });
+    expect(quarantinedLog).toEqual([]);
   });
 });
 
@@ -2081,7 +2098,8 @@ describe("snapshot upload — auto-prune", () => {
     const failing = makePruneDevice(relay2, DEVICE_A, () => nowMs, true);
     (failing.transport as Transport).pruneLog = () => Promise.reject(new Error("relay too old"));
     for (const envelope of baseEnvelopes(DEVICE_A)) failing.engine.enqueue(envelope);
-    await expect(failing.engine.syncOnce()).resolves.toBeUndefined();
+    const res = await failing.engine.syncOnce();
+    expect(res.pull.success).toBe(true);
     expect(relay2.getSnapshotMeta().hasSnapshot).toBe(true);
   });
 });

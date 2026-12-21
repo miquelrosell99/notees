@@ -9,6 +9,45 @@ import 'package:sqflite_sqlcipher/sqflite.dart';
 
 import '../../core/constants/system.dart';
 
+/// v52 outbox migration — top-level + `DatabaseExecutor` so tests can run it
+/// inside an explicit transaction / repeated entry to prove idempotency.
+Future<void> migrateRelayOutboxV52(DatabaseExecutor db) async {
+  Future<void> addColumn(String name, String definition) async {
+    final columns = await db.rawQuery('PRAGMA table_info(relay_outbox)');
+    if (columns.any((c) => c['name'] == name)) return;
+    await db.execute('ALTER TABLE relay_outbox ADD COLUMN $name $definition');
+  }
+
+  await addColumn('envelope_id', 'TEXT');
+  await addColumn('error_class', 'TEXT');
+
+  final missing = await db.query(
+    'relay_outbox',
+    columns: ['id', 'envelope_json'],
+    where: 'envelope_id IS NULL',
+  );
+  for (final row in missing) {
+    try {
+      final decoded = jsonDecode(row['envelope_json'] as String) as Map<String, dynamic>;
+      final id = decoded['id'];
+      if (id is String && id.isNotEmpty) {
+        await db.update(
+          'relay_outbox',
+          {'envelope_id': id},
+          where: 'id = ?',
+          whereArgs: [row['id']],
+        );
+      }
+    } catch (_) {
+      // Unparseable legacy row keeps envelope_id NULL; pending() surfaces it.
+    }
+  }
+
+  await db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_relay_outbox_envelope_id ON relay_outbox(envelope_id)',
+  );
+}
+
 /// Simple SQLite database for the offline queue and the sync outbox.
 ///
 /// The database is a singleton so all callers share the same connection and
@@ -100,7 +139,7 @@ class AppDatabase {
       return factory.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 51,
+          version: 52,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
         ),
@@ -115,7 +154,7 @@ class AppDatabase {
       return ffi.databaseFactoryFfi.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 51,
+          version: 52,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
         ),
@@ -123,7 +162,7 @@ class AppDatabase {
     }
     return openDatabase(
       path,
-      version: 51,
+      version: 52,
       password: encryptionPassword,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -339,7 +378,15 @@ class AppDatabase {
     if (oldVersion < 51) {
       await _migrateV51(db);
     }
+    if (oldVersion < 52) {
+      await _migrateV52(db);
+    }
   }
+
+  /// v52 — durable outbox error classes + explicit envelope_id index column
+  /// (nullable additive columns, backfilled from envelope JSON, non-unique
+  /// index so legacy duplicates cannot fail migration; guarded and idempotent).
+  Future<void> _migrateV52(Database db) => migrateRelayOutboxV52(db);
 
   /// v51 — per-element LWW mark registers + pending out-of-order mark edits
   /// (lockstep with `@notees/store` v44).
@@ -1661,7 +1708,7 @@ class AppDatabase {
   /// it at its CURRENT shape (via the _create* functions), so an unguarded
   /// ALTER re-adding the same column fails with "duplicate column name".
   Future<void> _addColumnIfMissing(
-    Database db,
+    DatabaseExecutor db,
     String table,
     String column,
     String definition,
@@ -1822,19 +1869,24 @@ class AppDatabase {
     await db.execute('''
       CREATE TABLE relay_outbox (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        envelope_id TEXT,
         envelope_json TEXT NOT NULL,
         state TEXT NOT NULL DEFAULT 'pending',
         attempt_count INTEGER NOT NULL DEFAULT 0,
         last_error TEXT,
+        error_class TEXT,
         next_retry_at INTEGER,
         created_at INTEGER NOT NULL
       )
     ''');
     await db.execute(
-      'CREATE INDEX idx_relay_outbox_state_retry ON relay_outbox(state, next_retry_at)',
+      'CREATE INDEX IF NOT EXISTS idx_relay_outbox_state_retry ON relay_outbox(state, next_retry_at)',
     );
     await db.execute(
-      'CREATE INDEX idx_relay_outbox_created ON relay_outbox(created_at)',
+      'CREATE INDEX IF NOT EXISTS idx_relay_outbox_created ON relay_outbox(created_at)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_relay_outbox_envelope_id ON relay_outbox(envelope_id)',
     );
   }
 

@@ -140,10 +140,11 @@ current epoch. Snapshot bytes remain opaque throughout.
 pure function of relay envelopes with `seq <= upToSeq` — never a container for local
 unacknowledged intent or device bookkeeping. `SyncEngine.maybeUploadSnapshot` therefore
 publishes only when `verifiedSeq >= cursorSeq`, `quarantined_envelope` is empty, the
-in-memory outbox has zero unacknowledged entries (including parked, failed, and
-quarantined entries), `local_op_log` has zero unpushed rows, and the pull generation did
+durable outbox has zero unacknowledged entries (including parked, failed, and
+quarantined entries — held in a separate store from the projection), legacy
+`local_op_log` has zero unpushed rows as a defensive check, and the pull generation did
 not just recover cross-batch quarantined ops out of seq order; `prunePushedLocalEnvelopes()`
-runs before serialization. Canonical checkpoints (`storeSchemaVersion = 1`) are exported
+cleans legacy rows before serialization. Canonical checkpoints (`storeSchemaVersion = 1`) are exported
 via `Store.canonicalSnapshot()` into an isolated `StoreBackend.openScratch()` in-memory
 database (`packages/store/src/canonical-snapshot.ts`): exactly the 28 canonical semantic
 tables (introspected from a freshly migrated DB so the manifest can never drift from
@@ -155,13 +156,17 @@ integer in nullable `snapshot.store_schema_version` and serves it on `GET /snaps
 `GET /stats`. On restore, canonical adopters (`store.restoreCanonical` /
 `restoreCanonicalAsync`, used by `@notees/sync`) verify the exact canonical table/column
 manifest, `user_version === SCHEMA_VERSION`, `app_meta` allowlist, and empty
-`quarantined_envelope` on the candidate connection before swapping, re-persist the
-restoring device's own unpushed intent and local echoes, and rebuild `node_stats` + FTS
-(`enqueue`/`enqueueMany` record `local_op_log` inside the engine; HTTP chunk acks and WS
-`ack` frames mark pushed and prune inside the engine as well). Decrypted snapshot bytes
+`quarantined_envelope` on the candidate connection before swapping, keep the
+restoring device's own unpushed intent in the separate durable outbox, re-apply its
+local echoes, and rebuild `node_stats` + FTS
+(`enqueue`/`enqueueMany` persist intent to the separate durable outbox store before
+local echo; HTTP chunk acks and WS `ack` frames delete outbox rows in one commit).
+Decrypted snapshot bytes
 also pass `inspectSnapshotImageHeader` (`user_version === SCHEMA_VERSION` for canonical
 v1), and TS/Flutter clients refuse `storeSchemaVersion == null || storeSchemaVersion !== 1`
-**before downloading the blob**. A refused newersnapshot raises `SnapshotCheckpointError` with local store, cursor, and outbox untouched —
+**before downloading the blob** (and before any `restoreEpoch`-change `store.reset()` wipe
+when a snapshot would be restored — `preflightCanonicalSnapshot` runs ahead of
+`resyncFromEpochChange`). A refused newer snapshot raises `SnapshotCheckpointError` with local store, cursor, and outbox untouched —
 never an automatic catch-up fallback, because pre-v4 history may live only in the
 checkpoint once `legacy_envelope_v3` rows have been cleared. Explicit recovery on an
 unpruned log is `rebuildFromServer()` (`ignoreSnapshot: true`, which itself refuses on
@@ -427,23 +432,110 @@ already at the upload cap is declined before `snapshot()` can allocate it.
 `packages/sync/src/sync-engine.ts`, `outbox.ts`, `meta.ts`, `conflicts.ts`,
 `transport.ts`. Wire contract: `packages/protocol/WIRE.md`.
 
-**Outbox (local-first write path).** `SyncEngine.enqueue` applies the envelope to the
-local store *immediately* and tracks it in the outbox as `pending` until the server acks.
-State machine (`outbox.ts`): `pending → in_flight → acknowledged | failed → quarantined`,
-with `attemptCount`/`nextRetryAt` driving the backoff schedule
-(5s, 15s, 1m, 5m, 30m; exhausted → quarantined; `requeueQuarantined` for recovery). Push
-chunks batches of 100 (WIRE cap is 1000) and acks whole-chunk: a 200 means every envelope
-is persisted; duplicate-only chunks leave the outbox because the server omits duplicate
-ids from `savedIds`. Durability: the retry state machine is session-memory, backed by the
-durable `local_op_log` table in `@notees/store`, which `SyncEngine` writes on local
-enqueue and clears on HTTP/WS acknowledgement. At session open, hosts (web
-`prepareEngine`, CLI `LocalWorkspace.bootstrap`) rehydrate unacknowledged rows through
-`engine.enqueueUnpushed`: outbox + durable row land first, already-applied ids skip
-re-apply, and a local guard failure on an unapplied echo defers retry
-(`Outbox.scheduleRetry`) instead of throwing and bricking session open. Snapshot restores,
-`requeueParked`, epoch resyncs, and verified rebuilds re-persist the union of disk
-unpushed rows and in-memory unacknowledged envelopes into `local_op_log` and re-apply
-their local echoes before any post-wipe `push()` call.
+**Outbox (local-first write path — durable and independent of the projection).**
+`SyncEngine` owns an `Outbox` (`packages/sync/src/outbox.ts`) backed by an optional
+`OutboxPersistence` (`packages/sync/src/outbox-persistence.ts`; `SqliteOutboxPersistence`
+creates standalone `sync_outbox` + `outbox_meta` tables on a separate SQLite database with
+`synchronous = FULL` and never touches `PRAGMA user_version` or projection migrations).
+Projection `reset()`, canonical snapshot restores, `rebuildFromServer()`, and even
+deleting the projection DB file never delete outbox rows. Outbox locations by host:
+
+- **CLI:** separate file `<state-dir>/outbox/<workspaceId>.db` (sibling of `stores/`).
+- **Web writer worker (OPFS-VFS mode):** a second sqlite-wasm OPFS database
+  `<workspaceId>-outbox.db` (`notees-outbox` naming inside the VFS), page-durable via VFS.
+- **Web writer worker (sql.js fallback / tests without `outboxStorage`):**
+  `createOpfsPersistedOutbox` (`apps/web/src/worker/outbox-persistence.ts`) wraps an
+  isolated in-memory `SqliteDB` and write-throughs serialized bytes on a serialized,
+  coalescing promise chain to a dedicated OPFS sidecar in a separate `notees-outbox/`
+  directory (`<fileName>.outbox`, flushed on `WorkerCore.flush()`/`close()`). Bare
+  `WorkerCore` tests that pass neither `outboxPersistence` nor `outboxStorage` get an
+  in-memory outbox DB and never touch projection `opfs`.
+
+State machine: `pending → in_flight → acknowledged` (acked rows DELETED in one local
+transaction before `onAcknowledged` fires), `in_flight` is a **lease** (every persisted
+`in_flight` row resets to `pending` when `Outbox` opens over persistence), `failed` with
+`nextRetryAt` + `errorClass`, and `quarantined` (`nextRetryAt: null`) ONLY for deterministic
+relay rejections isolated by bisection — plus user-initiated `requeueQuarantined` (all or
+explicit ids) and `discardQuarantined`. `parkUnsent`/`requeueParked` persist a `parked`
+flag on the same rows so parked local intent also survives process crashes. Every mutation
+writes through to persistence BEFORE mutating memory. Automatic cycles honor failed-row
+backoff (`nextRetryAt`); explicit sync-now (`forceRetry: true` on `engine.sync`/`syncOnce`,
+used by web `client.sync()` and CLI `notees sync`) calls `Outbox.retryFailedNow()` to make
+every `failed` row due immediately without touching `quarantined` rows.
+
+Persist intent before local echo: `enqueue` validates the envelope without substituting
+zod-parsed defaults into the payload, commits `outbox.add` FIRST, then applies `store.apply`;
+a local authoring guard failure removes the newly added outbox row and rethrows loud.
+`enqueueMany` persists the batch to the outbox then applies in ONE `store.applyMany`
+transaction — on store failure it removes the added outbox ids so both stores have zero
+partial writes, and returns `ChangeSummary[]`.
+
+Error classes and retry policy (`classifyPushError`): `network`, `timeout`, `server_5xx`,
+`rate_limited`, `auth` (401/403), and `custody_unavailable` NEVER quarantine — they mark
+`failed` and retry indefinitely with capped backoff (ladder default
+`[5s, 15s, 60s, 5m, 30m]`, last rung = cap, `[0.8, 1.2)` jitter via `SyncEngineOptions.random`,
+`random: () => 0.5` = exact rung). 429 honors `Retry-After` (60s fallback, min 1s, zero jitter)
+and never consumes a retry budget. Only non-auth/non-429/non-408 4xx (`validation`, plus
+`validation_failed`/`invalid_envelope` codes) are `deterministic` candidates.
+
+Push serialization and causal order: `push()` has a dedicated `inFlightPush` latch (separate
+from `inFlightSync` so `syncOnce` awaiting `push` never deadlocks) — concurrent callers
+coalesce, `pushAgain` + bounded passes (max 50) pick up envelopes enqueued mid-flight, and
+`due()` excludes actively leased `in_flight` rows. Chunks are contiguous `keyId` runs in
+causal HLC order (`batchSize` default 100; wire cap 1000), never filtering non-contiguous
+matches out of a window. On deterministic 4xx chunk failure `sendChunkWithBisection`
+recursively bisects in halves preserving order (only singletons that still fail go to
+outbox `quarantined`, firing `onQuarantined` and appending to `outcome.quarantinedIds`), so
+valid subsets ack and push in original order. On first transient chunk failure the round
+stops immediately, releases remaining `in_flight` leases back to `pending`
+(`Outbox.releaseInFlight()`), attaches the partial `SyncPushOutcome` to the thrown error
+(`.pushResult` via `getPushOutcomeFromError`) and updates `getLastPushOutcome()` — chunk
+N+1 never overtakes failed chunk N. Whole-chunk HTTP 200 acks every envelope id in the chunk
+(duplicates omitted from `savedIds` are still persisted server-side and acked); WS `ack`
+frames also delete matching outbox rows.
+
+Legacy `local_op_log` migration and rollback: `migrateLegacyLocalOpLog` runs inside the
+`SyncEngine` constructor when `outboxPersistence` is provided. It reads unpushed
+`local_op_log` rows for this workspace and in ONE outbox-DB transaction `insertIgnore`s them
+(never overwriting an existing outbox row's state), re-reads persisted rows to verify the
+full id set, and writes the `outboxMigratedTo` marker in `outbox_meta`; only after commit it
+deletes the migrated rows from projection `local_op_log` in one transaction. Crash at any
+cut preserves `source ∪ destination` unpushed id equality and re-entry is idempotent;
+mixed-version legacy binaries writing `local_op_log` are also picked up on the next open of a separate-outbox engine.
+Unified rehydration then re-applies missing local echoes from the outbox into the projection
+(non-bricking `local_guard` retry scheduling on guard failure). Downgrade to a legacy binary that reads `local_op_log`:
+stop client processes on that state dir and run
+`node scripts/export-outbox-to-local-op-log.mjs --state-dir <dir> [--workspace <uuid>]`
+(or `--store <db> --outbox <db>`), which calls `exportOutboxToLocalOpLog` to write all
+unacknowledged outbox rows (including quarantined ones) back to `local_op_log` with
+`pushed_at = NULL` and verifies exact id-set equality. The `local_op_log` table remains in
+projection schema (excluded from canonical snapshots) for this bridge only — `SyncEngine`
+never records new intent there.
+
+Independent push/pull (`SyncResult`): `engine.sync()` / `engine.syncOnce()` run push and
+pull independently inside `inFlightSync` and report
+`{ pull: { success, cursorSeq, latestSeq, quarantinedCount, error? }, push: { success,
+acknowledgedIds, pendingIds, quarantinedIds, error? } }` (plus `onSyncResult` callback).
+Push failure NEVER suppresses pull: when pull succeeded `syncOnce` RESOLVES the `SyncResult`
+with `push.success: false` and engine status `"error"`. Pull failure never gets hidden by
+push success: `syncOnce` REJECTS with the pull error carrying `.syncResult`. `runPushForAck(engine)`
+normalizes a push call into `SyncPushOutcome` without throwing (preserving partial ack ids).
+Consumers: web manual sync-now (`WorkspaceClientSync.sync`) runs engine sync and throws if
+either dimension failed (with real `pendingIds`/`quarantinedIds` in `details`); web
+`WorkflowEvaluator.writeActions` and CLI shell `submitOps`/`submitOp` return `savedIds` /
+`savedCount` filtered to real relay-acknowledged ids only. Flutter mirrors the split outbox
+policy on `relay_outbox` (DB v52: additive nullable `envelope_id` + `error_class` columns via
+guarded idempotent `migrateRelayOutboxV52` with Dart JSON backfill and non-unique index):
+`RelayOutboxRepository.markRetry` retries transient classes infinitely with jittered capped
+ladder and honors 429 `Retry-After`, `recoverInFlightLeases()` resets leases on service open,
+`SyncV2Service.flushDetailed()` coalesces concurrent callers onto one flight with contiguous
+`keyId` chunks, recursive 4xx bisection singleton quarantine, and stop-on-transient + lease
+recovery (whole-chunk 200 deletes outbox rows first, then best-effort local record), and
+`SyncV2Service.syncCycle()` runs `flushDetailed` and `pull` independently returning
+`({pullSuccess, pullError, push, cursorSeq})` used by Home pull-to-refresh while
+`runPeriodicSync`, `OfflineSync`, and auth post-adoption isolate push/asset/pull steps.
+`remapWorkspace` (local-profile attach) preserves `validation` 4xx quarantines and resets
+other failed/quarantined rows to `pending` with cleared `error_class`/`next_retry_at`.
 
 **Seq cursor pull.** Catch-up pages (default 1000, server clamps [1, 10000]); each page is
 validated (`validateEnvelope` fails loud on unknown opTypes/newer protocol versions
@@ -623,9 +715,9 @@ beginning: `GET /snapshot` meta carries `oldestSeq` and `prunedEnvelopeCount`, a
 routed to `onDiagnostic` (console warning fallback), manual `rebuildFromServer()` rejects
 without touching the store, and a persisted `rebuildPending` flag clears so the pull restores
 the sealed checkpoint + tail instead of replaying only the post-prune tail. Unpushed local
-intent and its local echoes are re-persisted into `local_op_log` immediately after
-`requeueParked` and before the post-rebuild push, so a failed or interrupted push never
-loses local work. Flutter additionally gates checkpoint **publishing** off by
+intent remains durable in the separate outbox throughout, and its local echoes are
+re-applied immediately after `requeueParked` and before the post-rebuild push, so a failed
+or interrupted push never loses local work. Flutter additionally gates checkpoint **publishing** off by
 default (`SyncV2Service.snapshotUploadEnabled`, default `false`) — its canonical
 exporter/importer now round-trips `storeSchemaVersion = 1` (C11-verified against TS),
 and publishing stays default-off until deterministic remote-purity health (`ProjectionHealth`)

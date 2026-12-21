@@ -237,8 +237,8 @@ class HomeScreenState extends State<HomeScreen> {
     try {
       final sync = context.read<AuthProvider>().syncService;
       if (sync != null) {
-        await sync.flush();
-        await sync.pull();
+        // syncCycle runs push and pull independently — push failure never skips pull.
+        await sync.syncCycle();
       }
     } catch (_) {}
     await _loadHome();

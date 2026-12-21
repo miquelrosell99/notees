@@ -80,8 +80,9 @@ class SyncV2Service {
     this.snapshotUploadEnabled = false,
     this.onKeyEpochRotate,
     this.onDiagnostic,
+    double Function()? outboxJitter,
   }) : _database = database,
-       _outbox = RelayOutboxRepository(database),
+       _outbox = RelayOutboxRepository(database, jitter: outboxJitter),
        _watermarks = SyncWatermarkRepository(database),
        _cache = NodeCacheRepository(database),
        _clock = HlcClock(),
@@ -117,7 +118,10 @@ class SyncV2Service {
 
   /// The number of outbox envelopes waiting to be pushed (the sync status
   /// surface's "changes waiting to send" count).
-  Future<int> pendingOutboxCount() async => (await _outbox.pending()).length;
+  Future<int> pendingOutboxCount() async {
+    await _ensureOutboxReady();
+    return (await _outbox.pending()).length;
+  }
 
   /// Test hook: overrides the WS connector used by [startRealtime] so tests
   /// can script fake connections without a live socket.
@@ -626,139 +630,259 @@ class SyncV2Service {
     }
   }
 
-  /// Sends pending relay envelopes to the server and updates local state.
-  ///
-  /// A 200 acks the whole chunk (WIRE.md: duplicate ids are silently
-  /// ignored, so savedIds may omit resent ids). Wire error codes decide
-  /// retry vs quarantine: `validation_failed`/`not_found` are permanent
-  /// (quarantine), `unauthenticated`/`forbidden`/`rate_limited`/`conflict`
-  /// retry with backoff, and `idempotency_replay` means the server already
-  /// holds the chunk — it is treated as acked. Typed applier failures
-  /// ([StoreError]: cycles, guards, validation) quarantine with the typed
-  /// reason instead of retrying forever.
-  ///
-  /// Returns a list of errors for operations that need retry or quarantine.
-  Future<List<String>> flush() async {
-    if (_flushInFlight) return const [];
-    _flushInFlight = true;
+  /// Sends pending outbox envelopes to the relay, returning error strings
+  /// for callers that only need errors (local-first UI surfaces). Coalesces
+  /// concurrent callers onto one serialized flight; never throws on relay
+  /// rejection — inspect [flushDetailed] for real acknowledged/pending ids.
+  Future<List<String>> flush() async => (await flushDetailed()).errors;
+
+  /// Detailed outbox flush: real relay-acknowledged envelope ids, remaining
+  /// unacknowledged non-quarantined ids, and outbox quarantined ids (separate
+  /// from remote materialization quarantine). Concurrent callers share the
+  /// active flight and ensure a pass after their arrival.
+  Future<OutboxFlushReport> flushDetailed() async {
+    final existing = _flushFlight;
+    if (existing != null) {
+      _flushAgain = true;
+      return existing;
+    }
+    final flight = _runFlushLoop();
+    _flushFlight = flight;
     try {
-      return await _flush();
+      return await flight;
     } finally {
-      _flushInFlight = false;
+      if (identical(_flushFlight, flight)) _flushFlight = null;
     }
   }
 
-  bool _flushInFlight = false;
+  Future<OutboxFlushReport>? _flushFlight;
+  bool _flushAgain = false;
+  bool get _flushInFlight => _flushFlight != null;
+  Future<void>? _outboxLeaseRecovery;
 
-  Future<List<String>> _flush() async {
-    final pending = await _outbox.pending();
-    if (pending.isEmpty) return [];
+  Future<void> _ensureOutboxReady() =>
+      _outboxLeaseRecovery ??= _outbox.recoverInFlightLeases();
 
-    if (serverless) {
-      await _flushServerless(pending);
-      return const [];
+  /// One independent sync cycle: push and pull always both run (push failure
+  /// never skips pull, push error never hides pull error), reporting both
+  /// outcomes explicitly on the returned record.
+  Future<SyncV2CycleResult> syncCycle() async {
+    OutboxFlushReport pushReport;
+    try {
+      pushReport = await flushDetailed();
+    } on Object catch (e) {
+      debugPrint('SyncV2Service: flushDetailed threw unexpectedly: $e');
+      pushReport = OutboxFlushReport(
+        errors: [e.toString()],
+        acknowledgedIds: const [],
+        pendingIds: await _outbox.envelopeIdsByState(const ['pending', 'failed', 'in_flight']),
+        quarantinedIds: await _outbox.envelopeIdsByState(const ['quarantined']),
+        attemptedCount: 0,
+      );
     }
+    String? pullError;
+    try {
+      await pull();
+    } on Object catch (e) {
+      pullError = e.toString();
+    }
+    int? cursorSeq;
+    try {
+      final ws = await getWorkspaceId();
+      if (ws != null) cursorSeq = await _watermarks.getCursorSeq(ws);
+    } on Object {
+      // Cursor read best-effort for status reporting only.
+    }
+    return (
+      pullSuccess: pullError == null,
+      pullError: pullError,
+      push: pushReport,
+      cursorSeq: cursorSeq,
+    );
+  }
 
+  Future<OutboxFlushReport> _runFlushLoop() async {
+    await _ensureOutboxReady();
     final errors = <String>[];
-    for (var i = 0; i < pending.length; i += _pushChunkSize) {
-      final end = i + _pushChunkSize < pending.length
-          ? i + _pushChunkSize
-          : pending.length;
-      final chunk = pending.sublist(i, end);
-      final ids = chunk.map((p) => p.id).toList();
-      final envelopes = chunk.map((p) => p.envelope).toList();
+    final ackedIds = <String>{};
+    var attempted = 0;
+    var passes = 0;
+    var transientStopped = false;
 
-      await _outbox.markInFlight(ids);
-      try {
-        // E2EE: encrypt a COPY at the push boundary — the outbox row and the
-        // local echo below stay plaintext (encrypt-a-copy). The wire path
-        // always holds a key (custody resolves or refuses loud before a
-        // server-attached sync runs); serverless mode never reaches here.
-        if (_workspaceKey == null) {
-          throw StateError(
-            'push without a workspace key (E2EE is the only mode)',
-          );
-        }
-        final keyring = _keyringCrypto;
-        final wireEnvelopes = await Future.wait(
-          envelopes.map(
-            (e) => keyring != null
-                ? keyring.encryptEnvelope(e)
-                : encryptEnvelope(_workspaceKey!, e, keyEpoch: _activeKeyEpoch),
-          ),
-        );
-        final firstKeyId = envelopes.first.keyId;
-        await _relay.pushBatch(
-          wireEnvelopes,
-          actorId: envelopes.first.actorId,
-          writeCapability: firstKeyId != null
-              ? keyring?.keyring.writeCapabilityFor(firstKeyId)
-              : null,
-        );
-        await _applyLocalAndRecord(envelopes);
-        await _outbox.removeAll(ids);
-      } on DioException catch (e) {
-        final wireError = RelayWireError.tryParse(e);
-        final status = e.response?.statusCode;
-        // The quarantine/retry reason carries the stable machine code.
-        final error = wireError != null
-            ? '${wireError.code}: ${wireError.message}'
-            : e.message ?? 'Relay push failed';
-        switch (wireError?.code) {
-          case 'idempotency_replay':
-            // The server already persisted these envelopes (the original ack
-            // was lost); adopt them like a normal ack.
-            await _applyLocalAndRecord(envelopes);
-            await _outbox.removeAll(ids);
-          case 'validation_failed':
-          case 'not_found':
-            await _quarantine(ids, error);
-            errors.add(error);
-          case 'unauthenticated':
-          case 'forbidden':
-          case 'rate_limited':
-          case 'conflict':
-            for (final p in chunk) {
-              await _outbox.markRetry(id: p.id, error: error);
-            }
-            errors.add(error);
-          default:
-            if (status == 401 || status == 403) {
-              // Auth errors are retryable; the token may be refreshed before
-              // the next flush attempt. Do not quarantine them.
-              for (final p in chunk) {
-                await _outbox.markRetry(id: p.id, error: error);
-              }
-              errors.add(error);
-            } else if (status != null && status >= 400 && status < 500) {
-              await _quarantine(ids, error);
-              errors.add(error);
-            } else {
-              for (final p in chunk) {
-                await _outbox.markRetry(id: p.id, error: error);
-              }
-              errors.add(error);
-            }
-        }
-      } on StoreError catch (e) {
-        // A typed applier failure is permanent for this op: quarantine with
-        // the typed reason (e.g. CycleError) rather than retrying forever.
-        final error = e.toString();
-        await _quarantine(ids, error);
-        errors.add(error);
-      } catch (e) {
-        final error = e.toString();
-        for (final p in chunk) {
-          await _outbox.markRetry(id: p.id, error: error);
-        }
-        errors.add(error);
+    do {
+      _flushAgain = false;
+      final pending = await _outbox.pending();
+      if (pending.isEmpty) break;
+      attempted += pending.length;
+
+      if (serverless) {
+        await _flushServerless(pending);
+        break;
       }
-    }
+
+      // Contiguous `keyId` runs in outbox causal order (`created_at, id`),
+      // bounded by `_pushChunkSize` — never filtering non-contiguous matches
+      // out of a window and never splitting one `keyId` run across chunks.
+      for (var i = 0; i < pending.length;) {
+        final firstKeyId = pending[i].envelope.keyId;
+        var end = i + 1;
+        while (end < pending.length &&
+            end - i < _pushChunkSize &&
+            pending[end].envelope.keyId == firstKeyId) {
+          end += 1;
+        }
+        final chunk = pending.sublist(i, end);
+        i = end;
+        final stopRound = await _sendOutboxChunkBisected(
+          chunk,
+          errors: errors,
+          ackedIds: ackedIds,
+        );
+        if (stopRound) {
+          // First transient failure stops the round: chunk N+1 never
+          // overtakes failed chunk N. Release any unsent leases.
+          transientStopped = true;
+          await _outbox.recoverInFlightLeases();
+          break;
+        }
+      }
+      passes += 1;
+    } while (!transientStopped &&
+        (_flushAgain || (await _outbox.pending()).isNotEmpty) &&
+        passes < 50);
 
     if (await _cache.shouldReindexSearch()) {
       await _cache.reindexAll();
     }
-    return errors;
+
+    final pendingIds = await _outbox.envelopeIdsByState(const ['pending', 'failed', 'in_flight']);
+    final quarantinedIds = await _outbox.envelopeIdsByState(const ['quarantined']);
+    return OutboxFlushReport(
+      errors: List<String>.unmodifiable(errors),
+      acknowledgedIds: List<String>.unmodifiable(ackedIds),
+      pendingIds: pendingIds,
+      quarantinedIds: quarantinedIds,
+      attemptedCount: attempted,
+    );
+  }
+
+  /// Sends one chunk; on deterministic non-auth/non-429/non-408 4xx recursively
+  /// bisects in order, quarantining ONLY individually rejected singletons and
+  /// returning `false` when isolation completed. On first transient failure
+  /// (network/timeout/5xx/429/auth/custody) marks retry and returns `true` to
+  /// abort the round immediately. Never throws on relay errors.
+  Future<bool> _sendOutboxChunkBisected(
+    List<PendingRelayEnvelope> chunk, {
+    required List<String> errors,
+    required Set<String> ackedIds,
+  }) async {
+    final ids = chunk.map((p) => p.id).toList();
+    final envelopes = chunk.map((p) => p.envelope).toList();
+    final envelopeIds = envelopes.map((e) => e.id).toList();
+    await _outbox.markInFlight(ids);
+
+    var sealed = false;
+    try {
+      final keyring = _keyringCrypto;
+      if (_workspaceKey == null && keyring == null) {
+        throw StateError('workspace key unavailable for push (E2EE is the only mode)');
+      }
+      // Encrypt a COPY at push boundary — fresh IV per attempt allowed since
+      // relay dedupes on clear envelope `id`.
+      final wireEnvelopes = await Future.wait(
+        envelopes.map(
+          (e) => keyring != null
+              ? keyring.encryptEnvelope(e)
+              : encryptEnvelope(_workspaceKey!, e, keyEpoch: _activeKeyEpoch),
+        ),
+      );
+      sealed = true;
+      final firstKeyId = envelopes.first.keyId;
+      await _relay.pushBatch(
+        wireEnvelopes,
+        actorId: envelopes.first.actorId,
+        writeCapability: firstKeyId != null
+            ? keyring?.keyring.writeCapabilityFor(firstKeyId)
+            : null,
+      );
+      // Whole-chunk 200 acks every envelope id (server omits duplicate ids
+      // from savedIds, but already-persisted ids ARE acknowledged).
+      await _outbox.markAcknowledged(ids);
+      try {
+        await _applyLocalAndRecord(envelopes);
+      } on Object catch (localErr) {
+        // Relay already durably accepted: local re-echo bookkeeping must never
+        // quarantine or resurrect an acknowledged outbox row.
+        debugPrint('SyncV2Service: post-ack local record skipped: $localErr');
+      }
+      ackedIds.addAll(envelopeIds);
+      return false;
+    } on Object catch (e) {
+      String message;
+      if (e is DioException) {
+        final wireError = RelayWireError.tryParse(e);
+        message = wireError != null
+            ? '${wireError.code}: ${wireError.message}'
+            : (e.message ?? 'Relay push failed');
+        if (wireError?.code == 'idempotency_replay') {
+          await _outbox.markAcknowledged(ids);
+          try {
+            await _applyLocalAndRecord(envelopes);
+          } on Object catch (localErr) {
+            debugPrint('SyncV2Service: replay-echo local record skipped: $localErr');
+          }
+          ackedIds.addAll(envelopeIds);
+          return false;
+        }
+      } else if (!sealed) {
+        message = 'push without a workspace key (${e.toString()})';
+      } else {
+        message = e.toString();
+      }
+
+      final classification = sealed
+          ? classifyOutboxPushError(e)
+          : const OutboxErrorClassification(
+              errorClass: OutboxErrorClasses.custodyUnavailable,
+              deterministic: false,
+            );
+
+      if (classification.deterministic) {
+        if (chunk.length > 1) {
+          final mid = chunk.length ~/ 2;
+          final stopFirst = await _sendOutboxChunkBisected(
+            chunk.sublist(0, mid),
+            errors: errors,
+            ackedIds: ackedIds,
+          );
+          if (stopFirst) return true;
+          return _sendOutboxChunkBisected(
+            chunk.sublist(mid),
+            errors: errors,
+            ackedIds: ackedIds,
+          );
+        }
+        await _outbox.markQuarantined(
+          ids,
+          message,
+          errorClass: classification.errorClass,
+        );
+        debugPrint('SyncV2Service: quarantining outbox singleton ${envelopeIds.first}: $message');
+        errors.add(message);
+        return false;
+      }
+
+      for (final p in chunk) {
+        await _outbox.markRetry(
+          id: p.id,
+          error: message,
+          errorClass: classification.errorClass,
+          retryAfter: classification.retryAfter,
+        );
+      }
+      errors.add(message);
+      return true;
+    }
   }
 
   /// Applies locally produced envelopes to the cache right away so local
@@ -2235,7 +2359,7 @@ class SyncV2Service {
     // rewrite row by row instead of relying on SQLite JSON1 availability.
     final rows = await db.query(
       'relay_outbox',
-      columns: ['id', 'envelope_json'],
+      columns: ['id', 'envelope_json', 'state', 'last_error', 'error_class'],
     );
     for (final row in rows) {
       final envelopeJson =
@@ -2243,9 +2367,30 @@ class SyncV2Service {
       if (envelopeJson['workspaceId'] != fromWorkspaceId) continue;
       envelopeJson['workspaceId'] = toWorkspaceId;
       if (actorId != null) envelopeJson['actorId'] = actorId;
+      final state = row['state'] as String?;
+      final errorClass = row['error_class'] as String?;
+      final lastError = row['last_error'] as String?;
+      // Preserve deterministic 4xx quarantines; reset transient/auth/custody
+      // failures (and legacy ambiguous quarantines) back to pending for retry.
+      final isDeterministic4xxQuarantine = state == 'quarantined' &&
+          (errorClass == OutboxErrorClasses.validation ||
+              (errorClass == null &&
+                  (lastError?.startsWith('validation_failed') == true ||
+                      lastError?.startsWith('not_found') == true)));
+      final updated = <String, Object?>{
+        'envelope_json': jsonEncode(envelopeJson),
+      };
+      if (isDeterministic4xxQuarantine) {
+        updated['error_class'] = OutboxErrorClasses.validation;
+      } else {
+        updated['state'] = 'pending';
+        updated['attempt_count'] = 0;
+        updated['next_retry_at'] = null;
+        updated['error_class'] = null;
+      }
       await db.update(
         'relay_outbox',
-        {'envelope_json': jsonEncode(envelopeJson)},
+        updated,
         where: 'id = ?',
         whereArgs: [row['id']],
       );
@@ -2509,23 +2654,6 @@ class SyncV2Service {
     }
   }
 
-  Future<void> _quarantine(List<int> ids, String error) async {
-    if (ids.isEmpty) return;
-    // Surface quarantined ops instead of dropping them silently; they stay
-    // in `relay_outbox` with state = 'quarantined' for inspection, and the
-    // error is also returned to flush() callers.
-    debugPrint(
-      'SyncV2Service: quarantining ${ids.length} operation(s) after a '
-      'permanent push failure: $error',
-    );
-    final db = await _database.database;
-    await db.update(
-      'relay_outbox',
-      {'state': 'quarantined', 'last_error': error, 'next_retry_at': null},
-      where: 'id IN (${ids.map((_) => '?').join(', ')})',
-      whereArgs: ids,
-    );
-  }
 }
 
 /// Apply outcome of a server envelope batch.
@@ -2535,4 +2663,33 @@ typedef _ApplyStats = ({int applied, Hlc maxHlc});
 typedef _WsOpsFrame = ({
   List<Map<String, dynamic>> envelopes,
   Map<String, int> seqs,
+});
+
+
+/// Outbox push outcome report — local outbox quarantine (`quarantinedIds`)
+/// is strictly separate from remote materialization quarantine.
+class OutboxFlushReport {
+  const OutboxFlushReport({
+    required this.errors,
+    required this.acknowledgedIds,
+    required this.pendingIds,
+    required this.quarantinedIds,
+    required this.attemptedCount,
+  });
+
+  final List<String> errors;
+  final List<String> acknowledgedIds;
+  final List<String> pendingIds;
+  final List<String> quarantinedIds;
+  final int attemptedCount;
+
+  bool get success => errors.isEmpty && pendingIds.isEmpty && quarantinedIds.isEmpty;
+}
+
+/// Independent pull/push outcomes of one [SyncV2Service.syncCycle] run.
+typedef SyncV2CycleResult = ({
+  bool pullSuccess,
+  String? pullError,
+  OutboxFlushReport push,
+  int? cursorSeq,
 });

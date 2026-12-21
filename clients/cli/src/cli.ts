@@ -107,6 +107,13 @@ import { expandAssetInputs, uploadAssetFile, assertObjectExists } from "./assets
 import { parseCslJson } from "./csl-json.js";
 import { parseKoreaderSidecar } from "./koreader.js";
 import { CliError, EXIT } from "./exit-codes.js";
+import {
+  executeBatchPropertySet,
+  executeSinglePropertySet,
+  parseSlotIndex,
+  prevalidateBatchStructure,
+  type PropertySchemaDetail,
+} from "./property-write.js";
 import { ensureAccountPrivateSeed, openLocalWorkspace, probeMachineCustody, type KeySource, type LocalWorkspace } from "./local-workspace.js";
 import {
   createSharedSpace,
@@ -530,17 +537,6 @@ async function resolveContentOption(
 }
 
 /** Strict non-negative integer slot index: digits only, no hex/whitespace/trailing junk. */
-function parseSlotIndex(raw: string | number | undefined, what = "--idx"): number {
-  if (raw === undefined) return 0;
-  if (typeof raw === "number") {
-    if (!Number.isSafeInteger(raw) || raw < 0) failUsage(`${what} must be a non-negative safe integer`);
-    return raw;
-  }
-  if (!/^(0|[1-9]\d*)$/.test(raw)) failUsage(`${what} must be a non-negative integer (digits only, got "${raw}")`);
-  const value = Number(raw);
-  if (!Number.isSafeInteger(value)) failUsage(`${what} must be a non-negative safe integer`);
-  return value;
-}
 
 /**
  * The content grammar's strict check (the retired-key rejection, SCHEMA.md
@@ -2453,6 +2449,9 @@ async function syncOnce(ctx: CommandContext): Promise<void> {
   });
   try {
     await session.sync();
+    if (session.pushWarning !== null) {
+      ctx.io.stderr.write(`warning: ${session.pushWarning} — local writes remain queued in the durable outbox\n`);
+    }
     const stats = await session.serverStats();
     const { cursorSeq } = session.localCursor();
     const remoteQuarantined = session.remoteQuarantinedCount();
@@ -2466,6 +2465,7 @@ async function syncOnce(ctx: CommandContext): Promise<void> {
       behind: Math.max(0, stats.latestSeq - cursorSeq),
       unpushed: session.unpushedCount(),
       remoteQuarantined,
+      pushWarning: session.pushWarning,
     };
     emit(
       ctx,
@@ -3001,7 +3001,7 @@ interface SelectResolution {
  * options — unless `force` stores it verbatim (the escape hatch for
  * genuinely drifted workspaces; the caller warns).
  */
-function resolveSelectValue(schema: ApiPropertySchema, raw: unknown, force: boolean): SelectResolution {
+function resolveSelectValue(schema: Pick<ApiPropertySchema, "name" | "type" | "options">, raw: unknown, force: boolean): SelectResolution {
   const options = schema.options ?? [];
   const resolveElement = (element: unknown): { id: string; resolvedFrom?: string; verbatim?: boolean } => {
     if (typeof element !== "string" || element.length === 0) {
@@ -3049,12 +3049,38 @@ function resolveSelectValue(schema: ApiPropertySchema, raw: unknown, force: bool
  * Select-typed schemas run the value through `resolveSelectValue` first:
  * ids pass verbatim, labels resolve to their option id, anything else fails
  * loud (naming the stored options) unless --force stores it verbatim. */
+function preparePropertySetValue(
+  detail: PropertySchemaDetail,
+  raw: unknown,
+  force: boolean,
+): { value: unknown; machineExtra?: Record<string, unknown>; warning?: string } {
+  if (detail.type === "select" || detail.type === "multi_select") {
+    const resolution = resolveSelectValue(detail as ApiPropertySchema, raw, force);
+    return {
+      value: resolution.value,
+      ...(resolution.resolvedFrom !== undefined ? { machineExtra: { resolvedFrom: resolution.resolvedFrom } } : {}),
+      ...(resolution.verbatim === true
+        ? {
+            machineExtra: { storedVerbatim: true },
+            warning: `"${JSON.stringify(raw)}" matches no stored option of ${detail.name} — stored verbatim (--force)`,
+          }
+        : {}),
+    };
+  }
+  return { value: raw };
+}
+
+/**
+ * `notees object property set` — verifiable positional slot write. Online
+ * default requires (a) slot read-back equals normalized value and (b) relay
+ * ack for the envelope id; `--offline` explicitly selects local queue mode.
+ */
 async function objectPropertySet(
   ctx: CommandContext,
   id: string,
   schemaRef: string,
   value: string | undefined,
-  options: { idx?: string; force?: boolean; valueFile?: string; valueStdin?: boolean; rawValue?: boolean },
+  options: { idx?: string; force?: boolean; valueFile?: string; valueStdin?: boolean; rawValue?: boolean; offline?: boolean },
 ): Promise<void> {
   const fileValue = options.valueFile !== undefined || options.valueStdin === true;
   if (fileValue && value !== undefined) failUsage("positional <value> and --value-file/--value-stdin are mutually exclusive");
@@ -3071,36 +3097,88 @@ async function objectPropertySet(
       // Plain string value — the common case for text-ish schemas.
     }
   }
-  let machineExtra: Record<string, unknown> = {};
-  if (detail.type === "select" || detail.type === "multi_select") {
-    const resolution = resolveSelectValue(detail, parsed, options.force === true);
-    parsed = resolution.value;
-    if (resolution.verbatim === true) {
-      ctx.io.stderr.write(
-        `warning: "${JSON.stringify(raw)}" matches no stored option of ${detail.name} — stored verbatim (--force)\n`,
-      );
-      machineExtra = { storedVerbatim: true };
-    } else if (resolution.resolvedFrom !== undefined) {
-      machineExtra = { resolvedFrom: resolution.resolvedFrom };
-    }
+
+  const local = await ctx.local();
+  const outcome = await executeSinglePropertySet(local, {
+    objectId: id,
+    schemaId: schema.id,
+    schemaName: schema.name,
+    detail,
+    rawValue: parsed,
+    idx,
+    force: options.force === true,
+    offline: options.offline === true,
+    prepareValue: preparePropertySetValue,
+  });
+
+  if (outcome.warning !== undefined) {
+    ctx.io.stderr.write(`warning: ${outcome.warning}\n`);
   }
-  await setProperty(ctx, id, schema.id, parsed, idx);
-  const body = await (await ctx.local()).getObject(id);
-  emit(ctx, `${JSON.stringify(body.object, null, 2)}\n`, { objectId: id, schemaId: schema.id, schemaName: schema.name, idx, object: body.object, ...machineExtra }, { jsonWhenPiped: true });
+
+  if (!outcome.ok) {
+    const details: Record<string, unknown> = {
+      objectId: id,
+      schemaId: schema.id,
+      schemaName: schema.name,
+      idx,
+      slotValue: outcome.slotValue,
+      applied: outcome.applied,
+      acknowledged: outcome.acknowledged,
+      verified: outcome.verified,
+      outbox: outcome.outbox,
+      ...(outcome.envelopeId !== null ? { envelopeId: outcome.envelopeId } : {}),
+      ...(outcome.reason !== undefined ? { reason: outcome.reason } : {}),
+      ...(outcome.reason === "lww_ignored"
+        ? {
+            propertySchemaId: schema.id,
+            expectedValue: outcome.value,
+            actualValue: outcome.slotValue,
+            currentSlotHlc: outcome.currentSlotHlc ?? null,
+            envelopeHlc: outcome.envelopeHlc ?? null,
+          }
+        : {}),
+      ...(outcome.reason === "target_missing" ? { status: 404 } : {}),
+    };
+    throw new CliError(outcome.exitCode ?? EXIT.domain, outcome.error ?? "property set failed", details);
+  }
+
+  const body = await local.getObject(id);
+  emit(
+    ctx,
+    `${JSON.stringify(body.object, null, 2)}\n`,
+    {
+      objectId: id,
+      schemaId: schema.id,
+      schemaName: schema.name,
+      idx,
+      object: body.object,
+      slotValue: outcome.slotValue,
+      applied: outcome.applied,
+      acknowledged: outcome.acknowledged,
+      verified: outcome.verified,
+      ...(outcome.machineExtra ?? {}),
+    },
+    { jsonWhenPiped: true },
+  );
 }
 
 /**
- * `notees object property set --batch --stdin` — bulk typed-property writes
- * from a JSON array of `{objectId, schema, value, idx?}` (schema: uuid or
- * name; value is already typed JSON on stdin). Schema names resolve against
- * one upfront listing; items run through a bounded worker pool (mirror of
- * `object create --batch`: --jobs 1–32, per-item failures collected into a
- * `failures` array, exit 1 unless none, --stop-on-error aborts the rest).
+ * `notees object property set --batch --stdin` — verifiable batch property
+ * writes from a JSON array of `{objectId, schema, value, idx?}`. Enqueues valid
+ * items in input causal order and pushes ONCE through the engine's serialized
+ * latch (never concurrent `push()`); `--jobs` governs validation/lookup only.
+ * Default mode writes valid entries and exits 1 on per-item failures;
+ * `--atomic` refuses any invalid entry before any write (exit 2) and applies
+ * all valid items in one store transaction; `--verify-remote` pulls once after
+ * acks and re-verifies each slot from the converged store.
  */
 async function objectPropertySetBatch(ctx: CommandContext, options: {
   jobs?: string;
   stopOnError?: boolean;
   force?: boolean;
+  atomic?: boolean;
+  offline?: boolean;
+  verifyRemote?: boolean;
 }): Promise<void> {
   const raw = await readStdin(ctx.io);
   let entries: unknown[];
@@ -3112,100 +3190,47 @@ async function objectPropertySetBatch(ctx: CommandContext, options: {
     throw new CliError(EXIT.usage, "--batch expects a JSON array of {objectId, schema, value, idx?} on stdin");
   }
   if (entries.length === 0) failUsage("--batch expects a non-empty JSON array");
-  entries.forEach((entry, index) => {
-    if (!isRecord(entry)) failUsage(`--batch entry ${index} is not a JSON object`);
-    if (typeof entry.objectId !== "string" || entry.objectId.length === 0) {
-      failUsage(`--batch entry ${index} needs a string objectId`);
-    }
-    if (typeof entry.schema !== "string" || entry.schema.length === 0) {
-      failUsage(`--batch entry ${index} needs a string schema (uuid or name)`);
-    }
+
+  if (options.jobs !== undefined && !/^[1-9]\d*$/.test(options.jobs)) {
+    failUsage("--jobs must be an integer between 1 and 32");
+  }
+  const jobs = Number(options.jobs ?? "8");
+  if (!Number.isInteger(jobs) || jobs < 1 || jobs > 32) failUsage("--jobs must be an integer between 1 and 32");
+  if (options.atomic === true && options.stopOnError === true) {
+    failUsage("--atomic and --stop-on-error are mutually exclusive");
+  }
+  if (options.offline === true && options.verifyRemote === true) {
+    failUsage("--offline and --verify-remote are mutually exclusive");
+  }
+
+  // Structural + strict-idx pre-validation (throws exit 2 before ANY write).
+  const structured = prevalidateBatchStructure(entries);
+  const local = await ctx.local();
+  const execution = await executeBatchPropertySet(local, structured, entries.length, {
+    force: options.force === true,
+    stopOnError: options.stopOnError === true,
+    atomic: options.atomic === true,
+    offline: options.offline === true,
+    verifyRemote: options.verifyRemote === true,
+    prepareValue: preparePropertySetValue,
+    getDetail: (schemaId) =>
+      local.getPropertySchema(schemaId).propertySchema as unknown as ApiPropertySchema,
   });
 
-  const jobs = Number.parseInt(options.jobs ?? "8", 10);
-  if (!Number.isInteger(jobs) || jobs < 1 || jobs > 32) failUsage("--jobs must be an integer between 1 and 32");
-
-  // One schema listing (local — the server projection is content-empty for a
-  // sealed log) resolves every name ref; uuid refs pass verbatim.
-  const { propertySchemas } = (await ctx.local()).listPropertySchemas() as {
-    propertySchemas: { id: string; name: string }[];
-  };
-  const byName = new Map(propertySchemas.map((schema) => [schema.name.toLowerCase(), schema.id]));
-  const resolveSchemaId = (ref: string): string =>
-    PROPERTY_UUID_PATTERN.test(ref) ? ref : (byName.get(ref.trim().toLowerCase()) ?? ref);
-
-  // Select schemas resolve ids/labels through one detail cache (fetched
-  // lazily per unique schema — the listing carries no options).
-  const detailCache = new Map<string, Promise<ApiPropertySchema>>();
-  const detailOf = (schemaId: string): Promise<ApiPropertySchema> => {
-    let cached = detailCache.get(schemaId);
-    if (cached === undefined) {
-      cached = fetchSchemaDetail(ctx, schemaId);
-      detailCache.set(schemaId, cached);
-    }
-    return cached;
-  };
-
-  const set: { index: number; objectId: string }[] = [];
-  const failures: { index: number; error: string }[] = [];
-  const warnings = new Set<string>();
-  let stopped = false;
-  const queue = entries.map((entry, index) => ({ entry: entry as Record<string, unknown>, index }));
-
-  await Promise.all(
-    Array.from({ length: Math.min(jobs, queue.length) }, async () => {
-      for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
-        const { entry, index } = item;
-        if (stopped) {
-          failures.push({ index, error: "skipped (--stop-on-error)" });
-          continue;
-        }
-        try {
-          const schemaId = resolveSchemaId(entry.schema as string);
-          if (!PROPERTY_UUID_PATTERN.test(schemaId)) {
-            throw new CliError(EXIT.usage, `no property schema named "${entry.schema}"`);
-          }
-          const idx = parseSlotIndex(entry.idx as string | number | undefined, `entry ${index} idx`);
-          let value = entry.value;
-          const detail = await detailOf(schemaId);
-          if (detail.type === "select" || detail.type === "multi_select") {
-            const resolution = resolveSelectValue(detail, value, options.force === true);
-            value = resolution.value;
-            if (resolution.verbatim === true) warnings.add(JSON.stringify(entry.value));
-          }
-          await setProperty(ctx, entry.objectId as string, schemaId, value, idx);
-          set.push({ index, objectId: entry.objectId as string });
-        } catch (error) {
-          failures.push({ index, error: error instanceof Error ? error.message : String(error) });
-          if (options.stopOnError === true) stopped = true;
-        }
-      }
-    }),
-  );
-
-  for (const warning of warnings) {
-    ctx.io.stderr.write(
-      `warning: ${warning} matches no stored option — stored verbatim (--force)\n`,
-    );
+  for (const warning of execution.warnings) {
+    ctx.io.stderr.write(`warning: ${warning}\n`);
   }
-  const objectIds = [...set].sort((a, b) => a.index - b.index).map((entry) => entry.objectId);
-  const machine = {
-    set: objectIds.length,
-    objectIds,
-    failures: [...failures].sort((a, b) => a.index - b.index),
-  };
-  emit(ctx, objectIds.map((id) => `${id}\n`).join(""), machine);
-  if (failures.length > 0) {
-    const detail = machine.failures
-      .slice(0, 5)
-      .map((failure) => `#${failure.index}: ${failure.error}`)
-      .join("; ");
-    throw new CliError(
-      EXIT.domain,
-      `--batch: ${failures.length}/${entries.length} failed (${detail}${failures.length > 5 ? "; …" : ""})`,
-      machine,
-    );
+
+  const humanIds = execution.machine.objectIds.map((id) => `${id}\n`).join("");
+  if (execution.errorMessage === null) {
+    emit(ctx, humanIds, execution.machine);
+    return;
   }
+  if (execution.emitMachine) {
+    emit(ctx, humanIds, execution.machine);
+    throw new CliError(execution.exitCode, execution.errorMessage);
+  }
+  throw new CliError(execution.exitCode, execution.errorMessage, execution.machine);
 }
 
 /** `notees object property delete` — unsets one slot (idx) of a schema's value. */
@@ -3216,8 +3241,7 @@ async function objectPropertyDelete(
   options: { idx?: string },
 ): Promise<void> {
   const schema = await resolvePropertySchemaRef(ctx, schemaRef);
-  const idx = Number.parseInt(options.idx ?? "0", 10);
-  if (!Number.isInteger(idx) || idx < 0) failUsage("--idx must be a non-negative integer");
+  const idx = parseSlotIndex(options.idx);
   await deleteProperty(ctx, id, schema.id, idx);
   const body = await (await ctx.local()).getObject(id);
   emit(ctx, `${JSON.stringify(body.object, null, 2)}\n`, { objectId: id, schemaId: schema.id, schemaName: schema.name, idx, object: body.object }, { jsonWhenPiped: true });
@@ -6789,24 +6813,29 @@ function buildProgram(): Command {
   property
     .command("set [id] [schema] [value]")
     .description(
-      "set a property value (schema: uuid or name; value parses as JSON when possible, else string; " +
+      "set a property value, verified locally and acknowledged by the relay online (schema: uuid or name; value parses as JSON when possible, else string; " +
         "text values may be a string or a {\"nodeId\":\"…\"} carrier-block ref). " +
-        "Select schemas take an option id or label — labels resolve to their option id, and a value matching " +
-        "no stored option fails loud (naming them) unless --force stores it verbatim. " +
-        "Use --value-file <path> or --value-stdin to bypass shell quoting (exact UTF-8 bytes, leading BOM stripped; --raw-value skips JSON parsing). " +
-        "--batch --stdin reads a JSON array of {objectId, schema, value, idx?} and applies it with --jobs concurrency " +
-        "(per-item failures collected into `failures`; exit 1 when any fail)",
+        "Positional --idx OVERWRITES slot n via LWW (never appends; strict integer 0..2^53-1 digits only); prefer elementId for concurrent multi-value edits. " +
+        "Online success requires slot read-back == requested value AND relay ack (additive --json slotValue/applied/acknowledged/verified alongside existing keys). " +
+        "LWW drop into a different value exits 4 with reason=lww_ignored; push failure exits non-zero with details.outbox and details.acknowledged=false; --offline queues locally (exit 0, acknowledged:false, verified:'local'). " +
+        "Select schemas take an option id or label (labels resolve to option ids; unmatched fails loud unless --force stores verbatim, warning on stderr). " +
+        "Use --value-file <path> or --value-stdin to bypass shell quoting (exact UTF-8, BOM stripped; --raw-value skips JSON parse). " +
+        "--batch --stdin reads [{objectId, schema, value, idx?}] and pushes ONCE in input causal order (results/results[].ok/results[].acknowledged/results[].verified + verifiedCount/failedCount/failures; exit 0 only when all ok, else 1). " +
+        "Batch pre-validation exit-2-before-any-write rule: JSON shape/schema-string/strict-idx errors always exit 2 with zero writes in BOTH modes; unknown/ambiguous schema name, missing node, or invalid value shape exits 2 with zero writes under --atomic, but is collected per item in default mode; --stop-on-error marks later items skipped with aborted:true. --jobs affects validation/lookup only, never concurrent push. --verify-remote pulls once after acks and checks converged slots (adds remoteVerified). Multi-node builds → `notees import tree`",
     )
-    .option("--idx <n>", "slot index for multi-valued schemas (strict non-negative integer)", "0")
-    .option("--force", "select schemas: store a value that matches no stored option instead of refusing (warns)", false)
+    .option("--idx <n>", "slot index to overwrite for multi-valued schemas (strict digits-only non-negative integer, default 0)", "0")
+    .option("--force", "select schemas: store a value that matches no stored option instead of refusing (warns on stderr)", false)
     .option("--value-file <path>", "read the value from a UTF-8 file instead of the positional argument (JSON-parsed unless --raw-value; mutually exclusive with positional value)")
     .option("--value-stdin", "read the value from stdin instead of the positional argument (mutually exclusive with positional value and --value-file)", false)
     .option("--raw-value", "store the exact file/stdin/argument string without JSON parsing (so JSON-looking paths stay strings)", false)
-    .option("--batch", "read a JSON array of {objectId, schema, value, idx?} from stdin and set them all (requires --stdin)", false)
+    .option("--offline", "explicit durable local queue mode: skip push, report acknowledged:false, verified:'local', exit 0 when local slot verified", false)
+    .option("--batch", "read a JSON array of {objectId, schema, value, idx?} from stdin and set them verifiably (requires --stdin)", false)
     .option("--stdin", "with --batch: read the entries from stdin", false)
-    .option("--jobs <n>", "batch concurrency 1–32 (default 8)", "8")
-    .option("--stop-on-error", "batch: abort the remaining entries on the first failure", false)
-    .action(async (id: string | undefined, schema: string | undefined, value: string | undefined, options: { idx?: string; force?: boolean; valueFile?: string; valueStdin?: boolean; rawValue?: boolean; batch?: boolean; stdin?: boolean; jobs?: string; stopOnError?: boolean }, command: Command) => {
+    .option("--jobs <n>", "batch validation/lookup parallelism 1–32 (default 8) — never concurrent push()", "8")
+    .option("--atomic", "batch: all-or-nothing local write (any pre-validation failure exits 2 with zero writes; any apply failure rolls back all) — mutually exclusive with --stop-on-error", false)
+    .option("--stop-on-error", "batch (default mode): stop at first failing item, mark later items skipped (aborted: true)", false)
+    .option("--verify-remote", "after push acks, pull once and re-verify each slot on the converged store (adds remoteVerified; batch only, not with --offline)", false)
+    .action(async (id: string | undefined, schema: string | undefined, value: string | undefined, options: { idx?: string; force?: boolean; valueFile?: string; valueStdin?: boolean; rawValue?: boolean; offline?: boolean; batch?: boolean; stdin?: boolean; jobs?: string; atomic?: boolean; stopOnError?: boolean; verifyRemote?: boolean }, command: Command) => {
       if (options.batch === true) {
         if (id !== undefined || schema !== undefined || value !== undefined) {
           failUsage("--batch takes no positional arguments (entries come from --stdin)");
@@ -6817,6 +6846,9 @@ function buildProgram(): Command {
         if (options.stdin !== true) failUsage("--batch requires --stdin (the JSON array is read from stdin)");
         await objectPropertySetBatch(ctxOf(command), options);
         return;
+      }
+      if (options.atomic === true || options.verifyRemote === true || options.stopOnError === true) {
+        failUsage("--atomic, --verify-remote, and --stop-on-error apply to --batch");
       }
       if (options.stdin === true) failUsage("--stdin requires --batch (for single values use --value-stdin)");
       if (id === undefined || schema === undefined) {

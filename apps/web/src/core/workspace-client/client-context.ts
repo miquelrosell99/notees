@@ -186,6 +186,8 @@ export class ClientContext {
    * embedding passes none (side sessions, tests).
    */
   readonly activityLog: import("./types.js").SyncActivityLog | null;
+  /** Durable outbox store outside the projection lifecycle (passed to SyncEngine when present). */
+  readonly outboxPersistence: import("@notees/sync").OutboxPersistence | undefined;
   /**
    * Enqueue-time summaries of outgoing envelopes, keyed by envelope id —
    * the ack handler turns them into done-feed rows (the outbox deletes
@@ -235,6 +237,7 @@ export class ClientContext {
     this.userOnSyncProgress = options.onSyncProgress;
     this.syncOptions = options.sync;
     this.activityLog = options.activityLog ?? null;
+    this.outboxPersistence = options.outboxPersistence;
     this.clock = new Clock(this.deviceId);
     this.restServerUrl =
       options.serverUrl !== undefined && options.serverUrl !== "" ? options.serverUrl : null;

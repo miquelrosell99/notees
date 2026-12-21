@@ -121,3 +121,33 @@ their consolidation rides no log migration, no epoch bump, and no snapshot patch
 The security contract the schema enforces (digest-only tokens, the audit privacy column
 set, the honest write-guard boundary) lives in
 [sharing-threat-model.md](sharing-threat-model.md).
+
+## Separate durable outbox and pre-separate-outbox downgrade bridge
+
+Client unsent write intent lives in a durable outbox store outside the derived projection:
+CLI `<state-dir>/outbox/<workspace-id>.db` (`SqliteOutboxPersistence`, `sync_outbox` +
+`outbox_meta`), web OPFS-VFS second database `<workspaceId>-outbox.db` (sql.js fallback:
+`notees-outbox/<fileName>.outbox` OPFS sidecar), and Flutter `relay_outbox` (DB v52
+`envelope_id`/`error_class` columns). Projection wipes, `reset`, snapshot restores, and
+projection file deletion never touch these stores; `local_op_log` in `@notees/store` is
+retained solely as a legacy bridge.
+
+When opening with the separate durable outbox, `SyncEngine` runs `migrateLegacyLocalOpLog`: read unpushed `local_op_log` rows →
+`insertIgnore` into outbox + re-read id-set verification + `outboxMigratedTo` marker in one
+outbox-DB transaction → separate post-verify `local_op_log` cleanup. Every crash cut leaves
+`source ∪ destination` unpushed ids unchanged and re-entry idempotent.
+
+**Downgrade to a legacy `local_op_log`-reading binary (rollback):** stop all CLI/`serve` processes on that state
+directory first, then export every unacknowledged outbox row (including quarantined ones)
+back to `local_op_log` with verified id-set equality:
+
+```bash
+node scripts/export-outbox-to-local-op-log.mjs --state-dir <state-dir> [--workspace <uuid>]
+# or explicit pair:
+node scripts/export-outbox-to-local-op-log.mjs --store <store.db> --outbox <outbox.db>
+```
+
+The export is non-destructive to the outbox DB and idempotent (`ON CONFLICT` update +
+`pushed_at = NULL`). After switching back to the legacy binary, that binary pushes from
+`local_op_log` as before (relay and `applied_envelope` envelope-id dedupe prevent duplicate
+logical effects).

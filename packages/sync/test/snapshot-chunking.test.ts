@@ -192,7 +192,8 @@ describe("failure semantics", () => {
       snapshotPartSize: 4096,
     });
     engine.enqueue(makeEnvelope(T0 + 50, BIG_TEXT));
-    await expect(engine.syncOnce()).resolves.toBeUndefined(); // best-effort: no throw
+    const res = await engine.syncOnce();
+    expect(res.pull.success).toBe(true); // best-effort upload failure never fails pull
 
     expect(spied.commit).not.toHaveBeenCalled();
     expect(relay.snapshotBlob()).toBeNull(); // no checkpoint landed

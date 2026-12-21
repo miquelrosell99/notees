@@ -43,7 +43,16 @@ import {
   type SnapshotCheckpointErrorCode,
 } from "./errors.js";
 import { SyncMeta } from "./meta.js";
-import { Outbox, type OutboxEntry } from "./outbox.js";
+import { Outbox, type OutboxEntry, type OutboxState } from "./outbox.js";
+import {
+  classifyPushError,
+  type OutboxErrorClass,
+  type OutboxPersistence,
+} from "./outbox-persistence.js";
+import {
+  migrateLegacyLocalOpLog,
+  readLegacyUnpushedEnvelopes,
+} from "./outbox-migration.js";
 import type {
   BlockSample,
   EnvelopeCrypto,
@@ -51,7 +60,10 @@ import type {
   SnapshotMeta,
   SnapshotUploadProgress,
   SyncEngineCallbacks,
+  SyncPullOutcome,
+  SyncPushOutcome,
   SyncPushProgress,
+  SyncResult,
   SyncStatus,
   Transport,
 } from "./types.js";
@@ -126,8 +138,14 @@ export function isServerLogComplete(meta: SnapshotMeta): boolean {
   return true;
 }
 
-/** Backoff schedule: 5s, 15s, 1m, 5m, 30m; exhausted → quarantined. */
+/**
+ * Transient backoff ladder (5s, 15s, 1m, 5m, 30m): retries continue forever
+ * with the last rung as the cap and jitter — network/5xx/auth/key-missing
+ * failures NEVER quarantine outbox entries. Only deterministic 4xx
+ * rejections isolated by bisection quarantine a singleton.
+ */
 const RETRY_DELAYS_MS = [5_000, 15_000, 60_000, 300_000, 1_800_000] as const;
+const MAX_PUSH_PASSES = 50;
 const DEFAULT_BATCH_SIZE = 100;
 const DEFAULT_CATCH_UP_LIMIT = 1000;
 /**
@@ -327,15 +345,19 @@ export interface SyncEngineOptions {
    */
   snapshotSelfHealBehindOps?: number;
   /**
-   * Outbox retry backoff schedule (ms per failed-attempt index): a failed
-   * push marks its envelopes failed and waits `retryDelaysMs[attempt - 1]`
-   * before they ride again; past the schedule they quarantine. A 429 instead
-   * rides Retry-After without quarantining for rate limiting alone. Defaults to
-   * the production ladder (5 s, 15 s, 60 s, 5 min, 30 min) — tests shorten
-   * it so a failed-then-restored push retries inside the scenario's own
-   * awaits (the offline-gate conflict pin).
+   * Outbox transient backoff ladder (ms per failed-attempt rung, last rung =
+   * cap for infinite retry with [0.8, 1.2) jitter): failed pushes retry
+   * forever for transient classes; A 429 rides Retry-After without
+   * quarantining. Never applies to deterministic 4xx bisection quarantine.
+   * Defaults to [5s, 15s, 60s, 5m, 30m]; tests shorten it.
    */
   retryDelaysMs?: readonly number[];
+  /** Durable outbox persistence store (separate from projection lifetime). */
+  outboxPersistence?: OutboxPersistence;
+  /** Random source in [0, 1) for backoff jitter (pass () => 0.5 for deterministic tests). */
+  random?: () => number;
+  /** Import legacy unpushed `local_op_log` rows into the durable outbox on open (default true). */
+  migrateLocalOpLog?: boolean;
   callbacks?: SyncEngineCallbacks;
   /**
    * The E2EE boundary: encrypt at the push boundary, decrypt before apply,
@@ -349,11 +371,58 @@ function asError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
+/** Extract the partial push outcome attached to a failed push rejection, if present. */
+export function getPushOutcomeFromError(error: unknown): SyncPushOutcome | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const candidate = (error as { pushResult?: unknown }).pushResult;
+  if (typeof candidate !== "object" || candidate === null) return undefined;
+  const shape = candidate as Partial<SyncPushOutcome>;
+  if (!Array.isArray(shape.acknowledgedIds) || !Array.isArray(shape.pendingIds)) return undefined;
+  return shape as SyncPushOutcome;
+}
+
+interface PushAccumulator {
+  acknowledgedIds: string[];
+  ackSet: Set<string>;
+  quarantinedIds: string[];
+  quarSet: Set<string>;
+  recordSuccess: (chunk: OutboxEntry[]) => void;
+}
+
+/**
+ * Push the outbox for relay-ack results without throwing on transport failure:
+ * returns a normalized `SyncPushOutcome` whose `acknowledgedIds` contains ONLY
+ * server-acknowledged envelope ids (including partial acks completed before a
+ * later chunk failed). Callers that require ack (CLI imperative writes,
+ * explicit sync-now, workflow action audit) check `outcome.acknowledgedIds`
+ * and `outcome.success` rather than treating local intent as saved.
+ */
+export async function runPushForAck(engine: SyncEngine): Promise<SyncPushOutcome> {
+  try {
+    return await engine.push();
+  } catch (error) {
+    const err = asError(error);
+    const attached = getPushOutcomeFromError(error) ?? engine.getLastPushOutcome();
+    if (attached !== null && attached !== undefined) {
+      return { ...attached, success: false, error: attached.error ?? err };
+    }
+    const entries = engine.getOutboxEntries();
+    return {
+      success: false,
+      acknowledgedIds: [],
+      pendingIds: entries.filter((e) => e.state !== "quarantined").map((e) => e.envelope.id),
+      quarantinedIds: entries.filter((e) => e.state === "quarantined").map((e) => e.envelope.id),
+      error: err,
+    };
+  }
+}
+
 export class SyncEngine {
   private readonly store: Store;
   private readonly transport: Transport;
   private readonly clock: Clock;
-  private readonly outbox = new Outbox();
+  private readonly outbox: Outbox;
+  private readonly outboxPersistence: OutboxPersistence | undefined;
   private readonly meta: SyncMeta;
   private readonly workspaceId: string;
   private readonly now: () => number;
@@ -482,7 +551,10 @@ export class SyncEngine {
    * being swallowed on every sync cycle. Reset when an upload succeeds.
    */
   private snapshotOversizeReported = false;
-  private inFlightSync: Promise<void> | null = null;
+  private inFlightSync: Promise<unknown> | null = null;
+  private inFlightPush: Promise<SyncPushOutcome> | null = null;
+  private pushAgain = false;
+  private lastPushOutcome: SyncPushOutcome | null = null;
   private pullInFlight = false;
   private autoSyncTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -529,6 +601,13 @@ export class SyncEngine {
     this.uploadedSnapshotSeq = persisted?.uploadedSnapshotSeq ?? null;
     this.lastSnapshotUploadAt = persisted?.lastSnapshotUploadAt ?? null;
     this.rebuildPending = persisted?.rebuildPending ?? false;
+    this.outboxPersistence = options.outboxPersistence;
+    this.outbox = new Outbox({
+      ...(options.outboxPersistence !== undefined ? { persistence: options.outboxPersistence } : {}),
+      now: this.now,
+      ...(options.random !== undefined ? { random: options.random } : {}),
+    });
+    this.rehydrateOutbox(options.migrateLocalOpLog !== false);
   }
 
   // --- status & subscriptions ---------------------------------------------------
@@ -600,6 +679,11 @@ export class SyncEngine {
     return this.outbox.parkedCount();
   }
 
+  /** Live outbox state for an envelope id ({ state, parked }), or null when no longer tracked (acked). */
+  getOutboxState(id: string): { state: OutboxState; parked: boolean } | null {
+    return this.outbox.stateOf(id);
+  }
+
   setCallbacks(callbacks: SyncEngineCallbacks): void {
     this.callbacks = callbacks;
   }
@@ -658,41 +742,54 @@ export class SyncEngine {
   // --- outbox ----------------------------------------------------------------------
 
   /**
-   * Commit a local envelope: applied to the store immediately (local-first)
-   * and tracked in the outbox as pending until the server acknowledges it.
+   * Unified session-open rehydration: migrate legacy unpushed `local_op_log`
+   * rows into the durable outbox (copy → verify → marker → source cleanup),
+   * then re-apply any outbox local echoes missing from the projection (after a
+   * projection wipe/reset/snapshot restore or legacy import). Never throws on
+   * a locally unapplicable backlog row — keeps the durable row and schedules
+   * retry. Runs in the constructor after durable outbox load.
    */
-  enqueue(envelope: Envelope): ChangeSummary {
-    const summary = this.store.apply(envelope);
-    this.outbox.add(envelope);
-    this.store.recordLocalEnvelope(envelope);
-    this.callbacks.onEnqueued?.(envelope);
-    if (!summary.ignored) this.maybeNotifyKeyRotate(envelope);
-    return summary;
+  private rehydrateOutbox(migrateLocalOpLog: boolean): void {
+    if (this.outboxPersistence !== undefined) {
+      if (migrateLocalOpLog) {
+        migrateLegacyLocalOpLog(this.store, this.outboxPersistence, this.workspaceId, this.now);
+        this.outbox.reloadFromPersistence();
+      }
+    }
+    const backlog = new Map<string, Envelope>();
+    for (const env of readLegacyUnpushedEnvelopes(this.store, this.workspaceId)) backlog.set(env.id, env);
+    for (const env of this.outbox.unacknowledgedEnvelopes()) {
+      if (env.workspaceId === this.workspaceId) backlog.set(env.id, env);
+    }
+    for (const env of backlog.values()) this.applyOutboxEcho(env);
+    if (backlog.size > 0) this.reportOutboxCounts();
   }
 
   /**
-   * Rehydrate an unacknowledged durable backlog envelope at session open:
-   * outbox tracking and durable recording happen FIRST so the write cannot be
-   * lost, and a local guard failure on an unapplied echo defers retry instead
-   * of throwing and bricking session open. Already-applied ids skip re-apply.
+   * Track a backlog envelope durably (if not already tracked) and re-apply its
+   * local echo when unapplied. Non-bricking on local guard failure (defers
+   * retry while keeping the durable row). Kept for explicit callers; normal
+   * session open rehydrates automatically in the constructor.
    */
   enqueueUnpushed(envelope: Envelope): void {
     this.outbox.add(envelope);
-    this.store.recordLocalEnvelope(envelope);
-    this.callbacks.onEnqueued?.(envelope);
+    this.applyOutboxEcho(envelope);
+    this.reportOutboxCounts();
+  }
+
+  private applyOutboxEcho(envelope: Envelope): void {
     if (this.store.hasApplied(envelope.id)) return;
     try {
       const summary = this.store.apply(envelope);
       if (!summary.ignored) this.maybeNotifyKeyRotate(envelope);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.outbox.scheduleRetry([envelope.id], message, this.now() + 5_000);
-      this.reportOutboxCounts();
+      this.outbox.scheduleRetry([envelope.id], message, this.now() + 5_000, "local_guard");
       console.error(`[sync] unpushed backlog envelope ${envelope.id} deferred local re-apply: ${message}`);
     }
   }
 
-  /** Union of on-disk unpushed local_op_log rows and in-memory unacknowledged outbox entries, by id. */
+  /** Union of legacy on-disk unpushed local_op_log rows and unacknowledged outbox entries, by id. */
   private captureUnpushedIntent(): Envelope[] {
     const byId = new Map<string, Envelope>();
     for (const raw of this.store.unpushedEnvelopes()) {
@@ -708,52 +805,79 @@ export class SyncEngine {
   }
 
   /**
-   * Re-persist captured unacknowledged intent into local_op_log and the outbox
-   * (committed BEFORE local echo re-application and before any network push),
-   * then re-apply local echoes that the wipe/restore removed. Producer outbox
-   * rows carried inside a snapshot image are purged first when requested.
+   * Ensure captured unacknowledged intent is persisted in the durable outbox
+   * (committed BEFORE local echo re-application and BEFORE any network push),
+   * then re-apply local echoes a wipe/restore removed. The outbox store itself
+   * is never wiped or replaced by projection reset/restore.
    */
   private persistUnpushedIntent(envelopes: readonly Envelope[], clearExistingLog: boolean): void {
-    if (envelopes.length === 0 && !clearExistingLog) return;
-    const run = this.store.database.transaction(() => {
-      if (clearExistingLog) {
-        this.store.database.prepare("DELETE FROM local_op_log").run();
-      }
-      for (const env of envelopes) {
-        this.store.recordLocalEnvelope(env);
-      }
-    });
-    run();
-    for (const env of envelopes) {
-      this.outbox.add(env);
+    this.outbox.addMany(envelopes);
+    if (clearExistingLog || envelopes.length > 0) {
+      const deleteLegacy = this.store.database.prepare("DELETE FROM local_op_log WHERE id = ?");
+      const run = this.store.database.transaction(() => {
+        if (clearExistingLog) {
+          this.store.database.prepare("DELETE FROM local_op_log").run();
+        } else {
+          for (const env of envelopes) deleteLegacy.run(env.id);
+        }
+      });
+      run();
     }
     for (const env of envelopes) {
-      if (this.store.hasApplied(env.id)) continue;
-      try {
-        this.store.apply(env);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        this.outbox.scheduleRetry([env.id], message, this.now() + 5_000);
-        console.error(`[sync] unpushed envelope ${env.id} could not be re-applied after store swap: ${message} — kept in durable outbox`);
-      }
+      this.applyOutboxEcho(env);
     }
     this.reportOutboxCounts();
   }
 
   /**
-   * Atomic bulk enqueue: every envelope validates and applies in ONE store
-   * transaction before any enters the outbox — a single invalid op rolls the
-   * whole batch back with zero partial writes.
+   * Commit a local envelope: persist to the durable outbox FIRST (write intent
+   * survives any crash from that point on), then apply the local echo in one
+   * store transaction. A local authoring guard rejection removes the newly
+   * inserted outbox row and rethrows loud to the caller — never leaves a
+   * silently unapplied "pending" row reported as success.
    */
-  enqueueMany(envelopes: Envelope[]): void {
-    if (envelopes.length === 0) return;
-    this.store.applyMany(envelopes);
+  enqueue(envelope: Envelope): ChangeSummary {
+    // Validate WITHOUT substituting zod-parsed output: schema defaults must
+    // never rewrite the authored wire payload stored in the outbox or pushed.
+    validateEnvelope(envelope);
+    const added = this.outbox.add(envelope);
+    let summary: ChangeSummary;
+    try {
+      summary = this.store.hasApplied(envelope.id)
+        ? { opType: envelope.opType, affectedNodeIds: [], ignored: true }
+        : this.store.apply(envelope);
+    } catch (error) {
+      if (added) this.outbox.remove([envelope.id]);
+      throw error;
+    }
+    this.callbacks.onEnqueued?.(envelope);
+    if (!summary.ignored) this.maybeNotifyKeyRotate(envelope);
+    return summary;
+  }
+
+  /**
+   * Atomic bulk enqueue: persist intent to the durable outbox in one batch,
+   * then validate and apply every envelope in ONE store transaction — a
+   * single invalid op rolls back the store transaction AND removes the newly
+   * inserted outbox rows, leaving zero partial writes in either store.
+   * Returns the positional ChangeSummary list from store.applyMany.
+   */
+  enqueueMany(envelopes: Envelope[]): ChangeSummary[] {
+    if (envelopes.length === 0) return [];
+    for (const envelope of envelopes) validateEnvelope(envelope);
+    const addedIds = this.outbox.addMany(envelopes);
+    let summaries: ChangeSummary[];
+    try {
+      summaries = this.store.applyMany(envelopes);
+    } catch (error) {
+      this.outbox.remove(addedIds);
+      throw error;
+    }
     for (const envelope of envelopes) {
-      this.outbox.add(envelope);
-      this.store.recordLocalEnvelope(envelope);
       this.callbacks.onEnqueued?.(envelope);
       this.maybeNotifyKeyRotate(envelope);
     }
+    return summaries;
   }
 
   /**
@@ -780,11 +904,18 @@ export class SyncEngine {
     }
   }
 
-  /** Requeue quarantined ops and push them. */
-  async requeueQuarantined(): Promise<void> {
-    this.outbox.requeueQuarantined();
+  /** Requeue quarantined local outbox ops (all or explicit ids) and push them. */
+  async requeueQuarantined(options: { ids?: readonly string[] } = {}): Promise<void> {
+    this.outbox.requeueQuarantined(options.ids);
     this.reportOutboxCounts();
     await this.syncOnce();
+  }
+
+  /** Explicit user discard of outbox-quarantined entries (by id, or all quarantined). */
+  discardQuarantined(options: { ids?: readonly string[] } = {}): number {
+    const discarded = this.outbox.discardQuarantined(options.ids);
+    if (discarded > 0) this.reportOutboxCounts();
+    return discarded;
   }
 
   /** Re-push ops parked by a server restore. */
@@ -795,64 +926,104 @@ export class SyncEngine {
     await this.syncOnce();
   }
 
+  /** Most recent completed (or partially failed) push outcome snapshot. */
+  getLastPushOutcome(): SyncPushOutcome | null {
+    return this.lastPushOutcome === null ? null : { ...this.lastPushOutcome };
+  }
+
   // --- push -------------------------------------------------------------------------
 
-  async push(onProgress?: (progress: SyncPushProgress) => void): Promise<void> {
-    const due = this.outbox.due(this.now());
-    const total = due.length;
-    let sent = 0;
-    let changeInfo: BatchChangeInfo | undefined;
-
-    for (let i = 0; i < due.length; ) {
-      // Keep each HTTP batch within one subtree scope so a restricted writer's
-      // X-Write-Capability token matches every keyId in the batch.
-      const firstKeyId = due[i]!.envelope.keyId;
-      let end = i + 1;
-      while (end < due.length && end - i < this.batchSize && due[end]!.envelope.keyId === firstKeyId) {
-        end += 1;
-      }
-      const chunk = due.slice(i, end);
-      i = end;
-      const ids = chunk.map((entry) => entry.envelope.id);
-      this.outbox.markInFlight(ids);
-      try {
-        // E2EE: seal at the push boundary (v4 stub — only routing metadata
-        // stays clear). The outbox stays plaintext in memory (local-first);
-        // changeInfo summarizes the DECRYPTED envelopes so nothing leaks.
-        const wireEnvelopes = await Promise.all(
-          chunk.map((entry) => this.crypto.encryptEnvelope(entry.envelope)),
-        );
-        const writeCapability =
-          firstKeyId !== undefined ? this.crypto.writeCapabilityFor?.(firstKeyId) : undefined;
-        await this.transport.sendBatch(wireEnvelopes, {
-          actorId: chunk[0]!.envelope.actorId,
-          ...(writeCapability !== undefined ? { writeCapability } : {}),
-        });
-        // Whole-chunk ack: a 200 means every envelope is persisted
-        // server-side — the server omits duplicate ids from savedIds, but
-        // duplicate-only chunks still leave the outbox.
-        this.outbox.markAcknowledged(ids);
-        this.store.markLocalEnvelopesPushed(ids);
-        this.store.prunePushedLocalEnvelopes();
-        this.callbacks.onAcknowledged?.(ids);
-        changeInfo = mergeChangeInfo(changeInfo, summarizeEnvelopes(chunk.map((entry) => entry.envelope)));
-        sent += chunk.length;
-        onProgress?.({ sent, total });
-      } catch (err) {
-        const error = asError(err);
-        const rateLimited = error instanceof TransportError && error.status === 429;
-        const quarantined = this.outbox.markFailed(ids, error.message, this.now(), this.retryDelaysMs, {
-          rateLimited,
-          ...(rateLimited ? { retryAfterMs: error.retryAfterMs } : {}),
-        });
-        if (quarantined.length > 0) this.callbacks.onQuarantined?.(quarantined, error.message);
+  /**
+   * Serialized push with a dedicated in-flight latch (`inFlightPush`, separate
+   * from `inFlightSync` so `syncOnce` awaiting `push` never deadlocks).
+   * Concurrent callers coalesce onto the active flight, and `pushAgain` +
+   * bounded passes guarantee envelopes enqueued mid-flight get a pass after
+   * their arrival. Chunks are contiguous `keyId` runs in causal order; the
+   * first transient chunk failure releases unsent `in_flight` leases and
+   * stops the round (chunk N+1 never overtakes failed chunk N). Deterministic
+   * non-auth/non-429 4xx failures bisect recursively in order, quarantining
+   * ONLY individually rejected singletons.
+   */
+  push(onProgress?: (progress: SyncPushProgress) => void): Promise<SyncPushOutcome> {
+    this.pushAgain = true;
+    if (this.inFlightPush !== null) return this.inFlightPush;
+    const flight = this.runPushLoop(onProgress)
+      .catch((error: unknown) => {
+        this.outbox.releaseInFlight();
+        const err = asError(error);
         this.reportOutboxCounts();
-        this.setStatus("error", error);
-        this.callbacks.onError?.(error);
-        throw error;
+        this.setStatus("error", err);
+        this.callbacks.onError?.(err);
+        throw err;
+      })
+      .finally(() => {
+        this.inFlightPush = null;
+      });
+    this.inFlightPush = flight;
+    return flight;
+  }
+
+  private async runPushLoop(onProgress?: (progress: SyncPushProgress) => void): Promise<SyncPushOutcome> {
+    const acknowledgedIds: string[] = [];
+    const ackSet = new Set<string>();
+    const quarantinedThisRun: string[] = [];
+    let changeInfo: BatchChangeInfo | undefined;
+    let sentTotal = 0;
+    let passes = 0;
+    let dueTarget = 0;
+
+    const acc: PushAccumulator = {
+      acknowledgedIds,
+      ackSet,
+      quarantinedIds: quarantinedThisRun,
+      quarSet: new Set(quarantinedThisRun),
+      recordSuccess: (chunk) => {
+        for (const entry of chunk) {
+          if (!ackSet.has(entry.envelope.id)) {
+            ackSet.add(entry.envelope.id);
+            acknowledgedIds.push(entry.envelope.id);
+          }
+        }
+        changeInfo = mergeChangeInfo(changeInfo, summarizeEnvelopes(chunk.map((entry) => entry.envelope)));
+        sentTotal += chunk.length;
+        onProgress?.({ sent: sentTotal, total: Math.max(sentTotal, dueTarget) });
+      },
+    };
+
+    try {
+      do {
+        this.pushAgain = false;
+        const due = this.outbox.due(this.now());
+        if (due.length === 0) break;
+        dueTarget = Math.max(dueTarget, sentTotal + due.length);
+        for (let i = 0; i < due.length; ) {
+          const firstKeyId = due[i]!.envelope.keyId;
+          let end = i + 1;
+          while (end < due.length && end - i < this.batchSize && due[end]!.envelope.keyId === firstKeyId) {
+            end += 1;
+          }
+          const chunk = due.slice(i, end);
+          i = end;
+          await this.sendChunkWithBisection(chunk, acc, onProgress);
+        }
+        passes += 1;
+      } while ((this.pushAgain || this.outbox.due(this.now()).length > 0) && passes < MAX_PUSH_PASSES);
+    } catch (error) {
+      const partial = this.buildPushOutcome({
+        acknowledgedIds,
+        error: asError(error),
+      });
+      this.lastPushOutcome = partial;
+      try {
+        (asError(error) as { pushResult?: SyncPushOutcome }).pushResult = partial;
+      } catch {
+        // Non-extensible error object: callers fall back to getLastPushOutcome().
       }
+      throw error;
     }
 
+    const outcome = this.buildPushOutcome({ acknowledgedIds });
+    this.lastPushOutcome = outcome;
     this.reportOutboxCounts();
     const remaining = this.outbox.counts();
     if (
@@ -863,7 +1034,84 @@ export class SyncEngine {
     ) {
       this.setStatus("idle", null);
     }
-    if (total > 0) this.callbacks.onPush?.(total, changeInfo);
+    if (sentTotal > 0) this.callbacks.onPush?.(sentTotal, changeInfo);
+    return outcome;
+  }
+
+  private async sendChunkWithBisection(
+    chunk: OutboxEntry[],
+    acc: PushAccumulator,
+    onProgress?: (progress: SyncPushProgress) => void,
+  ): Promise<void> {
+    const ids = chunk.map((entry) => entry.envelope.id);
+    this.outbox.markInFlight(ids);
+    let sealed = false;
+    try {
+      const wireEnvelopes = await Promise.all(
+        chunk.map((entry) => this.crypto.encryptEnvelope(entry.envelope)),
+      );
+      sealed = true;
+      const firstKeyId = chunk[0]!.envelope.keyId;
+      const writeCapability =
+        firstKeyId !== undefined ? this.crypto.writeCapabilityFor?.(firstKeyId) : undefined;
+      await this.transport.sendBatch(wireEnvelopes, {
+        actorId: chunk[0]!.envelope.actorId,
+        ...(writeCapability !== undefined ? { writeCapability } : {}),
+      });
+      // Whole-chunk ack on HTTP 200 (server dedupes ids; duplicates still ack).
+      this.outbox.markAcknowledged(ids);
+      this.store.markLocalEnvelopesPushed(ids);
+      this.store.prunePushedLocalEnvelopes();
+      this.callbacks.onAcknowledged?.(ids);
+      acc.recordSuccess(chunk);
+    } catch (err) {
+      const error = asError(err);
+      const classification = sealed
+        ? classifyPushError(error)
+        : { errorClass: "custody_unavailable" as OutboxErrorClass, deterministic: false };
+
+      if (classification.deterministic) {
+        if (chunk.length > 1) {
+          const mid = Math.floor(chunk.length / 2);
+          // Preserve relative order: first half then second half. A transient
+          // failure in either half throws straight out and stops the round.
+          await this.sendChunkWithBisection(chunk.slice(0, mid), acc, onProgress);
+          await this.sendChunkWithBisection(chunk.slice(mid), acc, onProgress);
+          return;
+        }
+        const quarantined = this.outbox.markQuarantined(ids, error.message, classification.errorClass);
+        for (const id of quarantined) {
+          if (!acc.quarSet.has(id)) {
+            acc.quarSet.add(id);
+            acc.quarantinedIds.push(id);
+          }
+        }
+        if (quarantined.length > 0) this.callbacks.onQuarantined?.(quarantined, error.message);
+        this.reportOutboxCounts();
+        return;
+      }
+
+      const rateLimited = classification.errorClass === "rate_limited";
+      this.outbox.markFailed(ids, error.message, this.now(), this.retryDelaysMs, {
+        errorClass: classification.errorClass,
+        ...(rateLimited
+          ? { rateLimited: true, ...(classification.retryAfterMs !== undefined ? { retryAfterMs: classification.retryAfterMs } : {}) }
+          : {}),
+      });
+      throw error;
+    }
+  }
+
+  private buildPushOutcome(input: { acknowledgedIds: string[]; error?: Error }): SyncPushOutcome {
+    const pendingIds = this.outbox.pendingIds();
+    const quarantinedIds = this.outbox.quarantinedIds();
+    return {
+      success: pendingIds.length === 0 && quarantinedIds.length === 0 && input.error === undefined,
+      acknowledgedIds: [...new Set(input.acknowledgedIds)],
+      pendingIds,
+      quarantinedIds,
+      ...(input.error !== undefined ? { error: input.error } : {}),
+    };
   }
 
   // --- pull --------------------------------------------------------------------------
@@ -929,6 +1177,18 @@ export class SyncEngine {
           { restoreEpoch: meta.restoreEpoch, cursorSeq: this.cursorSeq },
         );
       }
+      // Preflight checkpoint compatibility BEFORE the epoch-change wipe: a
+      // pre-canonical or corrupt checkpoint must never be restored over a
+      // wiped store. Refusing before reset keeps local rows, cursor, and
+      // outbox byte-identical.
+      const wouldRestoreSnapshot =
+        options.ignoreSnapshot !== true &&
+        !this.rebuildPending &&
+        meta.hasSnapshot &&
+        (meta.upToSeq ?? 0) > 0;
+      if (wouldRestoreSnapshot) {
+        await this.preflightCanonicalSnapshot(meta);
+      }
       await this.resyncFromEpochChange(meta.restoreEpoch);
       return;
     }
@@ -964,49 +1224,7 @@ export class SyncEngine {
       (meta.upToSeq ?? 0) > this.cursorSeq;
     if (snapshotIsNewer) {
       const upToSeq = meta.upToSeq ?? 0;
-      const detail = { upToSeq, cursorSeq: this.cursorSeq, restoreEpoch: meta.restoreEpoch };
-      if (meta.storeSchemaVersion === undefined || meta.storeSchemaVersion === null) {
-        throw new SnapshotCheckpointError(
-          "checkpoint_unsupported_schema",
-          `relay snapshot up to seq ${upToSeq} is a pre-canonical checkpoint (no storeSchemaVersion) — ` +
-            "refusing to restore; local store, cursor, and outbox left unchanged",
-          detail,
-        );
-      }
-      if (meta.storeSchemaVersion !== CANONICAL_SNAPSHOT_FORMAT_VERSION) {
-        throw new SnapshotCheckpointError(
-          "checkpoint_unsupported_schema",
-          `relay snapshot up to seq ${upToSeq} declares storeSchemaVersion ${meta.storeSchemaVersion} ` +
-            `(this client supports ${CANONICAL_SNAPSHOT_FORMAT_VERSION}) — refusing to restore; ` +
-            "local store, cursor, and outbox left unchanged",
-          detail,
-        );
-      }
-      const data = await this.transport.getSnapshotData(meta.snapshotId || undefined);
-      const bytes = await this.decryptSnapshotOrThrow(data, meta.keyEpoch);
-      const header = inspectSnapshotImageHeader(bytes);
-      if (!header.ok) {
-        // No silent catch-up fallback: a migrated workspace's pre-v4 history
-        // may live only in this checkpoint once legacy archive rows cleared.
-        // Fail loud with local store, cursor, and outbox untouched; explicit
-        // recovery is rebuildFromServer() on an unpruned log (or a canonical
-        // checkpoint).
-        throw new SnapshotCheckpointError(
-          header.code,
-          `relay snapshot up to seq ${upToSeq} refused: ${header.reason} — ` +
-            "local store, cursor, and outbox left unchanged",
-          detail,
-        );
-      }
-      if (header.userVersion !== CANONICAL_SNAPSHOT_STORE_SCHEMA_VERSION) {
-        throw new SnapshotCheckpointError(
-          "checkpoint_unsupported_schema",
-          `relay snapshot up to seq ${upToSeq} declares store user_version ${header.userVersion}, ` +
-            `expected ${CANONICAL_SNAPSHOT_STORE_SCHEMA_VERSION} for canonical format v${CANONICAL_SNAPSHOT_FORMAT_VERSION} — ` +
-            "local store, cursor, and outbox left unchanged",
-          detail,
-        );
-      }
+      const bytes = await this.preflightCanonicalSnapshot(meta);
       const unpushedBefore = this.captureUnpushedIntent();
       try {
         await this.store.restoreCanonicalAsync(bytes);
@@ -1016,13 +1234,13 @@ export class SyncEngine {
             error.code,
             `relay snapshot up to seq ${upToSeq} refused: ${error.message} — ` +
               "local store, cursor, and outbox left unchanged",
-            detail,
+            { upToSeq, cursorSeq: this.cursorSeq, restoreEpoch: meta.restoreEpoch },
           );
         }
         throw error;
       }
-      // Canonical images carry zero local_op_log rows and omit our unacknowledged
-      // local echoes: re-persist OUR unpushed intent + local echoes in their place.
+      // Canonical images omit our unacknowledged local echoes: ensure OUR
+      // unpushed intent is in the durable outbox and re-apply its local echoes.
       this.persistUnpushedIntent(unpushedBefore, true);
       this.cursorSeq = upToSeq;
       // The restored image is UPSTREAM TRUST: its bytes may lag the
@@ -1174,6 +1392,50 @@ export class SyncEngine {
     this.reportOutboxCounts();
   }
 
+  /** Verify storeSchemaVersion, download/decrypt, and check canonical header/user_version — pure, zero local mutation. */
+  private async preflightCanonicalSnapshot(meta: SnapshotMeta): Promise<Uint8Array> {
+    const upToSeq = meta.upToSeq ?? 0;
+    const detail = { upToSeq, cursorSeq: this.cursorSeq, restoreEpoch: meta.restoreEpoch };
+    if (meta.storeSchemaVersion === undefined || meta.storeSchemaVersion === null) {
+      throw new SnapshotCheckpointError(
+        "checkpoint_unsupported_schema",
+        `relay snapshot up to seq ${upToSeq} is a pre-canonical checkpoint (no storeSchemaVersion) — ` +
+          "refusing to restore; local store, cursor, and outbox left unchanged",
+        detail,
+      );
+    }
+    if (meta.storeSchemaVersion !== CANONICAL_SNAPSHOT_FORMAT_VERSION) {
+      throw new SnapshotCheckpointError(
+        "checkpoint_unsupported_schema",
+        `relay snapshot up to seq ${upToSeq} declares storeSchemaVersion ${meta.storeSchemaVersion} ` +
+          `(this client supports ${CANONICAL_SNAPSHOT_FORMAT_VERSION}) — refusing to restore; ` +
+          "local store, cursor, and outbox left unchanged",
+        detail,
+      );
+    }
+    const data = await this.transport.getSnapshotData(meta.snapshotId || undefined);
+    const bytes = await this.decryptSnapshotOrThrow(data, meta.keyEpoch);
+    const header = inspectSnapshotImageHeader(bytes);
+    if (!header.ok) {
+      throw new SnapshotCheckpointError(
+        header.code,
+        `relay snapshot up to seq ${upToSeq} refused: ${header.reason} — ` +
+          "local store, cursor, and outbox left unchanged",
+        detail,
+      );
+    }
+    if (header.userVersion !== CANONICAL_SNAPSHOT_STORE_SCHEMA_VERSION) {
+      throw new SnapshotCheckpointError(
+        "checkpoint_unsupported_schema",
+        `relay snapshot up to seq ${upToSeq} declares store user_version ${header.userVersion}, ` +
+          `expected ${CANONICAL_SNAPSHOT_STORE_SCHEMA_VERSION} for canonical format v${CANONICAL_SNAPSHOT_FORMAT_VERSION} — ` +
+          "local store, cursor, and outbox left unchanged",
+        detail,
+      );
+    }
+    return bytes;
+  }
+
   /** Server restoreEpoch changed: park unsent ops, wipe, full pull, requeue. */
   private async resyncFromEpochChange(newEpoch: number): Promise<void> {
     const unpushedBefore = this.captureUnpushedIntent();
@@ -1210,8 +1472,8 @@ export class SyncEngine {
     }
     const requeued = this.outbox.requeueParked();
     if (requeued > 0) this.callbacks.onParkedChanges?.(this.outbox.parkedCount());
-    // Re-persist wiped local_op_log rows and local echoes BEFORE any push that
-    // could fail and leave a post-wipe store behind.
+    // Ensure unpushed intent is in the durable outbox and re-apply wiped local
+    // echoes BEFORE any push that could fail and leave a post-wipe store behind.
     this.persistUnpushedIntent(unpushedBefore, false);
     this.persistState();
     if (requeued > 0 || this.outbox.counts().pending > 0) {
@@ -1255,7 +1517,7 @@ export class SyncEngine {
     }
     // Checkpoint purity over local intent: a checkpoint at upToSeq must be a
     // pure function of relay envelopes with seq <= upToSeq. Unacknowledged
-    // local writes (in memory outbox OR on-disk local_op_log) are not in the
+    // local writes (durable outbox or legacy local_op_log) are not in the
     // relay log at upToSeq — publishing them would inject state into other
     // replicas' snapshots that from-0 replay can never reproduce.
     const unackedOutbox = this.outbox.unacknowledgedEnvelopes().length;
@@ -1313,8 +1575,8 @@ export class SyncEngine {
     // it runs inline, exactly as before.
     if (this.waitForIdle !== undefined) await this.waitForIdle();
     try {
-      // With zero unpushed rows above, pruning acknowledged leftovers leaves
-      // local_op_log completely empty in the exported image.
+      // Clean any legacy acknowledged local_op_log leftovers (canonical export
+      // omits local_op_log and all device bookkeeping regardless).
       this.store.prunePushedLocalEnvelopes();
       // OPFS can report the raw image size without exporting it. Sealing adds
       // overhead, so an image already at the cap is certainly unuploadable;
@@ -1504,8 +1766,8 @@ export class SyncEngine {
    * pull's own maybeUploadSnapshot refresh the relay checkpoint now that the
    * gate is open. Mirrors resyncFromEpochChange — minus the epoch bump — and
    * like it never loses local work: the outbox parks and requeues around the
-   * wipe, and `persistUnpushedIntent` re-persists `local_op_log` rows and
-   * local echoes before any post-rebuild push. The
+   * wipe; outbox rows stay durable in the separate outbox store throughout,
+   * and `persistUnpushedIntent` re-applies local echoes before any post-rebuild push. The
    * pullInFlight latch buffers realtime frames for the whole replay so they
    * drain as a contiguous extension of the verified head instead of jumping
    * the cursor mid-replay. rebuildPending persists from the wipe until the
@@ -1826,34 +2088,90 @@ const summaries = this.store.applyMany(ordered, {
 
   // --- sync cycle ------------------------------------------------------------------------
 
-  async sync(options: { skipSnapshotUpload?: boolean } = {}): Promise<void> {
-    await this.syncOnce(options);
+  async sync(
+    options: { ignoreSnapshot?: boolean; skipSnapshotUpload?: boolean; forceRetry?: boolean } = {},
+  ): Promise<SyncResult> {
+    return this.syncOnce(options);
   }
 
-  /** One push+pull cycle; concurrent callers share the in-flight run. */
-  syncOnce(options: { skipSnapshotUpload?: boolean } = {}): Promise<void> {
-    if (this.inFlightSync) return this.inFlightSync;
-    this.inFlightSync = (async (): Promise<void> => {
+  /**
+   * One independent push+pull cycle; concurrent callers share the in-flight
+   * run. Push failure NEVER suppresses pull. Resolves `SyncResult` when pull
+   * succeeded (even when push failed or partially quarantined — inspect
+   * `result.push.success` / `push.error` / `push.pendingIds`). Rejects with
+   * the pull error (carrying `.syncResult`) when pull itself failed, because
+   * a failed pull cannot claim fresh reads. Outbox/push status stays `"error"`
+   * until both dimensions and outbox quarantine clear.
+   */
+  syncOnce(
+    options: { ignoreSnapshot?: boolean; skipSnapshotUpload?: boolean; forceRetry?: boolean } = {},
+  ): Promise<SyncResult> {
+    if (this.inFlightSync !== null) return this.inFlightSync as Promise<SyncResult>;
+    const flight = (async (): Promise<SyncResult> => {
       this.setStatus("syncing");
+      if (options.forceRetry === true && this.outbox.retryFailedNow() > 0) {
+        this.reportOutboxCounts();
+      }
+      let pushOutcome: SyncPushOutcome;
       try {
-        await this.push();
-        await this.pull(options);
-        // The upload gate schedules the verified rebuild when the relay
-        // snapshot is critically stale and this device is the one that can
-        // heal it — run it inside the same cycle (status stays "syncing",
-        // the replay's progress rides the usual pull callbacks).
-        if (this.rebuildRequested) await this.runVerifiedRebuild();
-        this.setStatus("idle", null);
+        pushOutcome = await this.push();
       } catch (err) {
         const error = asError(err);
-        this.setStatus("error", error);
-        this.callbacks.onError?.(error);
-        throw error;
-      } finally {
-        this.inFlightSync = null;
+        pushOutcome =
+          getPushOutcomeFromError(error) ??
+          this.lastPushOutcome ?? {
+            success: false,
+            acknowledgedIds: [],
+            pendingIds: this.outbox.pendingIds(),
+            quarantinedIds: this.outbox.quarantinedIds(),
+            error,
+          };
+        pushOutcome = { ...pushOutcome, success: false, error: pushOutcome.error ?? error };
       }
+
+      let pullError: Error | undefined;
+      try {
+        await this.pull({
+          ...(options.ignoreSnapshot !== undefined ? { ignoreSnapshot: options.ignoreSnapshot } : {}),
+          ...(options.skipSnapshotUpload !== undefined ? { skipSnapshotUpload: options.skipSnapshotUpload } : {}),
+        });
+        if (this.rebuildRequested) await this.runVerifiedRebuild();
+      } catch (err) {
+        pullError = asError(err);
+      }
+
+      const pullOutcome: SyncPullOutcome = {
+        success: pullError === undefined,
+        cursorSeq: this.cursorSeq,
+        latestSeq: this.lastObservedHeadSeq ?? this.cursorSeq,
+        quarantinedCount: this.store.quarantinedEnvelopeCount(),
+        ...(pullError !== undefined ? { error: pullError } : {}),
+      };
+      const result: SyncResult = { pull: pullOutcome, push: pushOutcome };
+      this.callbacks.onSyncResult?.(result);
+
+      if (pullError !== undefined) {
+        try {
+          (pullError as { syncResult?: SyncResult }).syncResult = result;
+        } catch {
+          // Non-extensible error: onError/status still report the pull failure.
+        }
+        this.setStatus("error", pullError);
+        this.callbacks.onError?.(pullError);
+        throw pullError;
+      }
+      if (!result.push.success) {
+        this.setStatus("error", pushOutcome.error ?? new Error("push did not acknowledge all local envelopes"));
+        return result;
+      }
+      this.setStatus("idle", null);
+      return result;
     })();
-    return this.inFlightSync;
+    const tracked: Promise<SyncResult> = flight.finally(() => {
+      if (this.inFlightSync === tracked) this.inFlightSync = null;
+    });
+    this.inFlightSync = tracked;
+    return tracked;
   }
 
   /**
@@ -1868,27 +2186,26 @@ const summaries = this.store.applyMany(ordered, {
    * wipe must never interleave an apply.
    */
   rebuildFromServer(): Promise<void> {
-    if (this.inFlightSync) {
-      // A cycle is mid-flight: run the rebuild right after it settles (the
-      // recursion re-checks the latch, so a competing cycle that grabbed it
-      // first is awaited too).
+    if (this.inFlightSync !== null) {
       return this.inFlightSync.catch(() => {}).then(() => this.rebuildFromServer());
     }
-    this.inFlightSync = (async (): Promise<void> => {
+    const run = (async (): Promise<void> => {
       this.setStatus("syncing");
       try {
         await this.runVerifiedRebuild(true);
-        this.setStatus("idle", null);
+        if (this.status !== "error") this.setStatus("idle", null);
       } catch (err) {
         const error = asError(err);
         this.setStatus("error", error);
         this.callbacks.onError?.(error);
         throw error;
-      } finally {
-        this.inFlightSync = null;
       }
     })();
-    return this.inFlightSync;
+    const tracked: Promise<void> = run.finally(() => {
+      if (this.inFlightSync === tracked) this.inFlightSync = null;
+    });
+    this.inFlightSync = tracked;
+    return tracked;
   }
 
   startAutoSync(intervalMs: number): void {

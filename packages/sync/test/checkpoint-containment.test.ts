@@ -14,10 +14,12 @@ import {
   type WireEnvelope,
 } from "@notees/protocol";
 import { Store } from "@notees/store";
+import { betterSqlite3Backend } from "@notees/store/better-sqlite3";
 
 import {
   MemoryRelay,
   MemoryTransport,
+  SqliteOutboxPersistence,
   SnapshotCheckpointError,
   SyncEngine,
   TransportError,
@@ -111,10 +113,15 @@ afterEach(() => {
 
 const SYNC_PKG_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 
+function openOutboxDb(path: string): SqliteOutboxPersistence {
+  return new SqliteOutboxPersistence(betterSqlite3Backend(path).open());
+}
+
 const CHILD_SCRIPT = String.raw`
 import { readFileSync, writeFileSync } from "node:fs";
 import { Store } from "@notees/store";
-import { SyncEngine, MemoryRelay, MemoryTransport, keyCryptoProvider } from "@notees/sync";
+import { betterSqlite3Backend } from "@notees/store/better-sqlite3";
+import { SyncEngine, SqliteOutboxPersistence, MemoryRelay, MemoryTransport, keyCryptoProvider } from "@notees/sync";
 import { Clock, importWorkspaceKey, b64uDecode } from "@notees/protocol";
 
 const input = JSON.parse(readFileSync(process.argv[1], "utf8"));
@@ -123,6 +130,7 @@ const crypto = keyCryptoProvider(key);
 
 if (input.mode === "ack-window") {
   const store = Store.openFile(input.dbPath);
+  const outboxPersistence = new SqliteOutboxPersistence(betterSqlite3Backend(input.outboxPath).open());
   const relay = new MemoryRelay();
   const transport = new MemoryTransport(relay, {
     hooks: {
@@ -135,8 +143,8 @@ if (input.mode === "ack-window") {
   const engine = new SyncEngine(store, transport, new Clock("child-ack"), {
     crypto,
     workspaceId: input.workspaceId,
+    outboxPersistence,
   });
-  for (const raw of store.unpushedEnvelopes()) engine.enqueueUnpushed(raw);
   await engine.push();
   process.exit(98);
 }
@@ -153,9 +161,11 @@ if (input.mode === "rebuild-crash") {
     },
   });
   const store = Store.openFile(input.dbPath);
+  const outboxPersistence = new SqliteOutboxPersistence(betterSqlite3Backend(input.outboxPath).open());
   const engine = new SyncEngine(store, transport, new Clock("child-rebuild"), {
     crypto,
     workspaceId: input.workspaceId,
+    outboxPersistence,
   });
   await engine.pull();
   engine.enqueue(input.localEnvelope);
@@ -183,13 +193,15 @@ describe("checkpoint upload purity gate", () => {
     const engine = makeEngine(store, transport);
 
     engine.enqueue(createNodeEnv(LOCAL_NODE, "local-only page", 100, "dev-local"));
-    expect(store.unpushedEnvelopeCount()).toBe(1);
+    expect(engine.getOutboxCounts().pending).toBe(1);
+    expect(store.unpushedEnvelopeCount()).toBe(0); // outbox lives outside the projection local_op_log
 
     await engine.pull();
     expect(uploadSpy).not.toHaveBeenCalled();
     expect(relay.getSnapshotMeta().hasSnapshot).toBe(false);
 
     await engine.push();
+    expect(engine.getOutboxCounts().pending).toBe(0);
     expect(store.unpushedEnvelopeCount()).toBe(0);
     const rawRows = store.database.prepare("SELECT COUNT(*) AS n FROM local_op_log").get() as { n: number };
     expect(rawRows.n).toBe(0);
@@ -232,7 +244,8 @@ describe("checkpoint upload purity gate", () => {
     await expect(engineB.push()).rejects.toThrow();
     await engineB.pull();
     expect(uploadSpyB).not.toHaveBeenCalled();
-    expect(storeB.unpushedEnvelopeCount()).toBe(1);
+    expect(engineB.getOutboxCounts().failed).toBe(1);
+    expect(storeB.unpushedEnvelopeCount()).toBe(0);
     storeA.close();
     storeB.close();
   });
@@ -280,7 +293,8 @@ describe("snapshot restore and rebuild outbox preservation", () => {
     const localEdit = updateTitleEnv(BASE_NODE, "receiver local edit", 950, "dev-receiver");
     engine.enqueue(localCreate);
     engine.enqueue(localEdit);
-    expect(receiver.unpushedEnvelopeCount()).toBe(2);
+    expect(engine.getOutboxEntries()).toHaveLength(2);
+    expect(receiver.unpushedEnvelopeCount()).toBe(0);
 
     // A whole-DB image carrying producer local_op_log rows violates checkpoint
     // purity and is refused BEFORE any swap — never silently stripped.
@@ -290,14 +304,14 @@ describe("snapshot restore and rebuild outbox preservation", () => {
     });
     expect(engine.getCursorSeq()).toBe(0);
     expect(receiver.getNode(EXTRA_NODE)).toBeUndefined();
-    expect(receiver.unpushedEnvelopeCount()).toBe(2);
+    expect(engine.getOutboxEntries()).toHaveLength(2);
 
     // The producer's canonical image strips local_op_log and restores cleanly.
     relay.putSnapshot(await testCrypto().encryptSnapshot(producer.canonicalSnapshot()), 2, 0, 1);
     producer.close();
     await engine.pull();
 
-    const unpushedIds = receiver.unpushedEnvelopes().map((raw) => (raw as Envelope).id).sort();
+    const unpushedIds = engine.getOutboxEntries().map((entry) => entry.envelope.id).sort();
     expect(unpushedIds).toEqual([localCreate.id, localEdit.id].sort());
     expect(unpushedIds).not.toContain(producerUnpushed.id);
     expect(titleOf(receiver, LOCAL_NODE)).toBe("receiver local create");
@@ -307,7 +321,7 @@ describe("snapshot restore and rebuild outbox preservation", () => {
     expect(engine.getOutboxCounts().pending).toBe(2);
 
     await engine.push();
-    expect(receiver.unpushedEnvelopeCount()).toBe(0);
+    expect(engine.getOutboxEntries()).toHaveLength(0);
     expect(relay.envelopes().filter((e) => e.id === localCreate.id || e.id === localEdit.id)).toHaveLength(2);
     expect(relay.envelopes().some((e) => e.id === producerUnpushed.id)).toBe(false);
     receiver.close();
@@ -339,8 +353,8 @@ describe("snapshot restore and rebuild outbox preservation", () => {
 
     await expect(engine.pull()).rejects.toThrow(/push offline after epoch wipe/);
     expect(engine.getRestoreEpoch()).toBe(1);
-    expect(store.unpushedEnvelopeCount()).toBe(1);
-    expect((store.unpushedEnvelopes()[0] as Envelope).id).toBe(localEdit.id);
+    expect(engine.getOutboxEntries()).toHaveLength(1);
+    expect(engine.getOutboxEntries()[0]!.envelope.id).toBe(localEdit.id);
     // Local overlay re-applied on top of the new-epoch replayed rows, not lost.
     expect(titleOf(store, BASE_NODE)).toBe("local overlay survives epoch wipe");
     store.close();
@@ -352,19 +366,19 @@ describe("snapshot restore and rebuild outbox preservation", () => {
     const missingTarget = updateTitleEnv(EXTRA_NODE, "cannot apply yet", 500, "dev-backlog");
 
     expect(() => engine.enqueueUnpushed(missingTarget)).not.toThrow();
-    expect(store.unpushedEnvelopeCount()).toBe(1);
+    expect(engine.getOutboxEntries()).toHaveLength(1);
+    expect(store.unpushedEnvelopeCount()).toBe(0);
     expect(store.hasApplied(missingTarget.id)).toBe(false);
     expect(engine.getOutboxCounts().failed).toBe(1);
     expect(engine.getOutboxCounts().quarantined).toBe(0);
 
-    // Re-open style rehydrate is idempotent (no duplicate outbox/local_op_log rows).
+    // Re-open style rehydrate is idempotent (no duplicate outbox rows).
     engine.enqueueUnpushed(missingTarget);
-    expect(store.unpushedEnvelopeCount()).toBe(1);
     expect(engine.getOutboxEntries()).toHaveLength(1);
     store.close();
   });
 
-  it("engine clears local_op_log on WS ack too and tracks lastObservedHeadSeq from meta and hello", async () => {
+  it("engine clears outbox on WS ack and tracks lastObservedHeadSeq from meta and hello", async () => {
     const relay = new MemoryRelay();
     relay.ingest(await seal(baseLogEnvs()));
     const transport = new MemoryTransport(relay);
@@ -382,12 +396,12 @@ describe("snapshot restore and rebuild outbox preservation", () => {
 
     const env = createNodeEnv(LOCAL_NODE, "ws acked local", 700, "dev-ws");
     engine.enqueue(env);
-    expect(store.unpushedEnvelopeCount()).toBe(1);
+    expect(engine.getOutboxEntries()).toHaveLength(1);
 
     const stop = engine.startRealtime();
     expect(handlers).toBeDefined();
     handlers!.onAck?.([env.id]);
-    expect(store.unpushedEnvelopeCount()).toBe(0);
+    expect(engine.getOutboxEntries()).toHaveLength(0);
     expect(store.database.prepare("SELECT COUNT(*) AS n FROM local_op_log").get()).toEqual({ n: 0 });
 
     handlers!.onHello?.({ latestSeq: engine.getCursorSeq(), restoreEpoch: engine.getRestoreEpoch() });
@@ -534,7 +548,7 @@ describe("snapshot image header preflight and epoch wipe guards", () => {
     expect(engine.getRestoreEpoch()).toBe(0);
     expect(engine.getCursorSeq()).toBe(2);
     expect(titleOf(store, BASE_NODE)).toBe("unpushed before epoch");
-    expect(store.unpushedEnvelopeCount()).toBe(1);
+    expect(engine.getOutboxEntries()).toHaveLength(1);
     store.close();
   });
 
@@ -562,28 +576,35 @@ describe("snapshot image header preflight and epoch wipe guards", () => {
     await expect(engine.pull()).rejects.toThrow(/plaintext \(sealed=false\)/);
     expect(engine.getRestoreEpoch()).toBe(0);
     expect(titleOf(store, BASE_NODE)).toBe("still here");
-    expect(store.unpushedEnvelopeCount()).toBe(1);
+    expect(engine.getOutboxEntries()).toHaveLength(1);
     store.close();
   });
 });
 
 describe("real SIGKILL crash injection over file-backed SQLite stores", () => {
-  it("R2: crash after relay batch accept before local ack bookkeeping → same-id retry dedupes and converges cleanly", async () => {
+  it("R2: crash after relay batch accept before local ack bookkeeping → separate durable outbox survives SIGKILL and dedupes", async () => {
     const dir = tempDir();
     const dbPath = join(dir, "ws.db");
+    const outboxPath = join(dir, "outbox.db");
     const serverWirePath = join(dir, "accepted-batch.json");
     const localCreate = createNodeEnv(LOCAL_NODE, "crash window write", 1200, "dev-crash");
 
     const initialStore = Store.openFile(dbPath);
-    const initialEngine = makeEngine(initialStore, new MemoryTransport(new MemoryRelay()));
+    const initialOutbox = openOutboxDb(outboxPath);
+    const initialEngine = makeEngine(initialStore, new MemoryTransport(new MemoryRelay()), {
+      outboxPersistence: initialOutbox,
+    });
     initialEngine.enqueue(localCreate);
-    expect(initialStore.unpushedEnvelopeCount()).toBe(1);
+    expect(initialOutbox.loadAll()).toHaveLength(1);
+    expect(initialStore.unpushedEnvelopeCount()).toBe(0);
+    initialOutbox.close();
     initialStore.close();
 
     const child = runCrashChild(
       {
         mode: "ack-window",
         dbPath,
+        outboxPath,
         serverWirePath,
         workspaceId: WS,
         keyB64: b64uEncode(new Uint8Array(32).fill(0x37)),
@@ -601,18 +622,24 @@ describe("real SIGKILL crash injection over file-backed SQLite stores", () => {
     relay.ingest(serverWire);
     expect(relay.envelopeCount).toBe(1);
 
-    // Server has the envelope, client crashed before recording ack: local log still unpushed.
+    // Server has the envelope, client SIGKILLed mid-push: separate outbox file still holds the row
+    // in persisted `in_flight` state, which reopening resets to `pending` (lease recovery).
     const reopened = Store.openFile(dbPath);
-    expect(reopened.unpushedEnvelopeCount()).toBe(1);
-    expect(titleOf(reopened, LOCAL_NODE)).toBe("crash window write");
+    const reopenedOutbox = openOutboxDb(outboxPath);
+    const rawPersisted = reopenedOutbox.loadAll();
+    expect(rawPersisted).toHaveLength(1);
+    expect(rawPersisted[0]!.envelope.id).toBe(localCreate.id);
+    expect(rawPersisted[0]!.state).toBe("in_flight");
 
-    const recoveredEngine = makeEngine(reopened, new MemoryTransport(relay));
-    for (const raw of reopened.unpushedEnvelopes()) {
-      recoveredEngine.enqueueUnpushed(raw as Envelope);
-    }
+    const recoveredEngine = makeEngine(reopened, new MemoryTransport(relay), {
+      outboxPersistence: reopenedOutbox,
+    });
+    expect(recoveredEngine.getOutboxEntries()[0]?.state).toBe("pending");
+    expect(titleOf(reopened, LOCAL_NODE)).toBe("crash window write");
     await recoveredEngine.sync();
 
     expect(relay.envelopeCount).toBe(1);
+    expect(reopenedOutbox.loadAll()).toHaveLength(0);
     expect(reopened.unpushedEnvelopeCount()).toBe(0);
     expect(reopened.database.prepare("SELECT COUNT(*) AS n FROM local_op_log").get()).toEqual({ n: 0 });
     expect(recoveredEngine.getOutboxCounts()).toEqual({ pending: 0, failed: 0, quarantined: 0 });
@@ -621,13 +648,15 @@ describe("real SIGKILL crash injection over file-backed SQLite stores", () => {
     const freshEngine = makeEngine(freshStore, new MemoryTransport(relay));
     await freshEngine.pull();
     expect(titleOf(freshStore, LOCAL_NODE)).toBe("crash window write");
+    reopenedOutbox.close();
     reopened.close();
     freshStore.close();
   });
 
-  it("R3/crash injection: SIGKILL in rebuild post-requeue push keeps local_op_log and rebuilt local echo on disk", async () => {
+  it("R3/crash injection: SIGKILL in rebuild post-requeue push keeps separate durable outbox and rebuilt local echo on disk", async () => {
     const dir = tempDir();
     const dbPath = join(dir, "rebuild.db");
+    const outboxPath = join(dir, "rebuild-outbox.db");
     const markerPath = join(dir, "killed-marker.txt");
     const base = baseLogEnvs();
     const baseWire = await seal(base);
@@ -637,6 +666,7 @@ describe("real SIGKILL crash injection over file-backed SQLite stores", () => {
       {
         mode: "rebuild-crash",
         dbPath,
+        outboxPath,
         markerPath,
         baseWire,
         localEnvelope: localEdit,
@@ -649,18 +679,22 @@ describe("real SIGKILL crash injection over file-backed SQLite stores", () => {
     expect(child.signal).toBe("SIGKILL");
 
     const reopened = Store.openFile(dbPath);
-    expect(reopened.unpushedEnvelopeCount()).toBe(1);
-    expect((reopened.unpushedEnvelopes()[0] as Envelope).id).toBe(localEdit.id);
-    expect(titleOf(reopened, BASE_NODE)).toBe("survives-rebuild-crash");
-    expect(titleOf(reopened, BASE_NODE_2)).toBe("Second base");
+    const reopenedOutbox = openOutboxDb(outboxPath);
+    const rows = reopenedOutbox.loadAll();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.envelope.id).toBe(localEdit.id);
 
     const relay = new MemoryRelay();
     relay.ingest(baseWire);
-    const engine = makeEngine(reopened, new MemoryTransport(relay));
-    for (const raw of reopened.unpushedEnvelopes()) engine.enqueueUnpushed(raw as Envelope);
+    const engine = makeEngine(reopened, new MemoryTransport(relay), {
+      outboxPersistence: reopenedOutbox,
+    });
+    expect(titleOf(reopened, BASE_NODE)).toBe("survives-rebuild-crash");
+    expect(titleOf(reopened, BASE_NODE_2)).toBe("Second base");
     await engine.sync();
 
-    expect(reopened.unpushedEnvelopeCount()).toBe(0);
+    expect(engine.getOutboxEntries()).toHaveLength(0);
+    expect(reopenedOutbox.loadAll()).toHaveLength(0);
     expect(relay.envelopes().filter((e) => e.id === localEdit.id)).toHaveLength(1);
 
     const freshStore = new Store();
@@ -668,6 +702,7 @@ describe("real SIGKILL crash injection over file-backed SQLite stores", () => {
     await freshEngine.pull();
     expect(titleOf(freshStore, BASE_NODE)).toBe("survives-rebuild-crash");
     expect(titleOf(freshStore, BASE_NODE_2)).toBe("Second base");
+    reopenedOutbox.close();
     reopened.close();
     freshStore.close();
   });

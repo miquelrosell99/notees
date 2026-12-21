@@ -11,7 +11,7 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
 
-import { MemoryRelay, MemoryTransport } from "@notees/sync";
+import { MemoryRelay, MemoryTransport, TransportError } from "@notees/sync";
 
 import { WorkspaceClient, type SyncActivityEntry } from "../src/core/workspace-client/index.js";
 import {
@@ -115,15 +115,22 @@ afterEach(() => {
 
 interface Gate {
   offline: boolean;
-  /** Empty the retry ladder so the first failure quarantines immediately. */
-  quarantineImmediately?: boolean;
+  /** Reject pushed chunks with deterministic HTTP 422 (outbox bisects and quarantines singletons). */
+  rejectValidation?: boolean;
 }
 
 async function createClient(relay: MemoryRelay, gate: Gate, storage: ActivityLogStorage): Promise<WorkspaceClient> {
   const transport = new MemoryTransport(relay, {
     hooks: {
-      beforeSendBatch: async () => {
-        if (gate.offline) throw new Error("transport offline (test gate)");
+      beforeSendBatch: async (wires) => {
+        if (gate.offline) throw new TransportError("network_error", "transport offline (test gate)", 0);
+        if (gate.rejectValidation && wires.length === 1) {
+          throw new TransportError("validation_failed", "relay 422 validation_failed (test gate)", 422);
+        }
+        if (gate.rejectValidation) {
+          // Force chunk isolation: reject every multi-envelope batch deterministically too.
+          throw new TransportError("validation_failed", "relay 422 validation_failed (test gate)", 422);
+        }
       },
     },
   });
@@ -132,7 +139,6 @@ async function createClient(relay: MemoryRelay, gate: Gate, storage: ActivityLog
     actorId: ACTOR,
     sqlJs: sqlModule,
     activityLog: createSyncActivityLog(storage, "ws-activity.json"),
-    ...(gate.quarantineImmediately ? { sync: { retryDelaysMs: [] } } : {}),
   });
   clients.push(client);
   return client;
@@ -178,23 +184,44 @@ describe("client journaling", () => {
     expect(row!.result).toBe("applied");
   });
 
-  it("an exhausted retry quarantines into the history with the error", async () => {
+  it("network push failures never quarantine into the history — they stay failed with retry scheduled", async () => {
     const relay = new MemoryRelay();
-    const gate: Gate & { quarantineImmediately: boolean } = { offline: false, quarantineImmediately: true };
+    const gate: Gate = { offline: false };
     const storage = memoryStorage();
     const client = await createClient(relay, gate, storage);
     await client.bootstrapWorkspace(WS);
-    await client.sync(); // seeds flush while open
+    await client.sync();
 
     gate.offline = true;
-    const pageId = await client.createObject({ isEmbedded: false, name: "Doomed Page" });
+    const pageId = await client.createObject({ isEmbedded: false, name: "Offline Retry Page" });
     await client.push().catch(() => {});
 
+    const status = client.status();
+    expect(status.quarantined).toBe(0);
+    expect(status.failed).toBeGreaterThanOrEqual(1);
+    const history = await client.syncActivity();
+    expect(history.find((item) => item.nodeId === pageId && item.result === "quarantined")).toBeUndefined();
+  });
+
+  it("a deterministic 4xx rejection quarantines into the history with the error", async () => {
+    const relay = new MemoryRelay();
+    const gate: Gate = { offline: false };
+    const storage = memoryStorage();
+    const client = await createClient(relay, gate, storage);
+    await client.bootstrapWorkspace(WS);
+    await client.sync();
+
+    gate.rejectValidation = true;
+    const pageId = await client.createObject({ isEmbedded: false, name: "Rejected Page" });
+    await client.push();
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(client.status().quarantined).toBe(1);
     const history = await client.syncActivity();
     const row = history.find((item) => item.nodeId === pageId);
     expect(row).toBeDefined();
     expect(row!.result).toBe("quarantined");
-    expect(row!.lastError).toContain("transport offline");
+    expect(row!.lastError).toContain("validation_failed");
   });
 
   it("clearSyncActivity empties the durable history", async () => {

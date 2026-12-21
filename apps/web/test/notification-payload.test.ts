@@ -43,6 +43,8 @@ async function seedClient(transport = new MemoryTransport(new MemoryRelay())): P
   });
   clients.push(client);
   await client.bootstrapWorkspace(WS);
+  // Flush the post-sync client-seed batch so burst tests measure only their own writes.
+  await client.sync();
   return client;
 }
 
@@ -124,8 +126,11 @@ describe("notification payload shapes", () => {
         await client.createObject({ contentAst: [{ type: "text", text: `Burst ${index}` }] });
       }
       expect(sendSpy).toHaveBeenCalledTimes(0);
-      await vi.advanceTimersByTimeAsync(50);
+      await vi.advanceTimersByTimeAsync(25);
+      // Deterministic flush barrier awaits the coalesced push flight to completion.
+      await client.push();
       expect(sendSpy).toHaveBeenCalledTimes(1);
+      expect(sendSpy.mock.calls[0]![0]).toHaveLength(10);
     } finally {
       vi.useRealTimers();
     }

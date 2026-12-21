@@ -132,10 +132,28 @@ Future<void> runPeriodicSync({
   required SyncV2Service syncService,
   required PendingAssetService pendingAssets,
 }) async {
-  await queue.process();
-  await syncService.flush();
-  await pendingAssets.drain(background: true);
-  await syncService.pull();
+  // Independent outcomes: a failure in one step never suppresses the pull
+  // or asset drain. Order preserved: offline queue → flush → asset drain → pull.
+  try {
+    await queue.process();
+  } on Object catch (e) {
+    debugPrint('Background sync: offline queue process failed: $e');
+  }
+  try {
+    await syncService.flushDetailed();
+  } on Object catch (e) {
+    debugPrint('Background sync: outbox flush failed: $e');
+  }
+  try {
+    await pendingAssets.drain(background: true);
+  } on Object catch (e) {
+    debugPrint('Background sync: pending asset drain failed: $e');
+  }
+  try {
+    await syncService.pull();
+  } on Object catch (e) {
+    debugPrint('Background sync: pull failed: $e');
+  }
 }
 
 /// Fetches open tasks with future due dates and re-schedules local reminders.

@@ -198,6 +198,52 @@ describe("workflow evaluator (client port) — parity with the retired server pr
     });
   });
 
+  it("records only relay-acknowledged action envelope ids when writeActions returns a partial savedIds subset", async () => {
+    const h = makeHarness();
+    seedSchemas(h);
+    const baseRule = paperRule();
+    h.rules = [{ ...baseRule, actions: [...baseRule.actions, ...baseRule.actions] }];
+
+    const capturedRuns: WorkflowRunRecord[] = [];
+    const writtenEnvelopes: Envelope[] = [];
+    const evaluator = new WorkflowEvaluator({
+      workspaceId: WS,
+      database: h.store.database,
+      rules: async () => h.rules,
+      writeActions: async (envelopes) => {
+        writtenEnvelopes.push(...envelopes);
+        // Simulate partial relay ack: only the first action envelope id acknowledged.
+        return { savedIds: envelopes.slice(0, 1).map((e) => e.id) };
+      },
+      makeEnvelope: (input) =>
+        makeEnv(input.opType, input.payload, {
+          affectedNodeIds: input.affectedNodeIds,
+          client: RULES_ENGINE_CLIENT,
+        }),
+      recordRun: (run) => {
+        capturedRuns.push(run);
+      },
+    });
+
+    const nodeId = "0192a000-0000-7000-8000-0000000000f9";
+    const create = makeEnv("object.create", {
+      objectId: nodeId,
+      isEmbedded: false,
+      contentAst: [{ type: "text", text: "Partially acked paper" }],
+      classIds: [PAPER],
+    });
+    h.store.apply(create);
+    await evaluator.evaluate([create]);
+
+    expect(writtenEnvelopes).toHaveLength(2);
+    expect(capturedRuns).toHaveLength(1);
+    expect(capturedRuns[0]!.outcome).toBe("actions_written");
+    expect(capturedRuns[0]!.actionsWritten).toEqual([
+      { opType: "property.set", envelopeId: writtenEnvelopes[0]!.id },
+    ]);
+    expect(capturedRuns[0]!.actionsWritten.map((a) => a.envelopeId)).not.toContain(writtenEnvelopes[1]!.id);
+  });
+
   it("criteria non-match → nothing written and no run row", async () => {
     const h = makeHarness();
     seedSchemas(h);
