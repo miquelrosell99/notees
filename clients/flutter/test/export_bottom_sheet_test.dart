@@ -41,6 +41,21 @@ class _FakeExportService extends ExportService {
       mimeType: 'text/html',
     );
   }
+
+  @override
+  Future<ExportedDocument> exportLatex(
+    String rootId, {
+    ExportOptions options = const ExportOptions(),
+    bool includeChildPages = true,
+  }) async {
+    lastOptions = options;
+    lastIncludeChildPages = includeChildPages;
+    return const ExportedDocument(
+      text: r'\documentclass{article}',
+      filename: 'page.tex',
+      mimeType: 'application/x-latex',
+    );
+  }
 }
 
 void main() {
@@ -80,5 +95,23 @@ void main() {
     expect(shared?.filename, 'page.html');
     expect(shared?.mimeType, 'text/html');
     expect(shared?.text, '<h1>HTML preview</h1>');
+
+    await tester.ensureVisible(find.byKey(const ValueKey('export-format')));
+    await tester.tap(find.byKey(const ValueKey('export-format')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('LaTeX').last);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const ValueKey('export-layout')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Academic (two columns)').last);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(service.lastOptions?.layout, 'academic');
+    expect(find.text(r'\documentclass{article}'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('export-share')));
+    await tester.tap(find.byKey(const ValueKey('export-share')));
+    await tester.pumpAndSettle();
+    expect(shared?.filename, 'page.tex');
+    expect(shared?.mimeType, 'application/x-latex');
+    expect(shared?.text, r'\documentclass{article}');
   });
 }

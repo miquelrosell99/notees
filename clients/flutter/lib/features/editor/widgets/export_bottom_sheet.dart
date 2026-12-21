@@ -67,6 +67,7 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
   var _includeEmbedded = false;
   var _hideEmptyProperties = true;
   var _showTypeLabels = false;
+  var _layout = 'notes';
   var _loading = true;
   var _exporting = false;
   String? _error;
@@ -88,10 +89,16 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
     includeEmbedded: _includeEmbedded,
     hideEmptyProperties: _hideEmptyProperties,
     showTypeLabels: _showTypeLabels,
+    layout: _layout,
   );
 
   Future<ExportedDocument> _exportSelected() => switch (_format) {
     'html' => _service.exportHtml(
+      widget.nodeUuid,
+      options: _options,
+      includeChildPages: _includeChildPages,
+    ),
+    'latex' => _service.exportLatex(
       widget.nodeUuid,
       options: _options,
       includeChildPages: _includeChildPages,
@@ -207,6 +214,7 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
               items: const [
                 DropdownMenuItem(value: 'markdown', child: Text('Markdown')),
                 DropdownMenuItem(value: 'html', child: Text('HTML')),
+                DropdownMenuItem(value: 'latex', child: Text('LaTeX')),
                 DropdownMenuItem(value: 'json', child: Text('JSON archive')),
               ],
               onChanged: _exporting
@@ -216,6 +224,28 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
                       _schedulePreview();
                     },
             ),
+            if (_format == 'latex') ...[
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                key: const ValueKey('export-layout'),
+                initialValue: _layout,
+                decoration: const InputDecoration(labelText: 'Layout'),
+                items: const [
+                  DropdownMenuItem(value: 'notes', child: Text('Notes')),
+                  DropdownMenuItem(value: 'essay', child: Text('Essay')),
+                  DropdownMenuItem(
+                    value: 'academic',
+                    child: Text('Academic (two columns)'),
+                  ),
+                ],
+                onChanged: _exporting
+                    ? null
+                    : (value) {
+                        setState(() => _layout = value ?? 'notes');
+                        _schedulePreview();
+                      },
+              ),
+            ],
             const SizedBox(height: 12),
             FleetCard(
               child: ExpansionTile(

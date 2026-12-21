@@ -1093,3 +1093,26 @@ overlay/widget behavior still needs an Android device pass.
   show the preview and actions without clipping or settled wide-mode bars.
 - Batch/zip, PDF, DOCX, LaTeX, and broader import/export remain open in the
   parity register.
+
+## LaTeX export continuation
+
+- LaTeX joins the native Export sheet with Notes/Essay one-column and Academic
+  two-column article layouts. The complete web-compatible preamble and
+  serializer preserve escaped rich text and marks, safe hyperlinks, property
+  rows and qualifiers, nested outlines, embeds, asset placeholders, and
+  verbatim query/whiteboard payloads. A deduplicated bibliography covers root,
+  embedded, and outlined sources with citekeys, publication years, and text or
+  linked authors.
+- Golden regressions cover single-pass escaping, fixed mark nesting, verbatim
+  math, Academic class selection, linked-author fallback, and embed/outline
+  source deduplication. The real-graph and sheet regressions cover full
+  document delivery, options, layout propagation, and native file metadata.
+- The strict real Inbox walk selects LaTeX and Academic layout, reviews
+  390/768/1440 captures, and proves the shared `.tex` file is byte-identical to
+  the preview before repeating JSON export. It finishes with
+  `stepFailed=false`. Reviewed
+  `captures/after-latex-export/27-export-latex{,-tablet,-wide}.png` show the
+  controls and preview without clipping or settled wide-mode bars. No local
+  LaTeX compiler was available for an additional compilation check.
+- Batch/zip, PDF, DOCX, and broader import/export remain open in the parity
+  register.

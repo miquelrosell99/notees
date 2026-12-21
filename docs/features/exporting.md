@@ -33,10 +33,12 @@ The workspace switcher's Export entry opens a small dialog: optional "Include as
 ## Flutter document and archive export
 
 The Flutter editor's page-options menu includes **Export**. A native sheet
-selects Markdown, HTML, or JSON archive. Markdown and HTML expose child-page,
-embed, empty-property, and class-label options. The live preview is the exact
-text copied or shared. **Copy** uses the clipboard; **Share file** sends the
-real document through the operating system's share sheet.
+selects Markdown, HTML, LaTeX, or JSON archive. Markdown, HTML, and LaTeX
+expose child-page, embed, empty-property, and class-label options. LaTeX also
+offers Notes/Essay one-column and Academic two-column layouts. The live
+preview is the exact text copied or shared. **Copy** uses the clipboard;
+**Share file** sends the real document through the operating system's share
+sheet.
 
 Markdown and HTML use one resolved document projection over fresh local reads:
 inline blocks and child pages in structural order, effective properties and
@@ -47,9 +49,16 @@ Markdown uses YAML frontmatter, nested bullets, child-page sections, escaping,
 and thematic breaks between subtrees. HTML is one standalone, print-friendly
 document with inlined styling and no external resources.
 
+LaTeX writes one complete, compilable article with the portable web-compatible
+preamble, escaped rich text and property rows, safe hyperlinks, nested
+outlines, embeds, asset placeholders, and verbatim query/whiteboard payloads.
+Its bibliography walks root, embedded, and outlined source nodes once each,
+using citekeys, publication years, and text authors with linked-author
+fallback.
+
 JSON archive writes one versioned `notees-json-archive` document with raw
 `contentAst`, class memberships, typed property values and metadata, ordered
 children, wire node fields, and mention/embed/class/typed-link/asset/property
 edges. Its subtree includes embedded blocks and every direct child id. Asset
-bytes and batch/zip delivery, PDF, DOCX, LaTeX, and broader imports remain
-separate slices.
+bytes and batch/zip delivery, PDF, DOCX, and broader imports remain separate
+slices.

@@ -7,6 +7,7 @@ import '../../data/repositories/node_cache_repository.dart';
 import 'export_document.dart';
 import 'export_html.dart';
 import 'export_json_archive.dart';
+import 'export_latex.dart';
 import 'export_markdown.dart';
 
 class ExportedDocument {
@@ -80,6 +81,30 @@ class ExportService {
       text: content,
       filename: _exportFilename(title, rootId, 'html'),
       mimeType: 'text/html',
+    );
+  }
+
+  Future<ExportedDocument> exportLatex(
+    String rootId, {
+    ExportOptions options = const ExportOptions(),
+    bool includeChildPages = true,
+  }) async {
+    final surface = await _gatherSurface([rootId], options.includeEmbedded);
+    final root = _toExportNode(surface, rootId);
+    if (root == null) throw StateError('exportLatex: node not found');
+    final content = renderExportDocumentToLatex(
+      buildExportDocument(
+        root,
+        _makeContext(surface, options, includeChildPages),
+        options,
+      ),
+      options,
+    );
+    final title = root.name?.trim() ?? '';
+    return ExportedDocument(
+      text: content,
+      filename: _exportFilename(title, rootId, 'tex'),
+      mimeType: 'application/x-latex',
     );
   }
 

@@ -1949,6 +1949,43 @@ Future<void> main() async {
           );
           await tester.tap(find.byKey(const ValueKey('export-format')));
           await tester.pump(const Duration(milliseconds: 250));
+          await tester.tap(find.text('LaTeX').last);
+          await tester.pump(const Duration(milliseconds: 450));
+          await tester.tap(find.byKey(const ValueKey('export-layout')));
+          await tester.pump(const Duration(milliseconds: 250));
+          await tester.tap(find.text('Academic (two columns)').last);
+          await tester.pump(const Duration(milliseconds: 450));
+          await captureAt('27-export-latex', '390x844');
+          await captureAt('27-export-latex-tablet', '768x1024');
+          await captureAt('27-export-latex-wide', '1440x900');
+          final latexPreview = tester
+              .widget<TextField>(find.byKey(const ValueKey('export-preview')))
+              .controller!
+              .text;
+          expect(
+            latexPreview,
+            contains(r'\documentclass[11pt,twocolumn]{article}'),
+          );
+          expect(latexPreview, contains(r'\section*{Inbox}'));
+          await Scrollable.ensureVisible(
+            tester.element(find.byKey(const ValueKey('export-share'))),
+            alignment: 0.15,
+          );
+          await tester.tap(find.byKey(const ValueKey('export-share')));
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(sharePlatform.params, hasLength(2));
+          final sharedLatex = sharePlatform.params.last;
+          expect(sharedLatex.fileNameOverrides?.single, endsWith('.tex'));
+          final latexBytes = await File(
+            sharedLatex.files!.single.path,
+          ).readAsString();
+          expect(latexBytes, latexPreview);
+          await Scrollable.ensureVisible(
+            tester.element(find.byKey(const ValueKey('export-format'))),
+            alignment: 0.1,
+          );
+          await tester.tap(find.byKey(const ValueKey('export-format')));
+          await tester.pump(const Duration(milliseconds: 250));
           await tester.tap(find.text('JSON archive').last);
           await tester.pump(const Duration(milliseconds: 450));
           await captureAt('27-export-json', '390x844');
@@ -1966,7 +2003,7 @@ Future<void> main() async {
           );
           await tester.tap(find.byKey(const ValueKey('export-share')));
           await tester.pump(const Duration(milliseconds: 500));
-          expect(sharePlatform.params, hasLength(2));
+          expect(sharePlatform.params, hasLength(3));
           final sharedJson = sharePlatform.params.last;
           expect(sharedJson.fileNameOverrides?.single, endsWith('.json'));
           final archiveBytes = await File(

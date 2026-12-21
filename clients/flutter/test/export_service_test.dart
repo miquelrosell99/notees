@@ -243,6 +243,35 @@ void main() {
     expect(exported.text, isNot(contains('<a href="javascript:')));
   });
 
+  test('exports complete LaTeX from the resolved document', () async {
+    final exported = await service.exportLatex(
+      rootId,
+      options: const ExportOptions(
+        includeEmbedded: true,
+        showTypeLabels: true,
+        layout: 'academic',
+      ),
+    );
+    expect(exported.filename, endsWith('.tex'));
+    expect(exported.mimeType, 'application/x-latex');
+    expect(
+      exported.text,
+      startsWith(r'\documentclass[11pt,twocolumn]{article}'),
+    );
+    expect(exported.text, contains(r'\paragraph*{classNames} Research class'));
+    expect(exported.text, contains(r'\paragraph*{Status} Beta'));
+    expect(exported.text, contains(r'\subsection*{External \& Name}'));
+    expect(exported.text, contains(r'\href{https://example.com}{safe}'));
+    expect(exported.text, contains(r'\texttt{return 1;}'));
+    expect(exported.text, contains('Asset: \\texttt{$assetId}'));
+    expect(exported.text, contains(r'\begin{verbatim}'));
+    expect(exported.text, contains(r'\section*{Outline}'));
+    expect(exported.text, contains(r'\item \textbf{Body}'));
+    expect(exported.text, isNot(contains(r'\item Carrier body')));
+    expect(exported.text, isNot(contains(r'\href{javascript:')));
+    expect(exported.text, endsWith('\\end{document}\n'));
+  });
+
   test(
     'exports the versioned JSON archive with raw graph data and edges',
     () async {
