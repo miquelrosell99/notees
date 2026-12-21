@@ -2425,8 +2425,8 @@ async function backlinks(ctx: CommandContext, id: string): Promise<void> {
 }
 
 /** Upload bytes (optionally attaching to a node) — returns the CAS asset id, no output. */
-async function uploadAsset(ctx: CommandContext, filePath: string, objectId?: string): Promise<string> {
-  return uploadAssetFile(ctx.client, await ctx.local(), filePath, objectId);
+async function uploadAsset(ctx: CommandContext, filePath: string, objectId?: string, mime?: string): Promise<string> {
+  return uploadAssetFile(ctx.client, await ctx.local(), filePath, objectId, ...(mime !== undefined ? [{ declaredMime: mime }] as const : []));
 }
 
 /**
@@ -2443,10 +2443,14 @@ async function assetAdd(ctx: CommandContext, inputs: string[], options: {
   object?: string;
   jobs?: string;
   stopOnError?: boolean;
+  mime?: string;
 }): Promise<void> {
   if (inputs.length === 0) failUsage("asset add requires at least one file or directory");
   const jobs = Number.parseInt(options.jobs ?? "8", 10);
   if (!Number.isInteger(jobs) || jobs < 1 || jobs > 32) failUsage("--jobs must be an integer between 1 and 32");
+  if (options.mime !== undefined && (!/^[-+.\w]+\/[-+.\w]+$/.test(options.mime) || options.mime.length > 200)) {
+    failUsage(`--mime expects a type/subtype mime string (got ${JSON.stringify(options.mime)})`);
+  }
 
   const { files, failures } = expandAssetInputs(inputs);
   if (files.length === 0 && failures.length === 0) {
@@ -2470,7 +2474,7 @@ async function assetAdd(ctx: CommandContext, inputs: string[], options: {
           continue;
         }
         try {
-          const assetId = await uploadAsset(ctx, file, objectId);
+          const assetId = await uploadAsset(ctx, file, objectId, options.mime);
           uploaded.push({ index, file, assetId });
         } catch (error) {
           failures.push({ file, error: error instanceof Error ? error.message : String(error) });
@@ -2854,7 +2858,7 @@ async function runWordServe(command: Command, options: { port?: string; restart?
 }
 
 /** CLI release version — aligned with the server release train. */
-export const CLI_VERSION = "4.7.5";
+export const CLI_VERSION = "4.7.6";
 
 /** "3.0.0-m1" → [3, 0] (major, minor) for the drift comparison. */
 function versionMajorMinor(version: string): [number, number] {
@@ -7753,7 +7757,8 @@ function buildProgram(): Command {
     .option("--object <id>", "attach every uploaded asset to this node")
     .option("--jobs <n>", "upload concurrency 1–32 (default 8)", "8")
     .option("--stop-on-error", "abort the remaining files on the first failure", false)
-    .action(async (paths: string[], options: { object?: string; jobs?: string; stopOnError?: boolean }, command: Command) => {
+    .option("--mime <type/subtype>", "declare the uploaded mime explicitly (overrides sniffing + extension fallback; uploads are never refused on type — unknown files ride application/octet-stream)")
+    .action(async (paths: string[], options: { object?: string; jobs?: string; stopOnError?: boolean; mime?: string }, command: Command) => {
       await assetAdd(ctxOf(command), paths, options);
     });
   asset

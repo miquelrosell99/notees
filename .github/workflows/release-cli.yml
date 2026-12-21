@@ -11,6 +11,9 @@ name: release-cli
 # artifact smoke below plus the cli.mjs.sha256 consumers verify).
 
 on:
+  # Tag pushes are the primary trigger; workflow_dispatch lets an operator cut a
+  # release against any existing tag ref when the tag event does not fire.
+  workflow_dispatch:
   push:
     tags: ["cli-v*"]
 

@@ -5957,7 +5957,11 @@ describe("asset bulk add / attach / list", () => {
   it("asset add collects per-item failures (exit 1); --stop-on-error skips the rest", async () => {
     const h = harness;
     const good1 = writeFile(h.dataDir, "bulk-mix/ok-1.png", PNG_A);
+    // Unknown types are NOT failures anymore (default-allow rides
+    // application/octet-stream) — an unreadable file is the mid-batch
+    // failure this test exercises.
     const bad = writeFile(h.dataDir, "bulk-mix/bad.bin", OPAQUE_BIN);
+    chmodSync(bad, 0o000);
     const good2 = writeFile(h.dataDir, "bulk-mix/ok-2.png", PNG_B);
 
     expect(await h.runCli("--json", "asset", "add", good1, bad, good2)).toBe(EXIT.domain);
@@ -5968,7 +5972,7 @@ describe("asset bulk add / attach / list", () => {
     expect(report.added).toBe(2);
     expect(report.failures).toHaveLength(1);
     expect(report.failures[0]!.file).toBe(bad);
-    expect(report.failures[0]!.error).toContain("unsupported file type");
+    expect(report.failures[0]!.error).toContain("cannot read");
 
     // --stop-on-error --jobs 1: the bad item aborts the remaining ones.
     expect(
@@ -5980,9 +5984,10 @@ describe("asset bulk add / attach / list", () => {
     };
     expect(stopped.added).toBe(0);
     expect(stopped.failures).toHaveLength(3);
-    expect(stopped.failures[0]!.error).toContain("unsupported file type");
+    expect(stopped.failures[0]!.error).toContain("cannot read");
     expect(stopped.failures[1]!.error).toBe("skipped (--stop-on-error)");
     expect(stopped.failures[2]!.error).toBe("skipped (--stop-on-error)");
+    chmodSync(bad, 0o644);
   });
 
   it("asset add validates --jobs and requires at least one path", async () => {
@@ -6122,6 +6127,32 @@ describe("asset bulk add / attach / list", () => {
     expect(await h.runCli("--json", "asset", "add", memo)).toBe(EXIT.ok);
     const report = JSON.parse(h.io.stdoutText) as { added: number };
     expect(report.added).toBe(1);
+  });
+
+  it("asset add never refuses on type: unknown bytes ride application/octet-stream", async () => {
+    const h = harness;
+    // Random bytes under an extension the sniffer does not know — the old
+    // whitelist refused this; the default-allow policy uploads it honestly.
+    const odd = writeFile(h.dataDir, "bulk-odd/model.frobnicate", Buffer.from([0x00, 0x61, 0x62, 0x63, 0x00, 0x01]));
+    expect(await h.runCli("--json", "asset", "add", odd)).toBe(EXIT.ok);
+    const report = JSON.parse(h.io.stdoutText) as { added: number; assetId: string };
+    expect(report.added).toBe(1);
+    expect(await h.runCli("--json", "asset", "list")).toBe(EXIT.ok);
+    const listing = JSON.parse(h.io.stdoutText) as { assets: Array<{ assetId: string; mimeType: string }> };
+    expect(listing.assets.find((a) => a.assetId === report.assetId)?.mimeType).toBe("application/octet-stream");
+  });
+
+  it("asset add --mime declares the type explicitly (validated type/subtype)", async () => {
+    const h = harness;
+    const odd = writeFile(h.dataDir, "bulk-mime/data.frobnicate", Buffer.from([0x11, 0x22, 0x33]));
+    expect(await h.runCli("--json", "asset", "add", "--mime", "application/x-frobnicate", odd)).toBe(EXIT.ok);
+    const report = JSON.parse(h.io.stdoutText) as { added: number; assetId: string };
+    expect(await h.runCli("--json", "asset", "list")).toBe(EXIT.ok);
+    const listing = JSON.parse(h.io.stdoutText) as { assets: Array<{ assetId: string; mimeType: string }> };
+    expect(listing.assets.find((a) => a.assetId === report.assetId)?.mimeType).toBe("application/x-frobnicate");
+    // Malformed mime is a usage error before any upload.
+    const bad = writeFile(h.dataDir, "bulk-mime/bad.frobnicate", Buffer.from([0x11]));
+    expect(await h.runCli("asset", "add", "--mime", "not-a-mime", bad)).toBe(EXIT.usage);
   });
 
   // PENDING on the vendor bump: GET /api/assets (the workspace asset index)

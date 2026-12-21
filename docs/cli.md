@@ -210,6 +210,8 @@ The same surface is scriptable: `notees shell` gains `unsetProperty`, `propertyS
 
 ```console
 $ notees asset add ./kuhn.pdf --object 01a0dd78-cd48-73d5-87d6-8f650e8d7487
+
+Uploads never refuse on file type: magic bytes are sniffed for the known formats (jpeg/png/webp/wav/pdf/epub/mpeg/ogg/flac/mp4), a broad extension map covers the common office/archive/text types, and anything unknown rides `application/octet-stream` (the server trusts the declared mime on sealed uploads and uses it only for the document/media size cap). `notees asset add --mime <type/subtype>` declares the type explicitly when you want a specific one.
 01a0dd79-76a0-7733-a630-7a7b9a4b96c4
 
 $ notees asset get 01a0dd79-76a0-7733-a630-7a7b9a4b96c4 --output ./kuhn-back.pdf

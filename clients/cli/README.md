@@ -124,7 +124,7 @@ The runner persists cursors, mappings, converted queues, and rejected inputs ato
 | `config` | per-profile default server / workspace | `set`, `get`, `list` |
 | `ops` | the operation catalog (or one op's shape) | `[opType]` |
 | `backlinks` | list backlinks to an object | — |
-| `asset` | bulk upload / attach / detach / list / download files | `add <path…> --object --jobs`, `attach --object`, `detach --object`, `list --object --limit`, `get --output` |
+| `asset` | bulk upload / attach / detach / list / download files | `add <path…> --object --jobs --mime` (uploads never refuse on type — unknown files ride `application/octet-stream`), `attach --object`, `detach --object`, `list --object --limit`, `get --output` |
 | `mcp` | MCP server for agents (`serve` — stdio JSON-RPC, private per-process store, dry_run on every mutating tool) | `serve` |
 | `mcp` | MCP server for agents (`serve` — stdio JSON-RPC, private per-process store, `dry_run` on every mutating tool) | `serve` |
 | `sync` | sync the local store with the relay (push the unpushed backlog, pull catch-up) | (bare), `status` |

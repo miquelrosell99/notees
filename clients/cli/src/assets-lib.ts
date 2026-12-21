@@ -63,14 +63,71 @@ export async function assertObjectExists(local: LocalWorkspace, objectId: string
   await local.getObject(objectId);
 }
 
+/**
+ * Extension fallback for the mime sniffer — common types get honest
+ * metadata, anything else rides `application/octet-stream` (the upload is
+ * never refused on type: the server trusts the declared mime for sealed
+ * uploads and only uses it for the document/media size cap).
+ */
 const EXTENSION_MIME: Record<string, string> = {
   ".aac": "audio/aac",
   ".flac": "audio/flac",
   ".m4a": "audio/mp4",
   ".ogg": "audio/ogg",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".opus": "audio/opus",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mkv": "video/x-matroska",
+  ".mov": "video/quicktime",
+  ".avi": "video/x-msvideo",
+  ".gif": "image/gif",
+  ".bmp": "image/bmp",
+  ".tiff": "image/tiff",
+  ".svg": "image/svg+xml",
+  ".heic": "image/heic",
+  ".txt": "text/plain",
+  ".md": "text/markdown",
+  ".csv": "text/csv",
+  ".json": "application/json",
+  ".html": "text/html",
+  ".htm": "text/html",
+  ".xml": "application/xml",
+  ".tex": "application/x-latex",
+  ".rtf": "application/rtf",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".odt": "application/vnd.oasis.opendocument.text",
+  ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+  ".odp": "application/vnd.oasis.opendocument.presentation",
+  ".zip": "application/zip",
+  ".gz": "application/gzip",
+  ".tar": "application/x-tar",
+  ".7z": "application/x-7z-compressed",
+  ".rar": "application/vnd.rar",
+  ".pdf": "application/pdf",
+  ".epub": "application/epub+zip",
+  ".sqlite": "application/vnd.sqlite3",
+  ".db": "application/vnd.sqlite3",
 };
 
-function assetMimeType(bytes: Uint8Array, filePath: string): string | null {
+/**
+ * Resolve the declared mime: magic bytes first (honest types for the
+ * formats the sniffer knows), extension second, and for anything unknown
+ * `application/octet-stream` — uploads are never refused on type (the
+ * whitelist was a CLI-side decision; the server trusts the declared type
+ * on sealed uploads). Pass `declaredMime` to override both (validated
+ * `type/subtype`, ≤200 chars to respect the server field cap).
+ */
+function assetMimeType(bytes: Uint8Array, filePath: string, declaredMime?: string): string {
+  if (declaredMime !== undefined) {
+    if (!/^[-+.\w]+\/[-+.\w]+$/.test(declaredMime) || declaredMime.length > 200) {
+      throw new CliError(EXIT.usage, `--mime expects a type/subtype mime string (got ${JSON.stringify(declaredMime)})`);
+    }
+    return declaredMime;
+  }
   const ascii = (offset: number, length: number): string => Buffer.from(bytes.slice(offset, offset + length)).toString("latin1");
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
   if (bytes.length >= 8 && bytes[0] === 0x89 && ascii(1, 3) === "PNG") return "image/png";
@@ -89,7 +146,7 @@ function assetMimeType(bytes: Uint8Array, filePath: string): string | null {
   if (ascii(0, 4) === "OggS") return "audio/ogg";
   if (ascii(0, 4) === "fLaC") return "audio/flac";
   if (ascii(4, 4) === "ftyp") return "audio/mp4";
-  return EXTENSION_MIME[extname(filePath).toLowerCase()] ?? null;
+  return EXTENSION_MIME[extname(filePath).toLowerCase()] ?? "application/octet-stream";
 }
 
 export interface UploadedAsset {
@@ -123,6 +180,7 @@ export async function uploadAssetFile(
   local: LocalWorkspace,
   filePath: string,
   objectId?: string,
+  options: { declaredMime?: string } = {},
 ): Promise<string> {
   let bytes: Buffer;
   try {
@@ -130,13 +188,7 @@ export async function uploadAssetFile(
   } catch (error) {
     throw new CliError(EXIT.usage, `cannot read ${filePath}: ${error instanceof Error ? error.message : String(error)}`);
   }
-  const mimeType = assetMimeType(bytes, filePath);
-  if (mimeType === null) {
-    throw new CliError(
-      EXIT.domain,
-      "unsupported file type (sniffed: not jpeg/png/webp/pdf/epub/audio; extension fallback: none of aac/m4a/ogg/flac)",
-    );
-  }
+  const mimeType = assetMimeType(bytes, filePath, options.declaredMime);
   const uploaded = await uploadAssetBytes(client, local, bytes, mimeType, basename(filePath));
   if (objectId !== undefined) {
     await local.submit("asset.attach", {
