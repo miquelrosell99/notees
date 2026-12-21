@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart' as share_plus;
 import 'confidential_share_section.dart';
 import '../../../data/repositories/node_repository.dart';
 import '../../../data/repositories/share_repository.dart';
+import '../../../domain/services/live_share_publisher.dart';
 import '../../../domain/services/share_publisher.dart';
 import '../../../shared/widgets/bottom_sheet_drag_handle.dart';
 import '../../../shared/widgets/fleet_card.dart';
@@ -43,6 +44,7 @@ class _SharesBottomSheetState extends State<SharesBottomSheet> {
   bool _loading = true;
   bool _busy = false;
   String? _error;
+  String _linkMode = 'snapshot';
   String _expiresIn = 'never';
 
   @override
@@ -116,26 +118,40 @@ class _SharesBottomSheetState extends State<SharesBottomSheet> {
         throw StateError('Open a workspace before publishing');
       }
       final repository = NodeRepository(dio: auth.dio!, syncService: sync);
-      final content = await repository.fetchPageContent(widget.nodeUuid);
-      final sourceRevision = await sync.sourceRevision(workspaceId);
-      final sealedAt = DateTime.now().millisecondsSinceEpoch;
-      final sealed = await sealShareSnapshot(
-        workspaceId: workspaceId,
-        nodeId: widget.nodeUuid,
-        sourceRevision: sourceRevision,
-        sealedAt: sealedAt,
-        html: renderShareSnapshotHtml(content.node),
-      );
       final repositoryShares = ShareRepository(dio: auth.dio!);
-      final share = await repositoryShares.createSealedSnapshot(
-        nodeId: widget.nodeUuid,
-        artifact: sealed.artifact,
-        sourceRevision: sourceRevision,
-        sealedAt: sealedAt,
-        expiresAt: _expiryTimestamp(),
-        maxAccesses: _maxAccesses(),
-      );
-      final url = repositoryShares.fullShareUrl(share, sealed.key);
+      final Share share;
+      final String url;
+      if (_linkMode == 'live') {
+        final publication = await publishLiveShare(
+          sync: sync,
+          repository: repository,
+          nodeUuid: widget.nodeUuid,
+          expiresAt: _expiryTimestamp(),
+          maxAccesses: _maxAccesses(),
+        );
+        share = publication.share;
+        url = publication.url;
+      } else {
+        final content = await repository.fetchPageContent(widget.nodeUuid);
+        final sourceRevision = await sync.sourceRevision(workspaceId);
+        final sealedAt = DateTime.now().millisecondsSinceEpoch;
+        final sealed = await sealShareSnapshot(
+          workspaceId: workspaceId,
+          nodeId: widget.nodeUuid,
+          sourceRevision: sourceRevision,
+          sealedAt: sealedAt,
+          html: renderShareSnapshotHtml(content.node),
+        );
+        share = await repositoryShares.createSealedSnapshot(
+          nodeId: widget.nodeUuid,
+          artifact: sealed.artifact,
+          sourceRevision: sourceRevision,
+          sealedAt: sealedAt,
+          expiresAt: _expiryTimestamp(),
+          maxAccesses: _maxAccesses(),
+        );
+        url = repositoryShares.fullShareUrl(share, sealed.key);
+      }
       if (!mounted) return;
       setState(() => _sessionUrls[share.id] = url);
       await _loadShares();
@@ -209,7 +225,7 @@ class _SharesBottomSheetState extends State<SharesBottomSheet> {
               children: [
                 Expanded(
                   child: Text(
-                    'Share public snapshot',
+                    'Share public link',
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
@@ -224,7 +240,9 @@ class _SharesBottomSheetState extends State<SharesBottomSheet> {
             ),
             const SizedBox(height: 8),
             Text(
-              'A static, read-only copy sealed on this device. The key travels only in the link fragment; the server stores ciphertext and a token digest.',
+              _linkMode == 'live'
+                  ? 'A read-only subtree stream sealed on this device. The key travels only in the link fragment; updates reach anyone holding the live link.'
+                  : 'A static, read-only copy sealed on this device. The key travels only in the link fragment; the server stores ciphertext and a token digest.',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
@@ -236,6 +254,27 @@ class _SharesBottomSheetState extends State<SharesBottomSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    DropdownButtonFormField<String>(
+                      key: const ValueKey('public-link-mode'),
+                      initialValue: _linkMode,
+                      decoration: const InputDecoration(labelText: 'Link type'),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'snapshot',
+                          child: Text('Snapshot'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'live',
+                          child: Text('Live'),
+                        ),
+                      ],
+                      onChanged: _busy
+                          ? null
+                          : (value) => setState(
+                              () => _linkMode = value ?? 'snapshot',
+                            ),
+                    ),
+                    const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
                       initialValue: _expiresIn,
                       decoration: const InputDecoration(
@@ -276,7 +315,13 @@ class _SharesBottomSheetState extends State<SharesBottomSheet> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : Icon(MdiIcons.shareVariant),
-                      label: Text(_busy ? 'Working…' : 'Create and share link'),
+                      label: Text(
+                        _busy
+                            ? 'Working…'
+                            : _linkMode == 'live'
+                            ? 'Create and share live link'
+                            : 'Create and share link',
+                      ),
                     ),
                   ],
                 ),
@@ -446,7 +491,9 @@ class _ShareRow extends StatelessWidget {
           Text(
             url ??
                 (share.active
-                    ? 'Sealed snapshot · full URL available only when minted'
+                    ? share.mode == 'live'
+                          ? 'Live E2EE link · streams subtree updates'
+                          : 'Sealed snapshot · full URL available only when minted'
                     : 'This link no longer resolves'),
             maxLines: url == null ? 2 : 3,
             overflow: TextOverflow.ellipsis,

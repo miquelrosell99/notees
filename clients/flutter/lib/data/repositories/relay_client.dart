@@ -156,6 +156,30 @@ class RelayClient {
     );
   }
 
+  /// Lists the caller-readable subtree key wraps for [workspaceId].
+  Future<List<Map<String, dynamic>>> listSubtreeKeys(String workspaceId) async {
+    final response = await dio.get<Map<String, dynamic>>(
+      '/workspaces/$workspaceId/subtree-keys',
+    );
+    return [
+      for (final row in response.data?['keys'] as List? ?? const [])
+        Map<String, dynamic>.from(row as Map),
+    ];
+  }
+
+  /// Registers one subtree key sealed independently for every member.
+  Future<void> putSubtreeKey({
+    required String workspaceId,
+    required String keyId,
+    required String rootNodeId,
+    required List<Map<String, dynamic>> wraps,
+  }) async {
+    await dio.put<void>(
+      '/workspaces/$workspaceId/subtree-keys/$keyId',
+      data: {'rootNodeId': rootNodeId, 'wraps': wraps},
+    );
+  }
+
   /// Fetches this member's epoch wraps (`GET /workspaces/:id/keys`), or null on 404.
   Future<Map<String, dynamic>?> fetchWorkspaceKeyring(String workspaceId) async {
     try {

@@ -57,11 +57,13 @@ import 'package:notees/data/repositories/pending_asset_repository.dart';
 import 'package:notees/data/repositories/relay_ws_client.dart';
 import 'package:notees/data/repositories/server_repository.dart';
 import 'package:notees/domain/models/relay/operation_payloads.dart';
+import 'package:notees/domain/models/relay/payload_crypto.dart';
 import 'package:notees/domain/models/contact_entry.dart';
 import 'package:notees/domain/services/board_rank.dart';
 import 'package:notees/domain/services/contact_service.dart';
 import 'package:notees/domain/services/confidential_share.dart';
 import 'package:notees/domain/services/recurrence_rr5.dart';
+import 'package:notees/domain/services/keyring_crypto.dart';
 import 'package:notees/domain/services/source_resolver_service.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:notees/domain/services/workflow_service.dart';
@@ -405,7 +407,8 @@ Future<void> main() async {
     if (env['NOTEES_AUDIT_SOURCES_ONLY'] != '1' &&
         env['NOTEES_AUDIT_OCCURRENCE_ONLY'] != '1' &&
         env['NOTEES_AUDIT_PRESENCE_ONLY'] != '1' &&
-        env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] != '1') {
+        env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] != '1' &&
+        env['NOTEES_AUDIT_LIVE_ONLY'] != '1') {
       await step('Contacts hub', () async {
       if (serverMode) return;
       final repo = NodeRepository(
@@ -580,7 +583,8 @@ Future<void> main() async {
     if (env['NOTEES_AUDIT_SOURCES_ONLY'] != '1' &&
         env['NOTEES_AUDIT_OCCURRENCE_ONLY'] != '1' &&
         env['NOTEES_AUDIT_PRESENCE_ONLY'] != '1' &&
-        env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] != '1') {
+        env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] != '1' &&
+        env['NOTEES_AUDIT_LIVE_ONLY'] != '1') {
       await step('vCard import', () async {
       if (serverMode) return;
       final repo = NodeRepository(
@@ -765,7 +769,8 @@ Future<void> main() async {
       if (serverMode ||
           env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1' ||
-          env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1') {
+          env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_LIVE_ONLY'] == '1') {
         return;
       }
       final repo = NodeRepository(
@@ -1610,7 +1615,8 @@ Future<void> main() async {
       if (serverMode ||
           env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1' ||
-          env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1') {
+          env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_LIVE_ONLY'] == '1') {
         return;
       }
       final repo = NodeRepository(
@@ -1836,6 +1842,207 @@ Future<void> main() async {
         sync.emitPresenceForTest(peer(left: true));
         sync.presenceSenderOverride = previousSender;
       }
+    }
+
+    if (env['NOTEES_AUDIT_LIVE_ONLY'] == '1') {
+      await step('live public sharing', () async {
+        final sync = auth.syncService!;
+        final workspaceId = (await sync.getWorkspaceId())!;
+        final workspaceKey = SecretKey(List<int>.generate(32, (i) => i + 1));
+        final record = await createKdfRecord(workspaceKey, 'audit-password');
+        await deriveMasterKey('audit-password', record.toJson());
+        installWorkspaceKeyForTests(workspaceId, workspaceKey);
+        sync.keyringCrypto = KeyringCrypto(activeWorkspaceKeyring!);
+        Map<String, dynamic>? subtreeRow;
+        Map<String, dynamic>? minted;
+        String? accountPublic;
+        var revokedAt = 0;
+        final unexpected = <String>[];
+        final interceptor = InterceptorsWrapper(
+          onRequest: (options, handler) {
+            Map<String, dynamic>? data;
+            if (options.path == '/auth/me/keys' && options.method == 'GET') {
+              data = null;
+            } else if (options.path == '/auth/me/keys' &&
+                options.method == 'PUT') {
+              accountPublic = (options.data as Map)['publicKey'] as String;
+              data = <String, dynamic>{};
+            } else if (options.path ==
+                '/workspaces/$workspaceId/subtree-keys') {
+              data = {
+                'keys': [?subtreeRow],
+              };
+            } else if (options.path == '/workspaces/$workspaceId/members') {
+              data = {
+                'members': [
+                  {
+                    'userId': 'user-1',
+                    'email': 'owner@example.com',
+                    'keyPublic': accountPublic,
+                  },
+                ],
+              };
+            } else if (options.method == 'PUT' &&
+                options.path.startsWith(
+                  '/workspaces/$workspaceId/subtree-keys/',
+                )) {
+              final body = options.data as Map<String, dynamic>;
+              final wraps = body['wraps'] as List;
+              subtreeRow = {
+                'keyId': options.path.split('/').last,
+                'rootNodeId': body['rootNodeId'],
+                'wrappedKey': (wraps.first as Map)['wrappedKey'],
+                'canWrite': true,
+              };
+              data = {'ok': true};
+            } else if (options.path == '/shares' &&
+                options.method == 'POST') {
+              minted = Map<String, dynamic>.from(options.data as Map);
+              data = {
+                'share': {
+                  'id': 'live-1',
+                  'nodeId': SystemPageUuids.inbox,
+                  'workspaceId': workspaceId,
+                  'createdAt': 1000,
+                  'token': 'opaque-live',
+                  'urlPath': '/s/live-1',
+                  'mode': 'live',
+                  'keyId': minted!['keyId'],
+                  'hasArtifact': true,
+                },
+              };
+            } else if (options.path == '/sharing/shares') {
+              final sealed = options.queryParameters['kind'] == 'sealed';
+              data = {
+                'shares': sealed || minted == null
+                    ? <dynamic>[]
+                    : [
+                        {
+                          'id': 'live-1',
+                          'nodeId': SystemPageUuids.inbox,
+                          'workspaceId': workspaceId,
+                          'createdAt': 1000,
+                          'revokedAt': revokedAt == 0 ? null : revokedAt,
+                          'mode': 'live',
+                          'keyId': minted!['keyId'],
+                          'hasArtifact': true,
+                        },
+                      ],
+              };
+            } else if (options.method == 'DELETE' &&
+                options.path == '/sharing/shares/live-1') {
+              revokedAt = 2000;
+              data = {'ok': true};
+            } else {
+              unexpected.add('${options.method} ${options.path}');
+              data = <String, dynamic>{};
+            }
+            handler.resolve(Response(requestOptions: options, data: data));
+          },
+        );
+        auth.dio!.interceptors.add(interceptor);
+        final previousSharePlatform = SharePlatform.instance;
+        final sharePlatform = _AuditSharePlatform();
+        SharePlatform.instance = sharePlatform;
+        final shareAuth = _AuditShareAuthProvider(
+          preferences: prefs,
+          dioOverride: auth.dio!,
+          syncOverride: sync,
+        );
+        Future<void> captureAt(String name, String size) async {
+          await pause('$name-resize', size: size);
+          await tester.pump(const Duration(milliseconds: 600));
+          await pause(name, size: size);
+          await capture(name);
+        }
+        try {
+          await ensureNav(tester);
+          unawaited(
+            showModalBottomSheet<void>(
+              context: shellContext(tester),
+              isScrollControlled: true,
+              builder: (_) => ChangeNotifierProvider<AuthProvider>.value(
+                value: shareAuth,
+                child: const SharesBottomSheet(
+                  nodeUuid: SystemPageUuids.inbox,
+                ),
+              ),
+            ),
+          );
+          await waitUntil(
+            tester,
+            () => tester.any(find.byKey(const ValueKey('public-link-mode'))),
+            waitingFor: 'the public link form',
+          );
+          await Scrollable.ensureVisible(
+            tester.element(find.byKey(const ValueKey('public-link-mode'))),
+            alignment: 0.2,
+          );
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.tap(find.byKey(const ValueKey('public-link-mode')));
+          await tester.pump(const Duration(milliseconds: 250));
+          await tester.tap(find.text('Live').last);
+          await tester.pump(const Duration(milliseconds: 250));
+          await captureAt('25-live-share-form', '390x844');
+          await Scrollable.ensureVisible(
+            tester.element(find.text('Create and share live link')),
+            alignment: 0.2,
+          );
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.tap(find.text('Create and share live link'));
+          await tester.pump(const Duration(milliseconds: 500));
+          final historyScroll = tester.state<ScrollableState>(
+            find.byType(Scrollable).first,
+          );
+          historyScroll.position.jumpTo(
+            historyScroll.position.maxScrollExtent,
+          );
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(
+            find.textContaining('/s/live-1#'),
+            findsWidgets,
+          );
+          expect(minted, isNotNull);
+          expect(minted!['mode'], 'live');
+          expect(minted!['artifact'], isNot(contains('Buy oat milk')));
+          expect(sharePlatform.params, hasLength(1));
+          final url = sharePlatform.params.single.uri!;
+          expect(url.toString(), contains('/s/live-1#'));
+          final key = SecretKey(b64uDecode(url.fragment));
+          final opened = await decryptBytes(
+            key,
+            Uint8List.fromList(b64uDecode(minted!['artifact'] as String)),
+          );
+          final bundle = jsonDecode(utf8.decode(opened)) as Map<String, dynamic>;
+          expect(bundle['rootNodeId'], SystemPageUuids.inbox);
+          expect(bundle['html'], contains('Buy oat milk'));
+          expect(bundle['nodes'], isNotEmpty);
+          await captureAt('25-live-created', '390x844');
+          await captureAt('25-live-created-tablet', '768x1024');
+          await captureAt('25-live-created-wide', '1440x900');
+          await tester.ensureVisible(find.text('Revoke').last);
+          await tester.tap(find.text('Revoke').last);
+          await tester.pump(const Duration(milliseconds: 250));
+          await tester.tap(find.widgetWithText(FilledButton, 'Revoke'));
+          await waitUntil(
+            tester,
+            () => tester.any(find.textContaining('Revoked')),
+            waitingFor: 'the revoked live row',
+          );
+          expect(revokedAt, 2000);
+          expect(unexpected, isEmpty);
+        } finally {
+          auth.dio!.interceptors.remove(interceptor);
+          SharePlatform.instance = previousSharePlatform;
+          resetInMemoryCustodyForTests();
+        }
+      });
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the live sharing walk must complete every step',
+      );
+      return;
     }
 
     if (env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1') {
@@ -2208,7 +2415,8 @@ Future<void> main() async {
       if (serverMode ||
           env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1' ||
-          env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1') {
+          env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_LIVE_ONLY'] == '1') {
         return;
       }
       final repo = NodeRepository(

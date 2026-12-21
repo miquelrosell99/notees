@@ -226,6 +226,8 @@ class SyncV2Service {
     if (key == null) _keyringCrypto = null;
   }
 
+  KeyringCrypto? get keyringCrypto => _keyringCrypto;
+
   /// Installs the full multi-epoch keyring (keeping [workspaceKey] pointed at
   /// the active epoch for streaming snapshot seal/open).
   set keyringCrypto(KeyringCrypto? value) {

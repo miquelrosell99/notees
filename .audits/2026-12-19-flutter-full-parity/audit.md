@@ -136,7 +136,7 @@ overlay/widget behavior still needs an Android device pass.
 | Contacts | Agent hub + inline channels + vCard | Native agent hub + create/channel editor + vCard import/export | Resolved in this branch |
 | Assets hub | Dedicated gallery/management | Native gallery/list, search/filter/sort, upload/share/trash, offline queue links | Resolved in this branch |
 | Public static shares | Sealed HTML + policy + revoke | Native sealed snapshot slice | Shipped in this branch |
-| Live public links | Subtree-key live stream | Not implemented | Open |
+| Live public links | Subtree-key live stream | Native subtree capability + encrypted live bundle + one-time fragment URL | Shipped in this branch |
 | Confidential shares | Password-sealed recipient snapshots | Native scrypt/AES publishing, recipient inbox/open, and revocation | Shipped in this branch |
 | Shared spaces | Isolated mirror | Sync RGA | Open |
 | Ephemeral presence | Memory-only peer carets | Inline block chips, app-bar count, selection/caret publishing, stale expiry, and blur/dispose cleanup | Shipped in this branch |
@@ -169,7 +169,7 @@ overlay/widget behavior still needs an Android device pass.
    equivalent or a recorded platform-specific interaction.
 6. **Workspace depth:** Sources, advanced views and
    day-context occurrence controls, import/export,
-   live/shared-space collaboration.
+   shared-space collaboration.
 
 ## Verified good
 
@@ -893,6 +893,25 @@ overlay/widget behavior still needs an Android device pass.
   `captures/after-occurrence-move/02s2-occurrence-move.png` shows the move
   choices without clipping. Reviewed `captures/after-agenda/02t1-agenda.png`
   shows grouped occurrences and completion styling without clipping.
+
+## Live public sharing continuation
+
+- The Share sheet now offers Snapshot and Live with the same expiry/view
+  policy. Live publication reuses an existing subtree key when possible or
+  seals a fresh key to every member with X25519, installs the key and write
+  capability in the active keyring, authors and flushes the existing
+  `workspace.capability.set` op, then seals a deterministic
+  `{v: 1, rootNodeId, html, nodes}` bundle. The minted `mode: live` URL carries
+  the raw subtree key only in its fragment and rides native share/copy.
+- No wire or fixture change was needed. A real local-store regression decrypts
+  the two-node bundle, checks rich-text structure and policy, verifies native
+  keyring installation and the capability rows, and proves the second mint
+  reuses the key without another registration. The strict real Share-sheet
+  walk selects Live, verifies the native share URL, decrypts the exact minted
+  artifact, revokes it, and finishes with `stepFailed=false`. Reviewed
+  `captures/after-live-share-final/25-live-share-form.png` and
+  `captures/after-live-share-final/25-live-created{,-tablet,-wide}.png` show
+  the live controls and fragment-bearing history row without clipping.
 
 ## Confidential sharing continuation
 
