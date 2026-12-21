@@ -1075,3 +1075,21 @@ overlay/widget behavior still needs an Android device pass.
   `captures/after-rich-export/27-export-{markdown,html,html-tablet,html-wide}.png`.
 - This is the Markdown/HTML slice. Batch/zip, PDF, DOCX, LaTeX, JSON archive,
   and broader import/export remain open in the parity register.
+
+## JSON archive export continuation
+
+- JSON archive joins Markdown and HTML in the native Export sheet. The
+  versioned `notees-json-archive` v2 envelope preserves raw `contentAst`, class
+  memberships, typed property values and metadata, ordered children, wire node
+  fields, and mention/embed/class/typed-link/asset/property edges. Its archive
+  projection includes embedded blocks and every direct child id. Text-format
+  options stay specific to Markdown and HTML.
+- The real-graph regression covers the envelope, raw properties, children,
+  node fields, and every edge family. The strict real Inbox walk selects JSON,
+  reviews 390/768/1440 captures, shares the actual `.json` file, decodes it,
+  and checks that its complete node graph equals the preview while allowing
+  independent `generatedAt` values. It finishes with `stepFailed=false`.
+  Reviewed `captures/after-json-export/27-export-json{,-tablet,-wide}.png`
+  show the preview and actions without clipping or settled wide-mode bars.
+- Batch/zip, PDF, DOCX, LaTeX, and broader import/export remain open in the
+  parity register.

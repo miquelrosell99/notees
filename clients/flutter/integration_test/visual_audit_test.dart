@@ -1943,6 +1943,43 @@ Future<void> main() async {
           final bytes = await File(shared.files!.single.path).readAsString();
           expect(bytes, preview);
           expect(bytes, contains('<h1>Inbox</h1>'));
+          await Scrollable.ensureVisible(
+            tester.element(find.byKey(const ValueKey('export-format'))),
+            alignment: 0.1,
+          );
+          await tester.tap(find.byKey(const ValueKey('export-format')));
+          await tester.pump(const Duration(milliseconds: 250));
+          await tester.tap(find.text('JSON archive').last);
+          await tester.pump(const Duration(milliseconds: 450));
+          await captureAt('27-export-json', '390x844');
+          await captureAt('27-export-json-tablet', '768x1024');
+          await captureAt('27-export-json-wide', '1440x900');
+          final jsonPreview = tester
+              .widget<TextField>(find.byKey(const ValueKey('export-preview')))
+              .controller!
+              .text;
+          expect(jsonPreview, contains('"format": "notees-json-archive"'));
+          expect(jsonPreview, contains('"version": 2'));
+          await Scrollable.ensureVisible(
+            tester.element(find.byKey(const ValueKey('export-share'))),
+            alignment: 0.15,
+          );
+          await tester.tap(find.byKey(const ValueKey('export-share')));
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(sharePlatform.params, hasLength(2));
+          final sharedJson = sharePlatform.params.last;
+          expect(sharedJson.fileNameOverrides?.single, endsWith('.json'));
+          final archiveBytes = await File(
+            sharedJson.files!.single.path,
+          ).readAsString();
+          final archive = jsonDecode(archiveBytes) as Map<String, dynamic>;
+          final previewArchive = jsonDecode(jsonPreview) as Map<String, dynamic>;
+          expect(archive['nodes'], previewArchive['nodes']);
+          expect(archive['generatedAt'], isA<String>());
+          expect(archive['format'], 'notees-json-archive');
+          expect(archive['version'], 2);
+          expect(archive['nodes'], isNotEmpty);
+          expect(archive['nodes'].first['contentAst'], isA<List>());
         } finally {
           SharePlatform.instance = previousSharePlatform;
         }

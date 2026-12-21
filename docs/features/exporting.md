@@ -30,21 +30,26 @@ The workspace switcher's Export entry opens a small dialog: optional "Include as
 
 `notees export markdown --ids <id>… | --linked-to <id> | --class <id|title> [--depth N|fixpoint] [--output-dir <dir> | --stdout]` builds the same Markdown bundle (bullet order follows child position; `--class` seeds the bundle with the class's current members — the natural "export this class" selector), and `notees shell`'s `exportMd(ids)` returns it as text. Markdown escaping, full-depth closure (no silent truncation), and whiteboard sidecars are the engine defaults. `notees export json --ids <id>… | --linked-to <id> | --class <id|title> [--depth N|fixpoint] [--output <file>]` builds the same JSON archive the web modal delivers (stdout, or a file with `--output`).
 
-## Flutter Markdown and HTML export
+## Flutter document and archive export
 
 The Flutter editor's page-options menu includes **Export**. A native sheet
-selects Markdown or HTML, includes child pages, optionally expands embeds,
-hides empty properties, and shows class labels. The live preview is the exact
+selects Markdown, HTML, or JSON archive. Markdown and HTML expose child-page,
+embed, empty-property, and class-label options. The live preview is the exact
 text copied or shared. **Copy** uses the clipboard; **Share file** sends the
 real document through the operating system's share sheet.
 
-Both formats use one resolved document projection over fresh local reads:
+Markdown and HTML use one resolved document projection over fresh local reads:
 inline blocks and child pages in structural order, effective properties and
 qualifiers, class labels, references outside the subtree, cycle/depth cuts,
 assets, queries, whiteboards, and embeds with cycle guards. Property-carrier
 blocks render in their property row instead of duplicating in the body.
 Markdown uses YAML frontmatter, nested bullets, child-page sections, escaping,
 and thematic breaks between subtrees. HTML is one standalone, print-friendly
-document with inlined styling and no external resources. Asset bytes and
-batch/zip delivery, PDF, DOCX, LaTeX, and JSON archive remain separate export
-slices.
+document with inlined styling and no external resources.
+
+JSON archive writes one versioned `notees-json-archive` document with raw
+`contentAst`, class memberships, typed property values and metadata, ordered
+children, wire node fields, and mention/embed/class/typed-link/asset/property
+edges. Its subtree includes embedded blocks and every direct child id. Asset
+bytes and batch/zip delivery, PDF, DOCX, LaTeX, and broader imports remain
+separate slices.

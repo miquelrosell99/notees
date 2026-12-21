@@ -90,6 +90,23 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
     showTypeLabels: _showTypeLabels,
   );
 
+  Future<ExportedDocument> _exportSelected() => switch (_format) {
+    'html' => _service.exportHtml(
+      widget.nodeUuid,
+      options: _options,
+      includeChildPages: _includeChildPages,
+    ),
+    'json' => _service.exportJsonArchive(
+      widget.nodeUuid,
+      includeChildPages: _includeChildPages,
+    ),
+    _ => _service.exportMarkdown(
+      widget.nodeUuid,
+      options: _options,
+      includeChildPages: _includeChildPages,
+    ),
+  };
+
   void _schedulePreview() {
     _previewTimer?.cancel();
     setState(() => _loading = true);
@@ -98,17 +115,7 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
 
   Future<void> _loadPreview() async {
     try {
-      final exported = _format == 'html'
-          ? await _service.exportHtml(
-              widget.nodeUuid,
-              options: _options,
-              includeChildPages: _includeChildPages,
-            )
-          : await _service.exportMarkdown(
-              widget.nodeUuid,
-              options: _options,
-              includeChildPages: _includeChildPages,
-            );
+      final exported = await _exportSelected();
       if (!mounted) return;
       _previewController.text = exported.text;
       setState(() {
@@ -140,17 +147,7 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
       _error = null;
     });
     try {
-      final exported = _format == 'html'
-          ? await _service.exportHtml(
-              widget.nodeUuid,
-              options: _options,
-              includeChildPages: _includeChildPages,
-            )
-          : await _service.exportMarkdown(
-              widget.nodeUuid,
-              options: _options,
-              includeChildPages: _includeChildPages,
-            );
+      final exported = await _exportSelected();
       final custom = widget.onShare;
       if (custom != null) {
         await custom(exported);
@@ -210,6 +207,7 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
               items: const [
                 DropdownMenuItem(value: 'markdown', child: Text('Markdown')),
                 DropdownMenuItem(value: 'html', child: Text('HTML')),
+                DropdownMenuItem(value: 'json', child: Text('JSON archive')),
               ],
               onChanged: _exporting
                   ? null
@@ -234,36 +232,39 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
                             _schedulePreview();
                           },
                   ),
-                  SwitchListTile(
-                    title: const Text('Expand embedded pages inline'),
-                    value: _includeEmbedded,
-                    onChanged: _exporting
-                        ? null
-                        : (value) {
-                            setState(() => _includeEmbedded = value);
-                            _schedulePreview();
-                          },
-                  ),
-                  SwitchListTile(
-                    title: const Text('Hide empty properties'),
-                    value: _hideEmptyProperties,
-                    onChanged: _exporting
-                        ? null
-                        : (value) {
-                            setState(() => _hideEmptyProperties = value);
-                            _schedulePreview();
-                          },
-                  ),
-                  SwitchListTile(
-                    title: const Text('Show classes'),
-                    value: _showTypeLabels,
-                    onChanged: _exporting
-                        ? null
-                        : (value) {
-                            setState(() => _showTypeLabels = value);
-                            _schedulePreview();
-                          },
-                  ),
+                  if (_format != 'json')
+                    SwitchListTile(
+                      title: const Text('Expand embedded pages inline'),
+                      value: _includeEmbedded,
+                      onChanged: _exporting
+                          ? null
+                          : (value) {
+                              setState(() => _includeEmbedded = value);
+                              _schedulePreview();
+                            },
+                    ),
+                  if (_format != 'json')
+                    SwitchListTile(
+                      title: const Text('Hide empty properties'),
+                      value: _hideEmptyProperties,
+                      onChanged: _exporting
+                          ? null
+                          : (value) {
+                              setState(() => _hideEmptyProperties = value);
+                              _schedulePreview();
+                            },
+                    ),
+                  if (_format != 'json')
+                    SwitchListTile(
+                      title: const Text('Show classes'),
+                      value: _showTypeLabels,
+                      onChanged: _exporting
+                          ? null
+                          : (value) {
+                              setState(() => _showTypeLabels = value);
+                              _schedulePreview();
+                            },
+                    ),
                 ],
               ),
             ),

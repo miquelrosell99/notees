@@ -243,6 +243,83 @@ void main() {
     expect(exported.text, isNot(contains('<a href="javascript:')));
   });
 
+  test(
+    'exports the versioned JSON archive with raw graph data and edges',
+    () async {
+      final exported = await service.exportJsonArchive(
+        rootId,
+        now: DateTime.utc(2026, 12, 21, 12),
+      );
+      final archive = jsonDecode(exported.text) as Map<String, dynamic>;
+      expect(exported.filename, endsWith('.json'));
+      expect(exported.mimeType, 'application/json');
+      expect(archive['format'], 'notees-json-archive');
+      expect(archive['version'], 2);
+      expect(archive['generatedAt'], '2026-12-21T12:00:00.000Z');
+      final nodes = (archive['nodes'] as List).cast<Map<String, dynamic>>();
+      expect(nodes.map((node) => node['id']), [
+        rootId,
+        bodyId,
+        pageId,
+        carrierId,
+      ]);
+      final root = nodes.first;
+      expect(root['displayName'], startsWith('Research <Plan>'));
+      expect(root['contentAst'], isA<List>());
+      expect(root['classIds'], [classId]);
+      expect(root['children'], [bodyId, pageId, carrierId]);
+      expect(root['coverAssetId'], isNull);
+      expect(root['bannerAssetId'], isNull);
+      expect(root['aliasedNodeId'], isNull);
+      final properties = root['properties'] as List;
+      expect(
+        properties.any(
+          (property) =>
+              property['schemaName'] == 'Status' && property['value'] == 'beta',
+        ),
+        isTrue,
+      );
+      expect(
+        properties.any(
+          (property) =>
+              property['schemaName'] == 'Related' &&
+              property['value']['nodeId'] == carrierId,
+        ),
+        isTrue,
+      );
+      final edges = root['edges'] as List;
+      expect(
+        edges.any(
+          (edge) =>
+              edge['kind'] == 'mention' && edge['targetNodeId'] == externalId,
+        ),
+        isTrue,
+      );
+      expect(
+        edges.any(
+          (edge) =>
+              edge['kind'] == 'embed' && edge['targetNodeId'] == externalId,
+        ),
+        isTrue,
+      );
+      expect(
+        edges.any(
+          (edge) => edge['kind'] == 'asset' && edge['assetId'] == assetId,
+        ),
+        isTrue,
+      );
+      expect(
+        edges.any(
+          (edge) =>
+              edge['kind'] == 'property' &&
+              edge['schemaId'] == relatedSchemaId &&
+              edge['targetNodeId'] == carrierId,
+        ),
+        isTrue,
+      );
+    },
+  );
+
   test('honors child-page and embedded-content toggles', () async {
     final withoutPages = await service.exportMarkdown(
       rootId,

@@ -6,6 +6,7 @@ import '../../data/models/property.dart';
 import '../../data/repositories/node_cache_repository.dart';
 import 'export_document.dart';
 import 'export_html.dart';
+import 'export_json_archive.dart';
 import 'export_markdown.dart';
 
 class ExportedDocument {
@@ -80,6 +81,60 @@ class ExportService {
       filename: _exportFilename(title, rootId, 'html'),
       mimeType: 'text/html',
     );
+  }
+
+  Future<ExportedDocument> exportJsonArchive(
+    String rootId, {
+    bool includeChildPages = true,
+    DateTime? now,
+  }) async {
+    final surface = await _gatherSurface([rootId], false);
+    final ordered = _collectArchiveNodes(surface, rootId, includeChildPages);
+    if (ordered.isEmpty) throw StateError('exportJsonArchive: node not found');
+    final context = ExportContext(
+      nameOf: (id) {
+        final node = surface.nodes[id];
+        if (node == null) return null;
+        return deriveDisplayName(node.name).isNotEmpty
+            ? deriveDisplayName(node.name)
+            : node.title;
+      },
+      childrenOf: (id) => [
+        for (final child in surface.children[id] ?? const <Node>[])
+          if (!child.isClass) ?_toExportNode(surface, child.uuid),
+      ],
+    );
+    final archive = buildJsonArchive(ordered, context, now: now);
+    final title = ordered.first.name?.trim() ?? '';
+    return ExportedDocument(
+      text: renderJsonArchive(archive),
+      filename: _exportFilename(title, rootId, 'json'),
+      mimeType: 'application/json',
+    );
+  }
+
+  List<ExportNode> _collectArchiveNodes(
+    ExportReadSurface surface,
+    String rootId,
+    bool includeChildPages,
+  ) {
+    final visited = <String>{};
+    final ordered = <ExportNode>[];
+    void collect(String id) {
+      if (!visited.add(id)) return;
+      final node = _toExportNode(surface, id);
+      if (node == null) return;
+      ordered.add(node);
+      for (final child in surface.children[id] ?? const <Node>[]) {
+        if (child.isClass) continue;
+        if (child.isEmbedded == true || includeChildPages) {
+          collect(child.uuid);
+        }
+      }
+    }
+
+    collect(rootId);
+    return ordered;
   }
 
   Future<ExportReadSurface> _gatherSurface(
