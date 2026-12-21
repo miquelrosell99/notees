@@ -52,7 +52,10 @@ the repo's own gitignored `.worktrees/<slug>/` — `git worktree add
 each default to their own worktree: own branch off main, own `pnpm install`
 (the shared pnpm store makes repeat installs cheap), own gate runs — a
 half-done slice in one worktree cannot break another session's typecheck or
-tests. Dev servers are NOT isolated by worktrees: each session's
+tests. Install alone does not build the packages: `tsc` reads `dist` and some
+suites (e.g. the protocol query-AST mapper suite) import it directly, so a
+fresh worktree runs `pnpm -r --filter "./packages/*" build` once before its
+first gate run. Dev servers are NOT isolated by worktrees: each session's
 `pnpm --filter ... dev` must take distinct ports (Vite auto-increments when
 the default is taken; note which ports a session uses). The main checkout is
 where slices land, not where concurrent development happens — but a solo
