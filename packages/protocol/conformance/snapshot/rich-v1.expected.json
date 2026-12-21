@@ -1,8 +1,8 @@
 {
   "formatVersion": 1,
-  "storeSchemaVersion": 43,
-  "userVersion": 43,
-  "semanticDigest": "d95c8bc74415c86c64d26de019d775f938ca317c1f8dae1fe34f4ee21883452a",
+  "storeSchemaVersion": 44,
+  "userVersion": 44,
+  "semanticDigest": "048bc5352d49347c3a9e4d27d8b04cecfe8924ce09ab3a1574d9bc88837dd27d",
   "tableCounts": {
     "app_meta": 1,
     "applied_envelope": 29,
