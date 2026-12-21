@@ -55,7 +55,7 @@ not mean a feature is complete.
 | Workspace administration, import/export | Partial/in progress |
 | Public static sealed snapshots | Shipped — local rendering, versioned AES-GCM envelope, expiry/view caps, native share/copy, digest-only history, revoke |
 | Live public links | Shipped — reused/registered X25519-wrapped subtree keys, sealed `workspace.capability.set`, deterministic encrypted live bundles, one-time fragment-key URLs, native share/copy/revoke, and shared lifecycle controls |
-| Shared spaces | In progress — complete mirror conversion and serializable bootstrap planner shipped; support definitions, ordered subtree/collections, copied assets, and historical content mappings verified; durable runner and opening UI remain |
+| Shared spaces | In progress — full converter, bootstrap planner, and durable single-leader runner shipped with independent encryption, bidirectional/read-only flows, reconnects, rejection retry, and restored modes; opening and revocation UI remain |
 | Confidential shares | Shipped — scrypt/AES-256-GCM password-sealed publishing with generated passphrases, expiry/view limits, recipient inbox, wrong-password/tamper rejection, inert native HTML opening, and owner revocation |
 | Ephemeral collaborator presence | Shipped — debounced block caret/selection frames, inline peer chips and app-bar count, self-filtering, stale-peer expiry, and immediate blur/background/dispose cleanup over the existing memory-only WebSocket channel |
 | Features only designed on the web | Excluded from the shipped-parity claim and tracked separately |
