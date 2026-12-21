@@ -138,7 +138,7 @@ overlay/widget behavior still needs an Android device pass.
 | Public static shares | Sealed HTML + policy + revoke | Native sealed snapshot slice | Shipped in this branch |
 | Live public links | Subtree-key live stream | Native subtree capability + encrypted live bundle + one-time fragment URL | Shipped in this branch |
 | Confidential shares | Password-sealed recipient snapshots | Native scrypt/AES publishing, recipient inbox/open, and revocation | Shipped in this branch |
-| Shared spaces | Isolated mirror | Full converter, bootstrap planner, and durable single-leader runner; opening and revocation UI open | Runner shipped in this branch |
+| Shared spaces | Isolated mirror | Complete authored projection, full converter, bootstrap planner, durable single-leader runner, and persistent attachment metadata; opening and revocation UI open | Projection shipped in this branch |
 | Ephemeral presence | Memory-only peer carets | Inline block chips, app-bar count, selection/caret publishing, stale expiry, and blur/dispose cleanup | Shipped in this branch |
 | Shares hub/inbox | All kinds + audit + incoming | Per-node static-link sheet only | Open |
 | Import | JSON/Markdown/Logseq/vCard/table | Source resolver only | Large gap |
@@ -1023,3 +1023,17 @@ overlay/widget behavior still needs an Android device pass.
   Favorites, and Inbox widgets.
 - Physical overlay/widget/OEM verification remains a required device pass; it
   is not claimed here.
+
+## Authored shared-space projection continuation
+
+- The native projection reads the ordered active subtree, node fields,
+  assignments, ordered property elements and metadata, inherited classes and
+  bindings, complete schema configuration, collections, and referenced assets
+  from the real derived database. Unattached dependencies ride the copied root;
+  missing roots and asset metadata fail before conversion.
+- Flutter DB v50 adds the web-compatible `node_asset` projection. Attach/detach
+  appliers, hard-delete and clear cleanup, snapshot building, and snapshot
+  restore now preserve this metadata. Three real-database regressions verify
+  the complete graph, fail-loud behavior, and attachment round trips. The full
+  Flutter analyze/test gate passes with 1,869 tests. Target creation, opening,
+  revocation, and live UI remain open.

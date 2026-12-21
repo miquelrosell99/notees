@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-21
 
+- **feat(flutter): project complete authored shared spaces.** The native projection now reads ordered subtree content and node fields, property assignments/elements, inherited class definitions and bindings, collections, and referenced assets from the real derived store. Flutter now persists `node_asset` attachment metadata through apply, delete, clear, snapshot, and restore paths; missing roots or asset metadata fail before copying.
+  - Verification: full `flutter test` green (1,869 tests, including 3 real-database projection regressions); `flutter analyze` clean.
+  - Files: `clients/flutter/lib/{data,domain}`, `clients/flutter/test/{shared_space_projection_test.dart,relay_appliers_test.dart}`, `clients/flutter/{AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/sharing.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.
+
 - **feat(flutter): add the durable shared-space mirror runner.** The single-leader runner now persists mirror state, scope, cursors, queues, rejected inputs, and mode after every mutation. Bootstrap converts before independently keyed submission and is idempotent; live edits flow both directions without reflection, offline work reconnects, reader mode restores, rejected inputs retry, and subscriptions flush automatically. Opening and revocation UI remain open.
   - Verification: full `flutter test` green (1,866 tests, including 6 runner integration regressions); `flutter analyze` clean.
   - Files: `clients/flutter/lib/domain/services/shared_space_runner.dart`, `clients/flutter/test/shared_space_runner_test.dart`, `clients/flutter/{AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/sharing.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.
