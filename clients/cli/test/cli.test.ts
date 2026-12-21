@@ -6048,6 +6048,39 @@ describe("asset bulk add / attach / list", () => {
     ).toBe(EXIT.domain);
   });
 
+  it("asset detach removes the node_asset link across sessions while the CAS blob survives; idempotent + guarded", async () => {
+    const h = harness;
+    const file = writeFile(h.dataDir, "detach/standalone.png", PNG_A);
+    expect(await h.runCli("--json", "asset", "add", file)).toBe(EXIT.ok);
+    const { assetId } = JSON.parse(h.io.stdoutText) as { assetId: string };
+    const page = await h.createPage("detach-host", []);
+    expect(await h.runCli("--json", "asset", "attach", assetId, "--object", page)).toBe(EXIT.ok);
+    expect(attachedAssets(h.dataDir, page).map((row) => row.asset_id)).toEqual([assetId]);
+
+    expect(await h.runCli("--json", "asset", "detach", assetId, "--object", page)).toBe(EXIT.ok);
+    expect(JSON.parse(h.io.stdoutText)).toEqual({ assetId, objectId: page, detached: true });
+    expect(attachedAssets(h.dataDir, page)).toHaveLength(0);
+
+    // A fresh CLI process re-pulls the relay log and agrees the link is gone.
+    expect(await h.runCli("--json", "asset", "list", "--object", page)).toBe(EXIT.ok);
+    expect((JSON.parse(h.io.stdoutText) as { total: number }).total).toBe(0);
+
+    // The CAS blob + asset metadata survive detach: `asset get` still downloads the exact bytes.
+    const out = join(h.dataDir, "detach-downloaded.png");
+    expect(await h.runCli("--json", "asset", "get", assetId, "--output", out)).toBe(EXIT.ok);
+    expect(readFileSync(out).equals(PNG_A)).toBe(true);
+
+    // Detaching an already-detached pair is an idempotent exit-0 state no-op.
+    expect(await h.runCli("--json", "asset", "detach", assetId, "--object", page)).toBe(EXIT.ok);
+    expect(JSON.parse(h.io.stdoutText)).toEqual({ assetId, objectId: page, detached: true });
+
+    // Missing --object and dangling node fail before any envelope is written.
+    expect(await h.runCli("asset", "detach", assetId)).toBe(EXIT.usage);
+    expect(
+      await h.runCli("asset", "detach", assetId, "--object", "00000000-0000-0000-0000-00000000cafe"),
+    ).toBe(EXIT.domain);
+  });
+
   it("shell addAssets(pathOrPaths, objectId?) and attachAsset(assetId, objectId) mirror the commands", async () => {
     const h = harness;
     const a = writeFile(h.dataDir, "shell-assets/a.png", PNG_A);

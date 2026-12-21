@@ -33,9 +33,13 @@ import { join } from "node:path";
 import {
   SYSTEM_PROPERTY_UUIDS,
   buildSystemSeedEnvelopes,
+  dateNodeDisplayLabel,
   deriveDisplayName,
   fullTitleOf,
+  parseDateNodeId,
+  stringifyContentAst,
 } from "@notees/domain";
+import { renderContent } from "@notees/export";
 import {
   Clock,
   b64uDecode,
@@ -159,6 +163,9 @@ interface ApiObject {
   classIds: string[];
   tagIds: string[];
   name: string | null;
+  /** Set when the node's whole content is a single mention token (a link row, not an entity). */
+  linkTarget: string | null;
+  titleKind: "link" | "content";
   icon: string | null;
   color: string | null;
   coverAssetId: string | null;
@@ -197,6 +204,20 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 function contentAstOf(row: Pick<NodeRow, "content">): ContentAst {
   return (row.content === null ? [] : (JSON.parse(row.content) as ContentAst)) as ContentAst;
+}
+
+/**
+ * A node's whole content being one mention token makes it a link row (e.g. a
+ * journal context block pointing at an Organization), never the entity itself
+ * — `name` still flattens to the target's current title, so callers need the
+ * explicit target id + kind to tell the two apart.
+ */
+function contentLinkHint(contentAst: ContentAst): { linkTarget: string | null; titleKind: "link" | "content" } {
+  const sole = contentAst.length === 1 ? contentAst[0] : undefined;
+  if (sole !== undefined && sole.type === "mention") {
+    return { linkTarget: sole.targetNodeId, titleKind: "link" };
+  }
+  return { linkTarget: null, titleKind: "content" };
 }
 
 /**
@@ -1319,6 +1340,8 @@ export class LocalWorkspace {
           isClass: api.isClass,
           isEmbedded: api.isEmbedded,
           name: api.name,
+          linkTarget: api.linkTarget,
+          titleKind: api.titleKind,
           parentId: api.parentId,
           updatedAt: api.updatedAt,
           // The ranking tier rides into the machine surface so consumers can
@@ -1349,12 +1372,13 @@ export class LocalWorkspace {
       return {
         ids,
         rows: rows.map((row) => {
+          const rowAst = JSON.parse((row.content as string | null) ?? "[]") as ContentAst;
           const derived =
             fullTitleOf({
               id: String(row.id),
               isClass: row.is_class as number,
               isEmbedded: row.is_embedded as number,
-              contentAst: JSON.parse((row.content as string | null) ?? "[]") as ContentAst,
+              contentAst: rowAst,
               classIds: JSON.parse((row.class_ids as string | null) ?? "[]") as string[],
             }) || null;
           const summary: Record<string, unknown> = {
@@ -1362,6 +1386,7 @@ export class LocalWorkspace {
             isClass: (row.is_class as number) === 1,
             isEmbedded: (row.is_embedded as number) === 1,
             name: derived,
+            ...contentLinkHint(rowAst),
             parentId: (row.parent_id as string | null) ?? null,
             createdAt: (row.created_at as string | null) ?? null,
             updatedAt: (row.updated_at as string | null) ?? null,
@@ -2075,8 +2100,31 @@ export class LocalWorkspace {
     }
   }
 
+  /**
+   * Render one node's content without marks or JSON syntax: `plain` folds
+   * mentions/chips to their current text; `markdown` renders `[[Title]]`
+   * mentions (date-chain targets as `[[YYYY]]` / `[[YYYY/MM]]` / `[[YYYY/MM/DD]]`),
+   * `[label](href)` links, and hard breaks as newlines.
+   */
+  renderContentAst(contentAst: ContentAst, format: "plain" | "markdown"): string {
+    if (format === "plain") {
+      return stringifyContentAst(contentAst, undefined, this.mentionNameResolver())
+        .flatMap((token) => (token.type === "text" ? [token.text] : []))
+        .join(" ");
+    }
+    const resolveMention = this.mentionNameResolver();
+    return renderContent(contentAst, {
+      nameOf: (id) => {
+        const parsed = parseDateNodeId(id);
+        if (parsed !== null) return dateNodeDisplayLabel(parsed, parsed.precision);
+        return resolveMention(id) ?? undefined;
+      },
+    });
+  }
+
   private nodeToApi(row: NodeRow): ApiObject {
     const resolveMentionName = this.mentionNameResolver();
+    const contentAst = contentAstOf(row);
     return {
       id: row.id,
       workspaceId: row.workspace_id,
@@ -2091,12 +2139,13 @@ export class LocalWorkspace {
             id: row.id,
             isClass: row.is_class,
             isEmbedded: row.is_embedded,
-            contentAst: contentAstOf(row),
+            contentAst,
             classIds: JSON.parse(row.class_ids) as string[],
           },
           undefined,
           resolveMentionName,
         ) || null,
+      ...contentLinkHint(contentAst),
       icon: row.icon,
       color: row.color,
       coverAssetId: row.cover_asset_id,

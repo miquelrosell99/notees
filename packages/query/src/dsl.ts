@@ -26,8 +26,11 @@
  *                            role); "!=" negates
  *     text:term         content contains (value required)
  *     name:term         title (the flattened content text) contains;
- *                       bare ":" = title is non-empty (exists); ":="/"=" eq,
- *                       "!=" neq — exact, case-sensitive
+ *     title:term        bare ":" = title is non-empty (exists); ":="/"=" eq,
+ *                       "!=" neq — exact, case-sensitive. When the workspace
+ *                       defines a property schema literally named `name` or
+ *                       `title`, bare `name:` / `title:` address that schema;
+ *                       `prop:name:` / `prop:title:` always force the schema.
  *     linked:Name       backlinksWithRollup to the named node; "!=" negates
  *     coverAsset:<ref>  the cover wire node field (uuid or node NAME via the
  *     bannerAsset:<ref> banner/alias twins): bare ":" = is set, "=" eq, "!="
@@ -98,6 +101,7 @@ const RESERVED_FIELDS = [
   "prop",
   "text",
   "name",
+  "title",
   "linked",
   "coverasset",
   "bannerasset",
@@ -415,7 +419,11 @@ class Parser {
         this.requireContainsOp(op, "text");
         return contentContains(String(this.readValue("a text term")));
       case "name":
-        return this.nameCondition(op);
+      case "title":
+        if (this.options.resolvers?.resolvePropertySchema?.(field) !== undefined) {
+          return this.buildPropertyCondition(field, op);
+        }
+        return this.nameCondition(op, lower);
       case "linked":
         return this.negatable(op, () => ({
           type: "member",
@@ -501,7 +509,7 @@ class Parser {
    * ":="/"=" eq and "!=" neq are exact, case-sensitive (the prop: :=
    * convention). Range ops don't fit titles.
    */
-  private nameCondition(op: Op): Child {
+  private nameCondition(op: Op, field = "name"): Child {
     if (op === ":") {
       if (
         this.lookahead.kind === "eof" ||
@@ -524,7 +532,7 @@ class Parser {
         value: String(this.readValue("a title")),
       };
     }
-    throw this.error(`operator '${op}' is not supported for name (use ':', ':=' or '!=')`);
+    throw this.error(`operator '${op}' is not supported for ${field} (use ':', ':=' or '!=')`);
   }
 
   private readBoolean(field: string): boolean {

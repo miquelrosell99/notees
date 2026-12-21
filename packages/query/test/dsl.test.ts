@@ -142,6 +142,48 @@ describe("parseQueryLanguage: fields", () => {
     expect(only(parse('name:="Lone Page"'))).toEqual({ type: "name", op: "eq", value: "Lone Page" });
   });
 
+  it("title: is the title-field alias unless a property schema named title exists; prop:title: always forces the schema", () => {
+    const noTitleSchema = {
+      resolvers: { ...resolvers, resolvePropertySchema: (name: string) => (name.toLowerCase() === "year" ? SCHEMA_YEAR : undefined) },
+    };
+    expect(only(parse("title:paris", noTitleSchema))).toEqual({ type: "name", op: "contains", value: "paris" });
+    expect(only(parse("TITLE:=Paris", noTitleSchema))).toEqual({ type: "name", op: "eq", value: "Paris" });
+    expect(only(parse("title:", noTitleSchema))).toEqual({ type: "name", op: "exists" });
+    expect(only(parse("title:revolution"))).toEqual({ type: "property", schemaId: SCHEMA_TITLE, op: "contains", value: "revolution" });
+    expect(() => parse("prop:title:revolution", noTitleSchema)).toThrow(/unknown field 'title'/);
+    expect(only(parse("prop:title:revolution"))).toEqual({
+      type: "property",
+      schemaId: SCHEMA_TITLE,
+      op: "contains",
+      value: "revolution",
+    });
+    expect(() => parse("title:>paris", noTitleSchema)).toThrow(/not supported for title/);
+  });
+
+  it("a property schema literally named name wins bare name:, while title: stays the title predicate", () => {
+    const SCHEMA_NAME = "0192a000-0000-7000-8000-000000000305";
+    const withNameSchema = {
+      resolvers: {
+        ...resolvers,
+        resolvePropertySchema: (name: string) =>
+          name.toLowerCase() === "name" ? SCHEMA_NAME : name.toLowerCase() === "year" ? SCHEMA_YEAR : undefined,
+      },
+    };
+    expect(only(parse("name:Rosell", withNameSchema))).toEqual({
+      type: "property",
+      schemaId: SCHEMA_NAME,
+      op: "contains",
+      value: "Rosell",
+    });
+    expect(only(parse("prop:name:Rosell", withNameSchema))).toEqual({
+      type: "property",
+      schemaId: SCHEMA_NAME,
+      op: "contains",
+      value: "Rosell",
+    });
+    expect(only(parse("title:Rosell", withNameSchema))).toEqual({ type: "name", op: "contains", value: "Rosell" });
+  });
+
   it("linked:Name resolves the node by name", () => {
     expect(only(parse("linked:Paris"))).toEqual(memberIn("links", [NODE_PARIS]));
   });
@@ -414,7 +456,7 @@ describe("parseQueryLanguage: errors (fail loud)", () => {
     } catch (error) {
       expect(error).toBeInstanceOf(QueryLanguageError);
       expect((error as QueryLanguageError).message).toBe(
-        "unknown field 'wobble' (known fields: class, isclass, presentasmain, prop, text, name, linked, coverasset, bannerasset, aliasednode, year, title)",
+        "unknown field 'wobble' (known fields: class, isclass, presentasmain, prop, text, name, title, linked, coverasset, bannerasset, aliasednode, year, title)",
       );
     }
   });

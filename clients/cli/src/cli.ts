@@ -313,13 +313,90 @@ function resolveKey(
 
 // --- command handlers --------------------------------------------------------
 
-async function objectGet(ctx: CommandContext, id: string): Promise<void> {
+type ContentFormat = "plain" | "markdown";
+
+function parseContentFormat(raw: string | undefined): ContentFormat | undefined {
+  if (raw === undefined) return undefined;
+  if (raw !== "plain" && raw !== "markdown") failUsage(`--format expects "plain" or "markdown" (got "${raw}")`);
+  return raw;
+}
+
+function withRenderedContent(
+  local: LocalWorkspace,
+  object: Record<string, unknown>,
+  format: ContentFormat | undefined,
+): Record<string, unknown> {
+  if (format === undefined) return object;
+  const ast = Array.isArray(object.contentAst) ? (object.contentAst as ContentAst) : [];
+  return { ...object, rendered: local.renderContentAst(ast, format) };
+}
+
+function groupPropertiesBySchema(object: Record<string, unknown>): Record<string, unknown[]> {
+  const grouped: Record<string, unknown[]> = {};
+  const properties = Array.isArray(object.properties) ? object.properties : [];
+  for (const entry of properties) {
+    if (!isRecord(entry) || typeof entry.schemaId !== "string") continue;
+    (grouped[entry.schemaId] ??= []).push(entry);
+  }
+  return grouped;
+}
+
+function groupedPropertyLines(object: Record<string, unknown>): string {
+  const grouped = groupPropertiesBySchema(object);
+  const properties = Array.isArray(object.properties) ? object.properties : [];
+  const names = new Map<string, string>();
+  for (const entry of properties) {
+    if (isRecord(entry) && typeof entry.schemaId === "string") {
+      names.set(entry.schemaId, typeof entry.schemaName === "string" ? entry.schemaName : entry.schemaId);
+    }
+  }
+  const keys = Object.keys(grouped).sort((a, b) =>
+    (names.get(a) ?? a).localeCompare(names.get(b) ?? b) || a.localeCompare(b),
+  );
+  if (keys.length === 0) return "Properties: —";
+  return keys
+    .map((schemaId) => {
+      const rows = [...(grouped[schemaId] ?? [])].sort((a, b) => {
+        const ai = isRecord(a) && typeof a.idx === "number" ? a.idx : 0;
+        const bi = isRecord(b) && typeof b.idx === "number" ? b.idx : 0;
+        return ai - bi;
+      });
+      const rendered = rows
+        .map((row) => {
+          const idx = isRecord(row) && typeof row.idx === "number" ? row.idx : 0;
+          const value = isRecord(row) ? row.value : row;
+          return `[${idx}] ${typeof value === "string" ? value : JSON.stringify(value)}`;
+        })
+        .join(", ");
+      return `${names.get(schemaId) ?? schemaId} (${schemaId}): ${rendered}`;
+    })
+    .join("\n");
+}
+
+async function objectGet(
+  ctx: CommandContext,
+  id: string,
+  options: { format?: string; groupBySchema?: boolean } = {},
+): Promise<void> {
+  const format = parseContentFormat(options.format);
   const local = await ctx.local();
   const body = await local.getObjectFresh(id);
+  const object = withRenderedContent(local, body.object, format);
+  const machine = {
+    object: options.groupBySchema === true ? { ...object, propertiesBySchema: groupPropertiesBySchema(object) } : object,
+  };
+  const wantsJson = ctx.opts.json === true || ctx.io.isTty !== true;
   if (ctx.opts.json !== true && ctx.io.isTty === true) {
-    ctx.io.stderr.write(`${objectMembershipLines(body.object)}\n\n`);
+    const summary = options.groupBySchema === true
+      ? `${objectMembershipLines(object)}\n${groupedPropertyLines(object)}`
+      : objectMembershipLines(object);
+    ctx.io.stderr.write(`${summary}\n\n`);
   }
-  emit(ctx, `${JSON.stringify(body.object, null, 2)}\n`, body, { jsonWhenPiped: true });
+  if (!wantsJson && format !== undefined) {
+    emit(ctx, `${String(object.rendered ?? "")}\n`, machine);
+    return;
+  }
+  emit(ctx, `${JSON.stringify(machine.object, null, 2)}\n`, machine, { jsonWhenPiped: true });
 }
 
 /**
@@ -403,17 +480,66 @@ function buildCreateBody(options: {
  * usage, never as a wire error. The array-ness is validated too so a
  * mistyped scalar fails as usage.
  */
-function parseContentAstOption(raw: string | undefined): unknown[] | undefined {
+function parseContentAstOption(raw: string | undefined, what = "--content"): unknown[] | undefined {
   if (raw === undefined) return undefined;
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new CliError(EXIT.usage, "--content is not valid JSON");
+    throw new CliError(EXIT.usage, `${what} is not valid JSON`);
   }
-  if (!Array.isArray(parsed)) failUsage("--content expects a JSON array of content tokens (a contentAst)");
-  assertContentAst(parsed, "--content");
+  if (!Array.isArray(parsed)) failUsage(`${what} expects a JSON array of content tokens (a contentAst)`);
+  assertContentAst(parsed, what);
   return parsed;
+}
+
+/** Read an exact UTF-8 payload from a file or stdin, stripping only a leading UTF-8 BOM. */
+async function readTextPayload(io: CliIo, file: string | undefined, stdin: boolean | undefined, what: string): Promise<string> {
+  if (file !== undefined && stdin === true) failUsage(`${what}-file and ${what}-stdin are mutually exclusive`);
+  if (file !== undefined) {
+    let text: string;
+    try {
+      text = readFileSync(file, "utf8");
+    } catch (error) {
+      failUsage(`cannot read ${what}-file "${file}": ${error instanceof Error ? error.message : String(error)}`);
+    }
+    return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  }
+  return readStdin(io);
+}
+
+/**
+ * Resolve `--content` / `--content-file` / `--content-stdin` into a validated
+ * contentAst. File/stdin bytes never pass through a shell quoting layer.
+ */
+async function resolveContentOption(
+  io: CliIo,
+  options: { content?: string; contentFile?: string; contentStdin?: boolean; name?: string },
+): Promise<unknown[] | undefined> {
+  const sources = [options.content !== undefined, options.contentFile !== undefined, options.contentStdin === true].filter(Boolean);
+  if (sources.length > 1) failUsage("--content, --content-file, and --content-stdin are mutually exclusive");
+  if (sources.length === 1 && options.name !== undefined) {
+    failUsage("--name and --content/--content-file/--content-stdin are mutually exclusive (--name becomes one text token; content carries the whole contentAst)");
+  }
+  if (options.content !== undefined) return parseContentAstOption(options.content);
+  if (options.contentFile !== undefined || options.contentStdin === true) {
+    const raw = await readTextPayload(io, options.contentFile, options.contentStdin, "--content");
+    return parseContentAstOption(raw, options.contentFile !== undefined ? "--content-file" : "--content-stdin");
+  }
+  return undefined;
+}
+
+/** Strict non-negative integer slot index: digits only, no hex/whitespace/trailing junk. */
+function parseSlotIndex(raw: string | number | undefined, what = "--idx"): number {
+  if (raw === undefined) return 0;
+  if (typeof raw === "number") {
+    if (!Number.isSafeInteger(raw) || raw < 0) failUsage(`${what} must be a non-negative safe integer`);
+    return raw;
+  }
+  if (!/^(0|[1-9]\d*)$/.test(raw)) failUsage(`${what} must be a non-negative integer (digits only, got "${raw}")`);
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value)) failUsage(`${what} must be a non-negative safe integer`);
+  return value;
 }
 
 /**
@@ -448,6 +574,8 @@ async function objectCreate(ctx: CommandContext, options: {
   isClass?: boolean;
   name?: string;
   content?: string;
+  contentFile?: string;
+  contentStdin?: boolean;
   class?: string[];
   parent?: string;
   stdin?: boolean;
@@ -456,6 +584,9 @@ async function objectCreate(ctx: CommandContext, options: {
 }): Promise<void> {
   let body: Record<string, unknown> = {};
   if (options.stdin === true) {
+    if (options.contentFile !== undefined || options.contentStdin === true || options.content !== undefined) {
+      failUsage("--stdin and --content/--content-file/--content-stdin are mutually exclusive");
+    }
     const raw = await readStdin(ctx.io);
     try {
       body = JSON.parse(raw) as Record<string, unknown>;
@@ -466,10 +597,7 @@ async function objectCreate(ctx: CommandContext, options: {
   }
   // Title-is-content: --name IS single-token content, so a rich --content
   // array and --name cannot combine (the server would see both shapes).
-  const contentAst = parseContentAstOption(options.content);
-  if (contentAst !== undefined && options.name !== undefined) {
-    failUsage("--name and --content are mutually exclusive (--name becomes one text token; --content carries the whole contentAst)");
-  }
+  const contentAst = await resolveContentOption(ctx.io, options);
   if (options.id !== undefined && !UUID_FLAG_PATTERN.test(options.id)) {
     failUsage(`--id expects a UUID (got "${options.id}")`);
   }
@@ -598,13 +726,28 @@ async function objectCreateBatch(ctx: CommandContext, options: {
  * the named keys (`id` is always kept). The machine surface reports `total`
  * (the un-sliced count) alongside the window.
  */
+function kindWithLinkHint(row: Record<string, unknown>): string {
+  const base = renderKindLabel(row as { isClass?: boolean; isEmbedded?: boolean; parentId?: string | null });
+  return row.titleKind === "link" ? `${base} (link)` : base;
+}
+
+function renderedBlocks(rows: Array<Record<string, unknown>>): string {
+  if (rows.length === 0) return "(none)\n";
+  return `${rows
+    .map((row) => `${String(row.id)}  (${kindWithLinkHint(row)})\n  ${String(row.rendered ?? "").replace(/\n/g, "\n  ")}`)
+    .join("\n\n")}\n`;
+}
+
 async function objectChildren(ctx: CommandContext, id: string, options: {
   limit?: string;
   offset?: string;
   count?: boolean;
   fields?: string;
+  format?: string;
 }): Promise<void> {
-  const body = await (await ctx.local()).getChildrenFresh(id);
+  const format = parseContentFormat(options.format);
+  const local = await ctx.local();
+  const body = await local.getChildrenFresh(id);
   const all = body.children;
   if (options.count === true) {
     emit(ctx, `${all.length}\n`, { id, count: all.length });
@@ -614,6 +757,7 @@ async function objectChildren(ctx: CommandContext, id: string, options: {
   const limit = nonNegativeIntOption(options.limit, "--limit");
   let children = all.slice(offset);
   if (limit !== undefined) children = children.slice(0, limit);
+  if (format !== undefined) children = children.map((child) => withRenderedContent(local, child, format));
 
   let fields: string[] | undefined;
   if (options.fields !== undefined) {
@@ -650,11 +794,15 @@ async function objectChildren(ctx: CommandContext, id: string, options: {
     return;
   }
 
+  if (format !== undefined && ctx.opts.json !== true) {
+    emit(ctx, renderedBlocks(children), machine);
+    return;
+  }
   const displayNames = await resolveNamelessDisplayNames(ctx, children);
   const rows = children.map((child) => [
     displayNames.get(String(child.id)) ??
       (typeof child.name === "string" && child.name.length > 0 ? child.name : "(untitled)"),
-    renderKindLabel(child as { isClass?: boolean; isEmbedded?: boolean; parentId?: string | null }),
+    kindWithLinkHint(child),
     String(child.id),
   ]);
   const suffix =
@@ -843,15 +991,14 @@ async function objectUpsert(ctx: CommandContext, options: {
 async function objectUpdate(ctx: CommandContext, id: string, options: {
   name?: string;
   content?: string;
+  contentFile?: string;
+  contentStdin?: boolean;
   isEmbedded?: boolean;
   icon?: string;
   color?: string;
 }): Promise<void> {
   const body: Record<string, unknown> = {};
-  const contentAst = parseContentAstOption(options.content);
-  if (contentAst !== undefined && options.name !== undefined) {
-    failUsage("--name and --content are mutually exclusive (--name becomes one text token; --content carries the whole contentAst)");
-  }
+  const contentAst = await resolveContentOption(ctx.io, options);
   // Title-is-content: --name rewrites the node's text content (its title).
   if (options.name !== undefined) {
     body.contentAst = [{ type: "text", text: options.name }];
@@ -866,7 +1013,7 @@ async function objectUpdate(ctx: CommandContext, id: string, options: {
     body.color = options.color.toLowerCase() === "none" ? null : options.color;
   }
   if (Object.keys(body).length === 0) {
-    failUsage("object update requires at least one of --name, --content, --isEmbedded, --icon, --color");
+    failUsage("object update requires at least one of --name, --content, --content-file, --content-stdin, --isEmbedded, --icon, --color");
   }
   const local = await ctx.local();
   const updated = await local.updateObject(id, body);
@@ -1121,7 +1268,9 @@ async function objectList(ctx: CommandContext, options: {
   limit?: string;
   cursor?: string;
   all?: boolean;
+  format?: string;
 }): Promise<void> {
+  const format = parseContentFormat(options.format);
   const classes = options.class ?? [];
   // Row-visibility map (the --all trap): the bare listing is ACTIVE rows of
   // every render kind — classes, standalone pages, AND embedded blocks —
@@ -1157,12 +1306,17 @@ async function objectList(ctx: CommandContext, options: {
     nextCursor = body.nextCursor ?? null;
     cursor = body.nextCursor ?? undefined;
   } while (options.all === true && cursor !== undefined);
-  const machine = { objects, nextCursor: options.all === true ? null : (nextCursor ?? null) };
-  const displayNames = await resolveNamelessDisplayNames(ctx, objects);
-  const rows = objects.map((object) => [
+  const renderedObjects = format !== undefined ? objects.map((object) => withRenderedContent(local, object, format)) : objects;
+  const machine = { objects: renderedObjects, nextCursor: options.all === true ? null : (nextCursor ?? null) };
+  if (format !== undefined && ctx.opts.json !== true) {
+    emit(ctx, renderedBlocks(renderedObjects), machine);
+    return;
+  }
+  const displayNames = await resolveNamelessDisplayNames(ctx, renderedObjects);
+  const rows = renderedObjects.map((object) => [
     displayNames.get(String(object.id)) ??
       (typeof object.name === "string" && object.name.length > 0 ? object.name : "(untitled)"),
-    renderKindLabel(object as { isClass?: boolean; isEmbedded?: boolean; parentId?: string | null }),
+    kindWithLinkHint(object),
     String(object.id),
   ]);
   emit(ctx, `${formatTable([["NAME", "KIND", "ID"], ...rows])}\n`, machine);
@@ -2166,6 +2320,25 @@ async function assetAttach(ctx: CommandContext, assetId: string, options: { obje
 }
 
 /**
+ * `notees asset detach <assetId> --object <nodeId>` — remove the `node_asset`
+ * link authored by `asset.attach` / `asset add --object`. Unlike attach it
+ * needs no `/api/assets/:id/info` round-trip: detach carries only the two ids,
+ * so a link can still be cleaned up after the CAS blob was garbage-collected.
+ * The CAS blob and asset metadata survive until GC; the node is untouched.
+ * Idempotent: deleting an absent `(node_id, asset_id)` pair is a state no-op.
+ */
+async function assetDetach(ctx: CommandContext, assetId: string, options: { object?: string }): Promise<void> {
+  if (options.object === undefined) failUsage("asset detach requires --object <nodeId>");
+  await assertObjectExists(await ctx.local(), options.object);
+  await submitEnvelope(ctx, "asset.detach", { objectId: options.object, assetId }, [options.object]);
+  emit(ctx, `detached ${assetId} from ${options.object}\n`, {
+    assetId,
+    objectId: options.object,
+    detached: true,
+  });
+}
+
+/**
  * `notees asset list [--object <id>] [--limit n]` — the workspace asset
  * index (GET /api/assets, newest first; server-capped at 1000 per page).
  * `--object` filters client-side to the assets attached to that node (the
@@ -2880,18 +3053,23 @@ async function objectPropertySet(
   ctx: CommandContext,
   id: string,
   schemaRef: string,
-  value: string,
-  options: { idx?: string; force?: boolean },
+  value: string | undefined,
+  options: { idx?: string; force?: boolean; valueFile?: string; valueStdin?: boolean; rawValue?: boolean },
 ): Promise<void> {
+  const fileValue = options.valueFile !== undefined || options.valueStdin === true;
+  if (fileValue && value !== undefined) failUsage("positional <value> and --value-file/--value-stdin are mutually exclusive");
+  if (!fileValue && value === undefined) failUsage("object property set requires <value> (or --value-file <path> / --value-stdin)");
+  const raw = fileValue ? await readTextPayload(ctx.io, options.valueFile, options.valueStdin, "--value") : value!;
   const schema = await resolvePropertySchemaRef(ctx, schemaRef);
   const detail = await fetchSchemaDetail(ctx, schema.id);
-  const idx = Number.parseInt(options.idx ?? "0", 10);
-  if (!Number.isInteger(idx) || idx < 0) failUsage("--idx must be a non-negative integer");
-  let parsed: unknown = value;
-  try {
-    parsed = JSON.parse(value) as unknown;
-  } catch {
-    // Plain string value — the common case for text-ish schemas.
+  const idx = parseSlotIndex(options.idx);
+  let parsed: unknown = raw;
+  if (options.rawValue !== true) {
+    try {
+      parsed = JSON.parse(raw) as unknown;
+    } catch {
+      // Plain string value — the common case for text-ish schemas.
+    }
   }
   let machineExtra: Record<string, unknown> = {};
   if (detail.type === "select" || detail.type === "multi_select") {
@@ -2899,7 +3077,7 @@ async function objectPropertySet(
     parsed = resolution.value;
     if (resolution.verbatim === true) {
       ctx.io.stderr.write(
-        `warning: "${JSON.stringify(value)}" matches no stored option of ${detail.name} — stored verbatim (--force)\n`,
+        `warning: "${JSON.stringify(raw)}" matches no stored option of ${detail.name} — stored verbatim (--force)\n`,
       );
       machineExtra = { storedVerbatim: true };
     } else if (resolution.resolvedFrom !== undefined) {
@@ -2987,10 +3165,7 @@ async function objectPropertySetBatch(ctx: CommandContext, options: {
           if (!PROPERTY_UUID_PATTERN.test(schemaId)) {
             throw new CliError(EXIT.usage, `no property schema named "${entry.schema}"`);
           }
-          const idx = entry.idx === undefined ? 0 : Number(entry.idx);
-          if (!Number.isInteger(idx) || (idx as number) < 0) {
-            throw new CliError(EXIT.usage, "idx must be a non-negative integer");
-          }
+          const idx = parseSlotIndex(entry.idx as string | number | undefined, `entry ${index} idx`);
           let value = entry.value;
           const detail = await detailOf(schemaId);
           if (detail.type === "select" || detail.type === "multi_select") {
@@ -6531,14 +6706,17 @@ function buildProgram(): Command {
     .command("get [id]")
     .description("fetch an object (a local miss runs one confirmation sync before 404 — the error details carry the store cursor and any sync failure; --ids <uuid...> fetches many, in order — unknown ids land in `missing`, exit stays 0)")
     .addOption(new Option("--ids <uuid...>", "fetch several objects (mutually exclusive with the positional id; a 404 id is tolerated: returned under `missing`)"))
-    .action(async (id: string | undefined, options: { ids?: string[] }, command: Command) => {
+    .option("--format <fmt>", "render content as plain text or markdown ([[Title]] mentions, [[YYYY/MM/DD]] date pills); --json/piped adds `rendered` alongside `contentAst`")
+    .option("--group-by-schema", "group multi-slot properties by schema (human summary + additive `propertiesBySchema` in JSON)", false)
+    .action(async (id: string | undefined, options: { ids?: string[]; format?: string; groupBySchema?: boolean }, command: Command) => {
       if (options.ids !== undefined && options.ids.length > 0) {
         if (id !== undefined) failUsage("object get takes either an id or --ids, not both");
+        if (options.format !== undefined || options.groupBySchema === true) failUsage("--format and --group-by-schema apply to single-id object get (not --ids)");
         await objectGetMany(ctxOf(command), options.ids);
         return;
       }
       if (id === undefined) failUsage("object get requires an id or --ids");
-      await objectGet(ctxOf(command), id);
+      await objectGet(ctxOf(command), id, options);
     });
   object
     .command("create")
@@ -6558,6 +6736,8 @@ function buildProgram(): Command {
       "--content <json>",
       "contentAst token array for rich content (mentions, markdown links [label](href) in text tokens, …; mutually exclusive with --name; validated against the content grammar — a mention's custom label rides the optional customLabel key, never a captured text)",
     )
+    .option("--content-file <path>", "read the contentAst JSON array from a UTF-8 file (leading BOM stripped; shell-quoting-free; mutually exclusive with --name/--content/--content-stdin)")
+    .option("--content-stdin", "read the contentAst JSON array from stdin (mutually exclusive with --name/--content/--content-file/--stdin)", false)
     .option("--class <id>", "class id (repeatable)", (value: string, previous: string[]) => previous.concat([value]), [] as string[])
     .option("--parent <id>", "parent object id")
     .option("--icon <icon>", "icon (applied via a follow-up update — see object.update)")
@@ -6613,26 +6793,34 @@ function buildProgram(): Command {
         "text values may be a string or a {\"nodeId\":\"…\"} carrier-block ref). " +
         "Select schemas take an option id or label — labels resolve to their option id, and a value matching " +
         "no stored option fails loud (naming them) unless --force stores it verbatim. " +
+        "Use --value-file <path> or --value-stdin to bypass shell quoting (exact UTF-8 bytes, leading BOM stripped; --raw-value skips JSON parsing). " +
         "--batch --stdin reads a JSON array of {objectId, schema, value, idx?} and applies it with --jobs concurrency " +
         "(per-item failures collected into `failures`; exit 1 when any fail)",
     )
-    .option("--idx <n>", "slot index for multi-valued schemas", "0")
+    .option("--idx <n>", "slot index for multi-valued schemas (strict non-negative integer)", "0")
     .option("--force", "select schemas: store a value that matches no stored option instead of refusing (warns)", false)
+    .option("--value-file <path>", "read the value from a UTF-8 file instead of the positional argument (JSON-parsed unless --raw-value; mutually exclusive with positional value)")
+    .option("--value-stdin", "read the value from stdin instead of the positional argument (mutually exclusive with positional value and --value-file)", false)
+    .option("--raw-value", "store the exact file/stdin/argument string without JSON parsing (so JSON-looking paths stay strings)", false)
     .option("--batch", "read a JSON array of {objectId, schema, value, idx?} from stdin and set them all (requires --stdin)", false)
     .option("--stdin", "with --batch: read the entries from stdin", false)
     .option("--jobs <n>", "batch concurrency 1–32 (default 8)", "8")
     .option("--stop-on-error", "batch: abort the remaining entries on the first failure", false)
-    .action(async (id: string | undefined, schema: string | undefined, value: string | undefined, options: { idx?: string; force?: boolean; batch?: boolean; stdin?: boolean; jobs?: string; stopOnError?: boolean }, command: Command) => {
+    .action(async (id: string | undefined, schema: string | undefined, value: string | undefined, options: { idx?: string; force?: boolean; valueFile?: string; valueStdin?: boolean; rawValue?: boolean; batch?: boolean; stdin?: boolean; jobs?: string; stopOnError?: boolean }, command: Command) => {
       if (options.batch === true) {
         if (id !== undefined || schema !== undefined || value !== undefined) {
           failUsage("--batch takes no positional arguments (entries come from --stdin)");
+        }
+        if (options.valueFile !== undefined || options.valueStdin === true || options.rawValue === true) {
+          failUsage("--value-file/--value-stdin/--raw-value apply to single property set, not --batch");
         }
         if (options.stdin !== true) failUsage("--batch requires --stdin (the JSON array is read from stdin)");
         await objectPropertySetBatch(ctxOf(command), options);
         return;
       }
-      if (id === undefined || schema === undefined || value === undefined) {
-        failUsage("object property set requires <id> <schema> <value> (or --batch --stdin)");
+      if (options.stdin === true) failUsage("--stdin requires --batch (for single values use --value-stdin)");
+      if (id === undefined || schema === undefined) {
+        failUsage("object property set requires <id> <schema> <value> (or --value-file/--value-stdin, or --batch --stdin)");
       }
       await objectPropertySet(ctxOf(command), id, schema, value, options);
     });
@@ -6746,7 +6934,8 @@ function buildProgram(): Command {
     .option("--limit <n>", "return at most n children", undefined)
     .option("--count", "print only the child count", false)
     .option("--fields <a,b,c>", "project each row to these keys (id is always kept)", undefined)
-    .action(async (id: string, options: { offset?: string; limit?: string; count?: boolean; fields?: string }, command: Command) => {
+    .option("--format <fmt>", "render each child's content as plain text or markdown (JSON adds `rendered`; lone-mention rows also carry `linkTarget` + `titleKind: \"link\"`)")
+    .action(async (id: string, options: { offset?: string; limit?: string; count?: boolean; fields?: string; format?: string }, command: Command) => {
       await objectChildren(ctxOf(command), id, options);
     });
   object
@@ -6770,6 +6959,8 @@ function buildProgram(): Command {
       "--content <json>",
       "replace the node's content with this contentAst token array (mentions, markdown links [label](href) in text tokens, …; mutually exclusive with --name; validated against the content grammar — a mention's custom label rides the optional customLabel key, never a captured text)",
     )
+    .option("--content-file <path>", "read the replacement contentAst JSON array from a UTF-8 file (leading BOM stripped; mutually exclusive with --name/--content/--content-stdin)")
+    .option("--content-stdin", "read the replacement contentAst JSON array from stdin (mutually exclusive with --name/--content/--content-file)", false)
     .addOption(
       new Option("--isEmbedded", "demote: embed the node in the parent's body (the Block role)").default(
         undefined,
@@ -6820,6 +7011,7 @@ function buildProgram(): Command {
     .option("--property <schemaId:value>", "exact-match property filter (value = everything after the first colon)")
     .option("--limit <n>", "page size")
     .option("--cursor <id>", "pagination cursor")
+    .option("--format <fmt>", "render each row's content as plain text or markdown (JSON adds `rendered`; lone-mention rows also carry `linkTarget` + `titleKind: \"link\"`)")
     .option(
       "--all",
       "fetch every page (follows the cursor to exhaustion; --limit becomes the page size). Lists every ACTIVE row — classes, standalone pages, and embedded blocks, unless narrowed by a filter; trashed rows are excluded (add --inactive/--trashed for the trash)",
@@ -6854,7 +7046,7 @@ function buildProgram(): Command {
     .description(
       "search — plain text (FTS) or the query language: class:Name (name or uuid), isClass:true|false, isEmbedded:true|false, " +
         "prop:name:<op>value (:= != :> :>= :< :<=, bare : = contains, no value = exists; schema by name or uuid), " +
-        "bare schema fields (year:>2010), text:term, linked:Name (name or uuid), \"quoted phrases\", AND OR NOT, ( ). " +
+        "bare schema fields (year:>2010), text:term, name:term / title:term (title contains; a user property schema literally named name/title wins bare name:/title:, prop:name:/prop:title: always force the schema), linked:Name (name or uuid), \"quoted phrases\", AND OR NOT, ( ). " +
         "--json rows carry the match tier (0–3 direct · 4 parent-name · 5 alias · 6 fuzzy rescue · 7 property fan-out)",
     )
     .addOption(new Option("--isClass", "filter: class nodes only (plain-text search only)").default(undefined))
@@ -6978,13 +7170,15 @@ function buildProgram(): Command {
   const tag = program.command("tag").description("tag operations (a tag is any page)");
   tag
     .command("assign <objectId> <tag>")
-    .description("assign a tag to an object (tag: page uuid or page title; idempotent)")
+    .alias("add")
+    .description("assign a tag to an object (alias: add; tag: page uuid or page title; idempotent)")
     .action(async (objectId: string, tagRef: string, _options: object, command: Command) => {
       await tagMembership(ctxOf(command), objectId, tagRef, "assign");
     });
   tag
     .command("unassign <objectId> <tag>")
-    .description("remove an object's tag (tag: page uuid or page title; idempotent)")
+    .alias("remove")
+    .description("remove an object's tag (alias: remove; tag: page uuid or page title; idempotent)")
     .action(async (objectId: string, tagRef: string, _options: object, command: Command) => {
       await tagMembership(ctxOf(command), objectId, tagRef, "unassign");
     });
@@ -7226,6 +7420,13 @@ function buildProgram(): Command {
     .requiredOption("--object <id>", "the node to attach the asset to")
     .action(async (assetId: string, options: { object: string }, command: Command) => {
       await assetAttach(ctxOf(command), assetId, options);
+    });
+  asset
+    .command("detach <assetId>")
+    .description("detach an asset from a node (removes the node_asset link; the CAS blob and asset metadata survive; works even if the CAS blob is gone)")
+    .option("--object <id>", "the node to detach the asset from (required)")
+    .action(async (assetId: string, options: { object?: string }, command: Command) => {
+      await assetDetach(ctxOf(command), assetId, options);
     });
   asset
     .command("list")

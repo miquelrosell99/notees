@@ -62,6 +62,12 @@ and the monorepo root's `docs/developers/development.md`.
    restores/rebuilds is owned by `SyncEngine` — host callbacks must not
    duplicate it, and `durableFileBackend.restore` stages temp + fsync + atomic
    rename (never unlink-then-write the main DB file).
+   Object/children/list/search/query rows carry additive `linkTarget` +
+   `titleKind` (`"link"` when content is a sole mention); `object get`/`children`/
+   `list --format plain|markdown` add `rendered` in JSON, `object get
+   --group-by-schema` adds `propertiesBySchema`, and shell-quoting-sensitive
+   inputs ride `--value-file`/`--value-stdin`/`--raw-value` and
+   `--content-file`/`--content-stdin` (never implicit `@file` expansion).
    Exit codes follow `src/exit-codes.ts` (0 ok, 1 domain, 2
    usage, 3 auth, 4 conflict, 5 network) — a changed exit code is a breaking
    change.

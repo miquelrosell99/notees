@@ -136,6 +136,8 @@ export interface ShellHelpers {
   }>;
   /** `notees asset attach` as a helper: link an EXISTING asset to a node (idempotent — the node_asset row upserts). */
   attachAsset(assetId: string, objectId: string): Promise<{ assetId: string; objectId: string; attached: boolean }>;
+  /** `notees asset detach` as a helper: remove the node_asset link (the CAS blob and asset metadata survive). */
+  detachAsset(assetId: string, objectId: string): Promise<{ assetId: string; objectId: string; detached: boolean }>;
   /** Markdown bundle text for the given object ids. `export` is a reserved
    * word in JS, so the callable alias is `exportMd`; the spec-named property
    * stays reachable as `helpers.export(ids)` in scripts / `globalThis.export`
@@ -195,6 +197,7 @@ giant heredoc):
   upload(filePath)                           upload a file from disk -> asset id
   addAssets(pathOrPaths, objectId?)          bulk upload: files and/or directories (recursive) -> {added, assets, failures}; objectId attaches each upload
   attachAsset(assetId, objectId)             link an EXISTING asset to a node (idempotent — re-attach is a no-op)
+  detachAsset(assetId, objectId)             remove a node's asset link (the CAS blob and asset metadata survive)
   exportMd(ids) (alias: export)              markdown bundle text for the given object ids
   makeOp(opType, payload, affected?)         build an envelope-v3 op (HLC-stamped; NOT submitted)
   submitOp(opType, payload, affected?)       apply one op locally + push it through the outbox -> {savedCount, savedIds}
@@ -410,6 +413,11 @@ function buildHelpers(client: ApiClient, local: LocalWorkspace): ShellHelpers {
         ),
       ]);
       return { assetId: info.assetId, objectId, attached: true };
+    },
+    detachAsset: async (assetId, objectId) => {
+      await assertObjectExists(local, objectId);
+      await submitOps([await makeOp("asset.detach", { objectId, assetId }, [objectId])]);
+      return { assetId, objectId, detached: true };
     },
     export: exportMarkdown,
     exportMd: exportMarkdown,
