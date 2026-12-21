@@ -249,7 +249,7 @@ describe("Workspace Settings Features tab (lockstep SHIPPED)", () => {
     const switches = rows.map((row) => within(row).getByRole("switch"));
     expect(switches).toHaveLength(7);
     for (const toggle of switches) {
-      // Lockstep shipped (GTK/Flutter v3.0.0): the toggles write.
+      // Lockstep shipped (Flutter v3.0.0): the toggles write.
       expect(toggle).toBeEnabled();
       expect(toggle).toHaveAttribute("aria-checked", "true");
     }

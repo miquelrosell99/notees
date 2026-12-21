@@ -63,7 +63,7 @@ const FIXTURE_FILES = readdirSync(fixturesDir).filter((f) => f.endsWith(".json")
 /** Load a fixture's envelopes, opening encrypted ones: a fixture carrying a
  * `crypto` block (E2EE corpus) has `{"$e": {iv, ct}}` payloads that must be
  * decrypted with its published test workspace key before replay — the same
- * decrypt-then-apply contract the GTK/Flutter ports implement. */
+ * decrypt-then-apply contract the Flutter port implements. */
 async function loadFixture(name: string): Promise<Record<string, unknown>[]> {
   const raw = JSON.parse(readFileSync(join(fixturesDir, name), "utf8")) as {
     envelopes?: Record<string, unknown>[];

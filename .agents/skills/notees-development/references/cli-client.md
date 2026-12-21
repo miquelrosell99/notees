@@ -10,13 +10,12 @@ and the monorepo root's `docs/developers/development.md`.
 1. **The monorepo workspace is the lockstep boundary — there is no `vendor/`.**
    The core packages live in `packages/*`; a wire/applier/model change lands
    there and the CLI consumes it as a workspace project. A wire/applier/model
-   change is not done until the fixture gate converges (TS reference + GTK +
+   change is not done until the fixture gate converges (TS reference +
    Flutter over byte-identical, sha256-pinned fixtures in
    `packages/protocol/fixtures/`) — and the root `fixture-drift` workflow
    fails any commit that changes the canonical corpus without updating the
-   GTK (`clients/gtk/tests/fixtures/wire/`) and Flutter
-   (`clients/flutter/test/fixtures/wire/`) copies in the same commit. Never
-   edit fixture bytes anywhere.
+   Flutter (`clients/flutter/test/fixtures/wire/`) copy in the same commit.
+   Never edit fixture bytes anywhere.
 2. **Dev-condition exports.** vitest resolves `src`, `tsc` resolves `dist`.
    After changing a `packages/*` public API, run `pnpm -r --filter "@notees/*"
    build` before `pnpm typecheck` / `pnpm test`.

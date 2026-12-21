@@ -119,7 +119,7 @@ export function templatedTitleOf(node: NodeLike, client: TitleClient): string | 
     // aliases are EQUAL-RANK: a placeholder matching both resolves to the
     // first indexed property in the deterministic effective-properties
     // read order (all replicas derive the same order from the log — the
-    // GTK/Flutter ports MUST index in their effective-read order too).
+    // the Flutter port MUST index in its effective-read order too).
     const byName = new Map<string, EffectiveProperty>();
     const index = (key: string, prop: EffectiveProperty): void => {
       if (!byName.has(key)) byName.set(key, prop);

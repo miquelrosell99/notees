@@ -134,7 +134,7 @@ describe("canonical fixtures (SCHEMA.md gate)", () => {
           if (isEncryptedPayload(raw.payload)) {
             // v4 wire stubs seal opType + metadata + payload inside $e: open with
             // the fixture's public test key, then validate the flat envelope and
-            // its op payload (the lockstep contract for GTK/Flutter replay).
+            // its op payload (the lockstep contract for Flutter replay).
             const cryptoBlock = (fixture as { crypto?: { workspaceKey?: string; workspaceKeys?: Record<string, string> } }).crypto;
             expect(cryptoBlock, `${fixture.name} carries its workspace key`).toBeDefined();
             const wire = wireEnvelopeSchema.parse(raw);

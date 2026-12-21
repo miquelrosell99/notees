@@ -3,7 +3,7 @@
  * for scrypt/HMAC/SHA-256 (WebCrypto has no scrypt). Formats match the
  * server-side groundwork in apps/server/src/auth.ts: wrapped keys and
  * verifiers are base64url(iv ‖ tag ‖ ct) / base64url(HMAC-SHA256(...)).
- * Ports: GTK (cryptography), Flutter (Dart) — keep this file dependency-thin
+ * Ports: Flutter (Dart cryptography) — keep this file dependency-thin
  * and side-effect free; it is the reference for the lockstep corpus.
  */
 
@@ -54,7 +54,7 @@ export const SCRYPT_PARAMS = { N: 131072, r: 8, p: 1 } as const;
  * accepted minimum (fail loud rather than unwrap under a weak KDF), above
  * the ceiling a corrupted or hostile record would allocate unreasonable
  * scrypt scratch before any verifier can be checked (worst case inside the
- * window is 256 MiB). The ports (GTK cryptography, Flutter pointycastle)
+ * window is 256 MiB). The port (Flutter pointycastle)
  * carry the same window — keep them in sync.
  */
 export const SCRYPT_PARAM_LIMITS = { minN: 2 ** 14, maxN: 2 ** 18, maxR: 8, maxP: 4 } as const;
@@ -780,7 +780,7 @@ export async function openSealedKey(recipientPrivateKey: Uint8Array, sealedText:
 // CAS asset bytes seal with a PER-ASSET random 12-byte IV that lives OUTSIDE
 // the blob as server-side asset metadata (never wire/op-log state). The blob
 // layout is tag(16) ‖ ct — TAG FIRST, same convention as the envelope payload
-// slot's ct field. Ports (GTK cryptography, Flutter package:cryptography)
+// slot's ct field. The port (Flutter package:cryptography)
 // must match this layout for cross-client asset sharing.
 
 /** Seal asset bytes: returns the external IV and the tag-first sealed blob. */

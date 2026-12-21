@@ -150,7 +150,7 @@ the restoring device's own unpushed intent and local echoes before any post-wipe
 `ack` frames mark pushed and prune inside the engine as well). Decrypted snapshot bytes
 pass `inspectSnapshotImageHeader` before any store swap: SQLite header magic required and
 `PRAGMA user_version` (header bytes 60–63, big-endian) must be `> 0` and `<= SCHEMA_VERSION`
-(`1..SCHEMA_VERSION`; Flutter and GTK enforce the non-zero/magic check). A refused newer
+(`1..SCHEMA_VERSION`; Flutter also enforces the non-zero/magic check). A refused newer
 snapshot raises `SnapshotCheckpointError` with local store, cursor, and outbox untouched —
 never an automatic catch-up fallback, because pre-v4 history may live only in the
 checkpoint once `legacy_envelope_v3` rows have been cleared. Explicit recovery on an
@@ -605,29 +605,21 @@ without touching the store, and a persisted `rebuildPending` flag clears so the 
 the sealed checkpoint + tail instead of replaying only the post-prune tail. Unpushed local
 intent and its local echoes are re-persisted into `local_op_log` immediately after
 `requeueParked` and before the post-rebuild push, so a failed or interrupted push never
-loses local work. Flutter and GTK additionally gate checkpoint **publishing** off by
-default (`SyncV2Service.snapshotUploadEnabled`, GTK `SyncEngine(snapshot_upload_enabled=...)`)
-while their checkpoint exporters are non-canonical — outbox push, catch-up pull, realtime
+loses local work. Flutter additionally gates checkpoint **publishing** off by
+default (`SyncV2Service.snapshotUploadEnabled`)
+while its checkpoint exporter is non-canonical — outbox push, catch-up pull, realtime
 apply, and manual local rebuilds run identically either way, and Flutter's Settings snapshot
-row reports the paused state honestly instead of claiming an upload. All three
-clients implement the rebuild contract: `@notees/sync`, GTK `SyncEngine` (store v35:
-`verified_seq` / `rebuild_pending` on `sync_watermark`, `is_server_log_complete`,
-`PrunedRebuildSkippedError`), and Flutter `SyncV2Service` (DB v49:
+row reports the paused state honestly instead of claiming an upload. Both
+clients implement the rebuild contract: `@notees/sync` and Flutter `SyncV2Service` (DB v49:
 `LatestSnapshotResponse.isServerLogComplete`, `PrunedRebuildSkippedException`).
 
 **restoreEpoch.** A per-workspace server counter; a change tells clients the server was
 restored/rebuilt: park un-synced ops, wipe local state, resync from seq 0, requeue parked,
 push+pull (`resyncFromEpochChange`). Before wiping on an epoch change, clients fail
 closed: plaintext (`sealed=false`) snapshot metadata refuses before any wipe, and a
-pruned new-epoch log with no sealed checkpoint refuses (`SnapshotCheckpointError` in TS;
-`SnapshotRestoreRefusedError` in GTK) with the local store and outbox intact. GTK's
-`maybe_restore_snapshot` downloads, decrypts, preflights, and transactionally restores a
-new-epoch sealed snapshot *before* clearing old-epoch dedupe/watermark bookkeeping
-(`reset_sync_bookkeeping`), and every `wipe_derived(keep_outbox=True)` preserves all
-outbox rows including quarantined ones. GTK remote replay also halts fail-loud on unknown
-op types and strict payload-schema errors (`EnvelopeValidationError`) before advancing
-the page cursor. The epoch stays at 0 by contract, but the full client mechanism is
-implemented and tested.
+pruned new-epoch log with no sealed checkpoint refuses (`SnapshotCheckpointError`) with
+the local store and outbox intact. The epoch stays at 0 by contract, but the full client
+mechanism is implemented and tested.
 
 **Conflicts — reported, never blocking.** `detectConflicts` (`conflicts.ts`) maps the
 op registry to four kinds: `move_move` (concurrent `object.create` with differing
@@ -852,7 +844,7 @@ node→asset assertions in the derived store (`node_asset`).
 
 ## 9. Clients
 
-*Implemented — the web client is the full editor; GTK/Flutter are lockstep clients (see below).*
+*Implemented — the web client is the full editor; Flutter is a lockstep client (see below).*
 
 **Web** (`apps/web`). `src/core/workspace-client/` is the whole data path: a `Store`
 in the Web Worker (sqlite-wasm over the OPFS VFS when the VFS initializes — DB pages
@@ -1001,7 +993,7 @@ The live count moved OFF the panel: the ACTIVE hosted tab carries a total-count
 badge beside its name (NodeCollection computes the open tab's displayed row
 count post-refinement and hands it to NodeCollectionTabs;, replacing the "N of M nodes match" foot line).
 
-**GTK / Flutter** (in-tree at `clients/gtk`, `clients/flutter` — formerly the `notees-gtk` / `notees-flutter` sibling repos). Lockstep clients: strict payload validators + local appliers mirroring `packages/store` (same OR-Set gating, same LWW rules). Current with the TS reference as of the 2026-10-01 batch (tags + `tag.unassign`, title-is-content, `class.reorder`); both tagged `v2.0.0-m1` with CI-published releases. Any new op requires the same three-way lockstep.
+**Flutter** (in-tree at `clients/flutter` — formerly the `notees-flutter` sibling repo). Lockstep client: strict payload validators + local appliers mirroring `packages/store` (same OR-Set gating, same LWW rules), releasing with CI-published `flutter-v*` tags. Any new op requires the same TS + Flutter lockstep. (The Python/GTK4 client formerly at `clients/gtk` was retired and removed from the tree.)
 
 **CLI** (in-tree at `clients/cli` — merged 2026-11-17, formerly the standalone
 `notees-cli` repo split from `apps/cli` 2026-10-05; a root pnpm workspace
@@ -1107,7 +1099,7 @@ code is narrower in these places:
 4. ~~**`contentAst`, not `contentDeltaB64`, is the live carrier.**~~ RECONCILED
    2026-12-15: `object.text.merge` ships the per-node RGA sequence CRDT over
    `contentAst` atoms (`packages/domain/src/text-crdt.ts`, store v41 `node_text_crdt`,
-   GTK + Flutter lockstep); no `contentDeltaB64` / Yjs carrier exists on the wire.
+   TS + Flutter lockstep); no `contentDeltaB64` / Yjs carrier exists on the wire.
 5. **`class_list` read model.** SCHEMA.md describes the class listing as a derived
    `class_list` read model; the code lists classes from the `class` registry table joined with
    `class_member_set` (`routes-objects.ts`), with the node row as structural authority.

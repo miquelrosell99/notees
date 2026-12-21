@@ -11,7 +11,7 @@ import 'package:notees/domain/models/relay/payload_crypto.dart';
 ///
 /// `test/fixtures/wire/` is a verbatim port of
 /// `packages/protocol/fixtures/` from the Notees monorepo — the same
-/// canonical fixtures the TypeScript reference and the GTK client validate
+/// canonical fixtures the TypeScript reference validates
 /// against. Every envelope the reference produces must parse through the
 /// Flutter wire models and re-serialize field-by-field, and every payload
 /// must validate against the op registry (`op-types.ts` port in

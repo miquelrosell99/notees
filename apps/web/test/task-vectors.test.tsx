@@ -6,9 +6,8 @@
  * extracted Projects-group derivation, the reminder-moment derivation, the
  * one-tap postpone eligibility + write, and the shared close/reopen command
  * (status + Closed stamp in ONE undo batch, the checkbox and the direct
- * Status selection producing identical batches). The GTK suite consumes the
- * same bytes — a semantic change lands in the vectors first and both suites
- * stay green on them.
+ * Status selection producing identical batches). A semantic change lands in
+ * the vectors first and the suite stays green on them.
  */
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";

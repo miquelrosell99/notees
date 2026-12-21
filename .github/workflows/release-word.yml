@@ -5,7 +5,7 @@ name: release-word
 # so a stray tag on unrelated work cannot publish. The build job installs,
 # builds, and tests the add-in, then zips dist/ (run from clients/word so the
 # paths inside the zip are dist/...); the release job attaches the zip to the
-# tag's GitHub Release (softprops, same pattern as the gtk pipeline).
+# tag's GitHub Release (softprops).
 
 on:
   push:

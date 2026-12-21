@@ -28,7 +28,7 @@ one of two paths:
 **A purely additive store column rides no log migration at all.** When the derived
 schema alone gains a column with a convergent default, the change ships as a
 `SCHEMA_VERSION` bump + a guarded ALTER in `packages/store/src/schema.ts` (and the
-GTK/Flutter schema ladders) — no script, no backup, no epoch bump.
+the Flutter schema ladder) — no script, no backup, no epoch bump.
 
 ## 1. The two migration kinds
 

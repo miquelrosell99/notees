@@ -4,7 +4,7 @@
  * grammar: links live as markdown `[label](href)` spans inside `text`
  * tokens, parsed at render time). Shared by the web renderer (InlineTokens)
  * and the export serializers (markdown/html/latex) so every surface linkifies
- * identically; GTK and Flutter port this grammar per SCHEMA.md.
+ * identically; Flutter ports this grammar per SCHEMA.md.
  *
  * Imports and external writers can only place raw text in a page title (the
  * store flattens rich tokens on document-chrome nodes), so this shape is the

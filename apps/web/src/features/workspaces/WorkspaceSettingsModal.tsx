@@ -45,13 +45,13 @@ import "../settings/settingsModal.css";
 
 /**
  * The feature toggles read + write through the shipped `workspace.feature.set`
- * op + `workspace_feature` derived table (lockstep SHIPPED: GTK/Flutter
+ * op + `workspace_feature` derived table (lockstep SHIPPED: Flutter
  * v3.0.0). F3's disable confirmation gates the OFF write: turning a family
  * off with existing instances opens a ConfirmationModal first ("N existing
  * objects keep their data — the family's surfaces hide"); a family with zero
  * instances (or an enable) writes immediately.
  */
-export const FEATURE_TOGGLE_WRITES_ENABLED = true; // lockstep SHIPPED: GTK/Flutter v3.0.0
+export const FEATURE_TOGGLE_WRITES_ENABLED = true; // lockstep SHIPPED: Flutter v3.0.0
 
 type DateFormat =
   | "YYYY/MM/DD"
@@ -352,7 +352,7 @@ export function WorkspaceSettingsModal({
                       nothing. */}
                   <ReadItLaterFeatureRow client={client!} />
                   {/* The write issues a workspace.feature.set through the
-                      normal client op path (lockstep SHIPPED: GTK/Flutter
+                      normal client op path (lockstep SHIPPED: Flutter
                       v3.0.0). F3's disable confirmation gates the OFF write
                       for families with instances (below). */}
                   {/* The Sources family's settings block: the citekey pattern with its

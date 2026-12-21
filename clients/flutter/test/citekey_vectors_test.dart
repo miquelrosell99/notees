@@ -11,8 +11,7 @@ import 'package:notees/domain/services/citekey_derive.dart';
 /// `citekey-generate.json` + `citekey-derive.json` (SCHEMA.md "Sources —
 /// shared parity contracts" and "Citations — citekey authority") are the
 /// single language-independent source the TypeScript reference suite
-/// (`packages/domain/test/sources-golden.test.ts`), the GTK suite
-/// (`clients/gtk/tests/test_citekey_vectors.py`), and this suite all
+/// (`packages/domain/test/sources-golden.test.ts`) and this suite both
 /// consume: the pattern compile + render, the generation + collision
 /// suffixing, and the derived-citekey authority's read contract (pinned
 /// reservation first, then node-id-order collision assignment).

@@ -11,14 +11,14 @@ file enforces the lockstep laws.
 
 1. **The fixture corpus is byte-pinned.** `clients/flutter/test/fixtures/wire/`
    is byte-identical (sha256) to `packages/protocol/fixtures/` — the shared
-   convergence corpus for the TS reference, the GTK client (`clients/gtk`),
-   and this app. NEVER edit fixture bytes, names, or counts. If the protocol
-   changes, the fixtures change in `packages/protocol/fixtures/` first and
-   are copied here verbatim; the root `fixture-drift` workflow fails any
-   commit that changes one copy without the others.
-2. **The lockstep law.** A wire/applier/model change is not done until all
-   three implementations (TS reference, GTK, Flutter) converge on the same
-   envelopes and derived state. Land parsers before authoring where the batch
+   convergence corpus for the TS reference and this app. NEVER edit fixture
+   bytes, names, or counts. If the protocol changes, the fixtures change in
+   `packages/protocol/fixtures/` first and are copied here verbatim; the root
+   `fixture-drift` workflow fails any commit that changes one copy without the
+   others.
+2. **The lockstep law.** A wire/applier/model change is not done until both
+   implementations (TS reference, Flutter) converge on the same envelopes and
+   derived state. Land parsers before authoring where the batch
    is gated; replay fixtures through the appliers
    (`test/fixture_replay_test.dart`, `test/fixtures_test.dart`,
    `test/content_lockstep_test.dart`) to prove convergence.
@@ -59,7 +59,7 @@ file enforces the lockstep laws.
    wrong.
 3. Verify identity: `sha256sum` each file against `packages/protocol/fixtures/`.
    The root `fixture-drift` workflow re-checks sha256 identity in CI — one
-   commit updates every copy (GTK's included).
+   commit updates both copies.
 4. Wire new fixtures into the replay suites (`fixtures_test.dart`,
    `fixture_replay_test.dart`, `content_lockstep_test.dart`, and the
    per-batch acceptance tests) so the Flutter appliers prove convergence.
@@ -77,7 +77,7 @@ file enforces the lockstep laws.
   `lib/domain/services/local_workspace_seed.dart`) against
   `packages/domain/src/seeds.ts` (law 10 in `../SKILL.md`).
 - Add the op to the known-registry test surface and replay the fixture.
-- Not done until the TS reference and GTK converge on the same fixture outcomes.
+- Not done until the TS reference and Flutter converge on the same fixture outcomes.
 
 ## Analyze pitfalls that break CI
 

@@ -6,7 +6,7 @@ name: release-connector
 # publish. The build job installs, builds, and tests the extension, then zips
 # dist/ (run from clients/connector so the paths inside the zip are
 # dist/...); the release job attaches the zip to the tag's GitHub Release
-# (softprops, same pattern as the gtk pipeline).
+# (softprops).
 
 on:
   push:

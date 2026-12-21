@@ -135,7 +135,7 @@ export function ApiKeysSection({ serverUrl, token, email }: { serverUrl: string;
     <section className="nt-settings-section">
       <h3 className="nt-settings-heading">API keys</h3>
       <p className="nt-settings-hint">
-        API keys let other clients (the CLI, GTK, Flutter) sign in as you. A key is
+        API keys let other clients (the CLI, Flutter, desktop shell) sign in as you. A key is
         shown once at creation — store it somewhere safe. Every key opens your
         workspaces by itself (your password seals the key at creation; it is checked
         like an unlock and never leaves the device). Scopes restrict what a key may

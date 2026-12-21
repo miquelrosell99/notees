@@ -4,7 +4,7 @@
  * op. The plan is computed once from the planner's read-time state, then
  * applied op-by-op (web: one undo-journal batch through the local store;
  * server: one ingested batch; the CLI calls the server route). Every op is
- * an ordinary convergent op, so GTK/Flutter clients converge on a merge by
+ * an ordinary convergent op, so Flutter clients converge on a merge by
  * replay without any applier change (the fixture-gate law for new op types
  * does not apply — the wire is untouched).
  *
@@ -301,7 +301,7 @@ interface SchemaLite {
 /**
  * Compute the merge plan. `db` is a derived-store handle (web local store,
  * server projection — both the TS implementation, the only merge planner
- * that exists; GTK/Flutter converge by replaying the resulting ops). Pure
+ * that exists; Flutter converges by replaying the resulting ops). Pure
  * read + pure op list: same inputs → same plan (multi-value element ids are
  * minted here, so a plan is a one-shot artifact — do not re-plan expecting
  * identical ids).

@@ -81,7 +81,7 @@ void main() {
   // Clock.update/advance: physical = max(wall, last.physical,
   // received.physical); the logical component then resolves by which
   // operand(s) won the max. Pins the Dart clock to the TypeScript norm so it
-  // cannot drift (same matrix as the GTK client's test_clock.py).
+  // cannot drift.
   group('hlc.ts parity matrix', () {
     HlcClock seeded(int physical, int logical) {
       final clock = HlcClock();

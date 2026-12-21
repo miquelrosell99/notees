@@ -48,7 +48,7 @@ write-time enforced (`MoveGuardError` on create/promotion/move of a
 standalone node under a non-page parent; demotion of a parented page with
 standalone children) and old logs are normalized by
 `scripts/migrate-main-parent-page.mts` + `scripts/migrate-is-embedded.mts`
-(LOCKSTEP-PENDING for the GTK/Flutter ports). `rendersWithDocumentChrome` /
+(LOCKSTEP-PENDING for the Flutter port). `rendersWithDocumentChrome` /
 `rendersAsInlineBlock`
 (`packages/domain/src/node.ts`) are the two branches every surface speaks
 ("child pages" = main-zone children, "child blocks" = the inline zone).
@@ -119,9 +119,8 @@ detected (`detectConflicts`: `move_move`, `node_deleted`, `class_conflict`,
   compose existing ops, never on the wire).
 - **CLI**: in-tree at `clients/cli` (root pnpm workspace consuming
   `packages/*` directly); the **lockstep law** applies to any wire change.
-- **GTK / Flutter**: in-tree at `clients/gtk` and `clients/flutter`; the
-  **lockstep law** applies to any wire change (see
-  `references/development-workflow.md`).
+- **Flutter**: in-tree at `clients/flutter`; the **lockstep law** applies to
+  any wire change (see `references/development-workflow.md`).
 
 ## Content + edges
 

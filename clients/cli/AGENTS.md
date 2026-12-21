@@ -107,12 +107,11 @@ operations.)
 
 - **The monorepo workspace is the lockstep boundary.** Wire/applier/model
   changes land in `packages/*` in this repo, and a wire change is not done
-  until the monorepo's fixture gate has converged (TS reference + GTK +
-  Flutter over byte-identical, sha256-pinned fixtures) — the
+  until the monorepo's fixture gate has converged (TS reference + Flutter
+  over byte-identical, sha256-pinned fixtures) — the
   `fixture-drift` workflow at the repo root fails any commit that changes
   the canonical corpus (`packages/protocol/fixtures/`) without updating the
-  GTK (`clients/gtk/tests/fixtures/wire/`) and Flutter
-  (`clients/flutter/test/fixtures/wire/`) copies in the same commit. The CLI
+  Flutter (`clients/flutter/test/fixtures/wire/`) copy in the same commit. The CLI
   consumes the core packages as workspace projects — there is no vendor pin
   to bump. Never edit fixture bytes anywhere.
   The `word-snapshot/` copy of the Word add-in is outside this law — it

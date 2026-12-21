@@ -325,7 +325,7 @@ for (const adapter of adapters) {
 
     it("the canonical fixture converges under forward and reverse delivery of the mapping ops", () => {
       // The REAL fixture replayed (the house loader) — not a hand-built
-      // stand-in: the GTK/Flutter ports pin this exact end state.
+      // stand-in: the Flutter port pins this exact end state.
       const fixture = loadFixture("external-ref.json") as unknown as Envelope[];
       const WS_F = "0192a000-0000-7000-8000-000000000001";
       const A = "0192a000-0000-7000-8000-000000000b10";

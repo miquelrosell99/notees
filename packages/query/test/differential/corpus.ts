@@ -18,7 +18,7 @@
  * stays loud. The register is EMPTY today — the two gaps it carried (the
  * extends-inherited binding default and the missing R4 scope gate in the
  * derived arm) were fixed in the compiler, in lockstep with the
- * GTK and Flutter compiler ports; their cases are ordinary parity assertions
+ * Flutter compiler port; their cases are ordinary parity assertions
  * now. Neither gap was an AST change; both were compiler-arm fixes.
  */
 

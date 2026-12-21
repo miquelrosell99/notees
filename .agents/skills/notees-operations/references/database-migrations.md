@@ -6,11 +6,10 @@ data. Two distinct kinds:
 ## 1. Derived-store schema migrations (code)
 
 `packages/store/src/schema.ts` `SCHEMA_VERSION`, gated by
-`PRAGMA user_version`, plus the GTK/Flutter local schema ladders. Additive is
+`PRAGMA user_version`, plus the Flutter local schema ladder. Additive is
 safe; **newer-than-code = hard error at open on that client — re-deploy the
 newer client or wipe + re-sync**. A breaking wire change additionally bumps
-PROTOCOL_VERSION + WS_PROTOCOL_VERSION + fixtures with the three-client
-lockstep.
+PROTOCOL_VERSION + WS_PROTOCOL_VERSION + fixtures with the client lockstep.
 
 ## 2. Live-log data migrations (E2EE-only)
 
@@ -72,5 +71,5 @@ publishes, whereas `:nightly` carries every merged main push.
 
 ## Lockstep ordering
 
-TS reference change → GTK + Flutter ports + tags → **then** the live
+TS reference change → Flutter port + tag → **then** the live
 migration. Option-record additions may migrate before the clients land.

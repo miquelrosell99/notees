@@ -314,7 +314,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     }
     // Content-Encoding negotiation (transfer only, no wire change): gzip when
     // the client advertises it (browsers always do and decompress
-    // transparently), identity otherwise — GTK/Flutter clients parse the
+    // transparently), identity otherwise — Flutter clients parse the
     // body themselves and keep receiving the raw blob.
     if (encodingHeaderHasGzip(request.headers["accept-encoding"])) {
       return reply

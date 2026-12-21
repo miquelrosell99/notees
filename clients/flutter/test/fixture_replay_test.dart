@@ -15,8 +15,8 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// Acceptance suite: replays the vendored protocol fixtures through the
 /// Flutter derived-state appliers — the same envelopes the monorepo's store
-/// tests and the GTK client replay must converge to the same derived state
-/// here. The throw-fixtures are deliberately excluded from the all-fixtures
+/// tests replay must converge to the same derived state here. The
+/// throw-fixtures are deliberately excluded from the all-fixtures
 /// replay: class-extends-cycle's final two envelopes close cycles and MUST
 /// throw CycleError on apply, class-extends-system-lock's tail deviates from
 /// the seeded system-extends sets and MUST throw SystemExtendsLockError
@@ -25,8 +25,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 /// fixture's public workspace key before replay — a raw `$e` envelope is
 /// apply-time-rejected by design.
 ///
-/// Expected outcomes mirror `tests/test_store_fixtures.py` (GTK) and
-/// `packages/store/test/store.test.ts` (monorepo).
+/// Expected outcomes mirror `packages/store/test/store.test.ts` (monorepo).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
@@ -284,7 +283,7 @@ void main() {
         () async {
       // The decrypted create carries the page's contentAst; the decrypted
       // update lands the icon. This is the E2EE lockstep claim: the same
-      // fixture the TS reference and the GTK client open byte-identically
+      // fixture the TS reference opens byte-identically
       // replays to the same derived state here.
       const page = '0192a000-0000-7000-8000-0000000000fc';
       final envelopes = await replayableEnvelopes('envelope-encrypted.json');

@@ -204,6 +204,6 @@ implementation that reproduces the ciphertext from the plaintext has a
 working, compatible encryptor — no source reading required. The vectors are
 covered by `packages/protocol/test/e2ee-vectors.test.ts`; a vector change is
 a wire change. The `sealedKeyWrap` vector in `e2ee.json` pins the X25519 +
-HKDF-SHA256 + AES-256-GCM member wrap byte-for-byte across TypeScript, GTK, and
+HKDF-SHA256 + AES-256-GCM member wrap byte-for-byte across TypeScript and
 Flutter, while `packages/protocol/fixtures/envelope-encrypted-mixed-epochs.json`
 pins replay across multiple workspace key epochs.

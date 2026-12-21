@@ -139,9 +139,9 @@ never silently drop or rename a fixture — plus envelope schema, KNOWN_OP_TYPES
 `Store.apply` on BOTH adapters (better-sqlite3 + sql.js).
 
 **Cross-implementation parity:** the same fixtures are vendored byte-identical
-(sha256-verified) to `notees-gtk` (`tests/fixtures/wire/`, pytest) and
-`notees-flutter` (`test/fixtures/wire/`, flutter_test). A semantic wire change
-is not done until all three implementations converge.
+(sha256-verified) to `clients/flutter` (`test/fixtures/wire/`, flutter_test).
+A semantic wire change is not done until the TS reference and the Flutter
+implementation converge.
 
 ## Adding an op type (order matters)
 
@@ -156,10 +156,10 @@ is not done until all three implementations converge.
    the wire.
 
 Additive = no `PROTOCOL_VERSION` bump (WIRE.md). A breaking change bumps the
-version + fixtures + all three clients together (lockstep law,
+version + fixtures + all clients together (lockstep law,
 `docs/developers/development.md`'s fixture gate — the clients themselves are
-listed in `docs/developers/README.md`): **TS reference with fixtures → GTK +
-Flutter ports and tags → live migration.**
+listed in `docs/developers/README.md`): **TS reference with fixtures → Flutter
+port and tag → live migration.**
 
 ## Seed-manifest changes (client alignment)
 
@@ -167,8 +167,7 @@ A change to the system seed manifest (`packages/domain/src/seeds.ts` — UUIDs,
 `SYSTEM_PROPERTY_SPECS`, `SYSTEM_EXTRA_CLASS_BINDINGS`, extends edges, icons,
 display names) checks the sibling seed manifests in the same slice:
 
-- `notees-gtk` — `src/notees_gtk/core/protocol/features.py`
-- `notees-flutter` — `lib/core/constants/system.dart` +
+- `clients/flutter` — `lib/core/constants/system.dart` +
   `lib/domain/services/local_workspace_seed.dart`
 - `clients/cli` — consumes `@notees/domain` directly in-tree; no separate
   seed manifest of its own, converges with the workspace.

@@ -66,14 +66,13 @@ than feared: the web split happened first (2026-11-05), so the web app is
 already consumable as a standalone repo; the shell reuses the vendor-pinned
 core packages like any other client.
 
-- **The niche question is settled the same narrow way**: Tauri remains the
-  Windows/macOS desktop target only — GTK stays Linux-native; the two must
-  not overlap.
-- **Sibling-client implications: none for GTK/Flutter.** The desktop shell
+- **The niche question is settled**: Tauri is the desktop shell on every
+  platform (Windows/macOS/Linux); the GTK client was retired.
+- **Sibling-client implications: none for Flutter.** The desktop shell
   uses the TS reference directly through the web client's own store
   (sql.js/OPFS in the webview, per `detectStoreMode`) — there is NO Rust
   SQLite port and no new store backend to keep fixture-identical, so no
-  GTK/Flutter lockstep debt is created. The only fixture-relevant surface
+  Flutter lockstep debt is created. The only fixture-relevant surface
   would be a future Rust store backend, which is explicitly out of scope.
 - The shell has zero custom native commands for v1 — the web boot flow
   keeps owning server URL + login.
@@ -95,8 +94,8 @@ short:
 
 - Git tags are the release mechanism — no GitHub Releases on this repo;
   ghcr images publish via CI on `v*` tags; X.Y.Z versioning forever.
-- **Any new op / strict payload change requires the three-way lockstep**
-  (TS reference with fixtures, GTK, Flutter) before it counts as done, and
+- **Any new op / strict payload change requires client lockstep**
+  (TS reference with fixtures + Flutter, plus the CLI gate) before it counts as done, and
   pre-batch clients fail loud on new envelopes — update clients before
   mixing writers; never run a pre-batch client build against a migrated
   server.

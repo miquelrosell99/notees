@@ -56,9 +56,6 @@ exist and how the wire stays convergent between them:
   consuming this repo's `packages/*` directly (the retired `vendor/notees`
   submodule is gone). Releases: `cli-v*` tags → `release-cli.yml` attaches
   the `cli.mjs` bundle to the tag's GitHub Release.
-- **clients/gtk** — the GTK4 desktop client: Python lockstep port of the
-  protocol, derived SQLite appliers, sync engine. Releases: `gtk-v*` tags →
-  `release-gtk.yml` publishes sdist/wheel + Arch package + GitHub Release.
 - **clients/flutter** — the mobile client: Dart port, hand-rolled
   validators. Releases: `flutter-v*` tags → `release-flutter.yml` publishes
   a production-signed APK + GitHub Release.
@@ -68,13 +65,12 @@ exist and how the wire stays convergent between them:
   `connector-v*` tags → `release-connector.yml` attaches the built dist as a
   release zip.
 
-The convergence law they all follow is the **fixture gate + three-way
-lockstep** in [development.md](development.md); wire-affecting changes are
-not done until the TS reference, GTK, and Flutter apply byte-identical
-fixtures. The `fixture-drift` workflow at the repo root enforces the sha256
-identity of the corpus across `packages/protocol/fixtures/`,
-`clients/gtk/tests/fixtures/wire/`, and `clients/flutter/test/fixtures/wire/`
-in one commit.
+The convergence law they all follow is the **fixture gate + client lockstep**
+in [development.md](development.md); wire-affecting changes are not done
+until the TS reference and Flutter apply byte-identical fixtures (and the
+CLI's suite passes). The `fixture-drift` workflow at the repo root enforces
+the sha256 identity of the corpus across `packages/protocol/fixtures/` and
+`clients/flutter/test/fixtures/wire/` in one commit.
 
 The normative model and wire spec live in
 [packages/protocol/SCHEMA.md](../../packages/protocol/SCHEMA.md); the

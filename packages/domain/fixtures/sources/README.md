@@ -2,7 +2,7 @@
 
 Language-independent golden vectors for the source-library shared contracts
 (`packages/protocol/SCHEMA.md` "Sources — shared parity contracts"). Every
-vector file is plain JSON so the sibling clients (GTK, Flutter) can replicate
+vector file is plain JSON so the sibling client (Flutter) can replicate
 the exact behavior the TypeScript reference pins here; the TS harnesses live
 in:
 

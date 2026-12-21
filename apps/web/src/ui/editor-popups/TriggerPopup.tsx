@@ -48,7 +48,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: "date", label: "Date", description: "Link to a daily page (e.g. /date feb 14)" },
   { id: "template", label: "Template", description: "Create from a template at the caret" },
   { id: "table", label: "Table", description: "Insert a table — cells are blocks (e.g. /table 5)" },
-  // Lockstep SHIPPED (GTK/Flutter v3.0.0): the `code_block` / `hr` token
+  // Lockstep SHIPPED (Flutter v3.0.0): the `code_block` / `hr` token
   // parsers are released — old logs replay everywhere. The menu's Divider
   // no longer authors the`hr` token, though: since it inserts
   // an ordinary block whose content is exactly "---" (the display-time rule

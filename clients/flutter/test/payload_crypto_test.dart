@@ -9,8 +9,8 @@ import 'package:notees/domain/models/relay/operation_payloads.dart';
 import 'package:notees/domain/models/relay/payload_crypto.dart';
 import 'package:notees/domain/services/keyring_crypto.dart';
 
-/// The E2EE decrypt port's acceptance suite (lockstep with the GTK client's
-/// `tests/test_crypto.py` and the monorepo's `packages/protocol/src/crypto.ts`):
+/// The E2EE decrypt port's acceptance suite (lockstep with the monorepo's
+/// `packages/protocol/src/crypto.ts`):
 /// the `envelope-encrypted.json` fixture vector opens with its public
 /// `crypto.workspaceKey`, the plaintexts deep-equal the pinned expectations
 /// AND validate against the strict op registry, and the negatives pin the

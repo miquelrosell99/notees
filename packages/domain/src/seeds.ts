@@ -808,7 +808,7 @@ export type SystemPropertyName = keyof typeof SYSTEM_PROPERTY_UUIDS;
 /**
  * The READONLY derivation list: the retired
  * `readonly` render contract was never user configuration — an enumeration
- * of the seeds (seeds.ts + the GTK/Flutter seed manifests) finds ZERO
+ * of the seeds (seeds.ts + the Flutter seed manifests) finds ZERO
  * system properties that ever carried the flag — so the contract retires
  * from the wire/store entirely and readonly-ness DERIVES from the system
  * list instead (store nothing that is a fact about system seeds — the

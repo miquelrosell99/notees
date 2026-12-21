@@ -264,29 +264,27 @@ width — that is precisely the discipline applied on 2026-09-25 when the relati
 fixtures were replaced by typed-link-mark fixtures exercising the same scenarios.
 
 **Cross-implementation parity (client lockstep).** The same canonical fixtures are
-copied byte-identical (sha256-verified) into the client trees and replayed
-through their appliers with the same expected outcomes: `clients/gtk`
-(`tests/fixtures/wire/` + `tests/test_store_fixtures.py`, pytest) and
-`clients/flutter` (`test/fixtures/wire/` + `test/fixture_replay_test.dart`,
-flutter_test). A semantic change is not done until all three implementations
-converge on the same fixture expectations — this is the practical enforcement
-of "one semantics, many clients".
-Update all three copies together, in the same commit (they are the same
+copied byte-identical (sha256-verified) into the Flutter tree and replayed
+through its appliers with the same expected outcomes: `clients/flutter`
+(`test/fixtures/wire/` + `test/fixture_replay_test.dart`, flutter_test). A
+semantic change is not done until the TS reference and the Flutter
+implementation converge on the same fixture expectations — this is the
+practical enforcement of "one semantics, many clients".
+Update both copies together, in the same commit (they are the same
 bytes) — the root `fixture-drift` workflow sha256-compares
-`packages/protocol/fixtures/` against both client copies and fails a commit
-that changes one without the others. An applier-only semantic guard with no
+`packages/protocol/fixtures/` against the Flutter copy and fails a commit
+that changes one without the other. An applier-only semantic guard with no
 wire change (the 2026-10-13 date-chain
 parenting/class locks shipped this way: the TS reference landed first
-LOCKSTEP-PENDING, the GTK and Flutter ports converged the same day — SCHEMA.md
-"Datetime") is recorded next to the normative rule; the three implementations
+LOCKSTEP-PENDING, the Flutter port converged — SCHEMA.md
+"Datetime") is recorded next to the normative rule; both implementations
 converge before the marker clears.
 
 **Seed-manifest changes align clients in the same slice.** Any change to the system seed manifest in
 `packages/domain/src/seeds.ts` — class/property UUIDs, `SYSTEM_PROPERTY_SPECS`
 bindings or scope flags, `SYSTEM_EXTRA_CLASS_BINDINGS`, extends edges, icons,
 display names — checks the client trees' seed manifests for the same constants
-in the same slice: `clients/gtk` (`src/notees_gtk/core/protocol/features.py`),
-`clients/flutter` (`lib/core/constants/system.dart` +
+in the same slice: `clients/flutter` (`lib/core/constants/system.dart` +
 `lib/domain/services/local_workspace_seed.dart`), and `clients/cli` (consumes
 `@notees/domain` as a root workspace project — no manifest of its own; it
 converges in the same tree). A client that carries the touched slice
@@ -315,7 +313,7 @@ workspaces (seeds shape new workspaces only — SCHEMA.md "System seed manifest"
 3. **Zero wire cost** — binding rows are ordinary `class.property.set` config
    ops: no new op type, no fixture gate. (A NEW property *type* or enum value
    is a different change entirely — fixtures + three-client lockstep.)
-4. **Client alignment (the law above)** — same-slice check of the GTK /
+4. **Client alignment (the law above)** — same-slice check of the
    Flutter / CLI manifests; align any client that carries the touched slice,
    or record that the check ran.
 5. **Server seed + web deploy — nothing to write.** Both consume the manifest
@@ -545,7 +543,7 @@ properties (deferred owner decision), plugin runtime and event projections, mult
 auth/JWT sessions. Concurrent inline text editing SHIPPED 2026-12-15 as
 `object.text.merge` (a spec-first RGA sequence CRDT in the op vocabulary, never a
 Yjs dependency — `packages/domain/src/text-crdt.ts`, store v41 `node_text_crdt`,
-GTK/Flutter lockstep over `object-text-merge.json`) plus ephemeral memory-only WS
+TS + Flutter lockstep over `object-text-merge.json`) plus ephemeral memory-only WS
 `presence` caret frames; sibling block order stays fractional string positions in
 `node_child_order`, and structural gestures (split/join/move) stay LWW + fail-loud guards.
 Hub side panels beyond the calendar: the shared `MainContentFrame`

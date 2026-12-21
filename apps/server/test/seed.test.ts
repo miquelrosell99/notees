@@ -7,7 +7,7 @@
  *
  * Covers: the envelope payloads the manifest authors and their replay through
  * a scratch derived store. The manifest is what every client stamps from its
- * own device (the web reconcile, GTK, Flutter) — the old server-side
+ * own device (the web reconcile, Flutter) — the old server-side
  * stamping wrapper is deleted with the keyless seed shim, so these pins ride
  * `buildSystemSeedEnvelopes` directly.
  */

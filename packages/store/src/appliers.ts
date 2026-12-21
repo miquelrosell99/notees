@@ -486,7 +486,7 @@ function allocateChildPosition(
 /**
  * Content-asserted class membership (the no-divergence law): every `class_link` token in a stored content stream IS a
  * classing of its node. The object appliers apply the OR-set add for these
- * ids, so ANY writer (web gesture, CLI, GTK, Flutter, imports) converges —
+ * ids, so ANY writer (web gesture, CLI, Flutter, imports) converges —
  * a live reference can never outlive its membership. The inverse lock lives
  * in applyClassUnassign: it refuses while the content still references the
  * class (the removal gesture strips the links first, strip-then-unassign).

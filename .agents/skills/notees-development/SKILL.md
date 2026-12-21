@@ -1,13 +1,13 @@
 ---
 name: notees-development
-description: Develop the Notees monorepo — an op-log-authoritative object graph (envelope v4 sealed metadata, derived SQLite projections, TS reference with GTK/Flutter/CLI client lockstep). Use when writing or changing code, the model, the wire, appliers, fixtures, sync, the web UI, or any client (Flutter, GTK, CLI) in this repo. Covers architecture, coding conventions, and the development workflow (fixture gate, add-an-op recipe, conflict law, plan-as-record, per-client lockstep).
+description: Develop the Notees monorepo — an op-log-authoritative object graph (envelope v4 sealed metadata, derived SQLite projections, TS reference with Flutter/CLI client lockstep). Use when writing or changing code, the model, the wire, appliers, fixtures, sync, the web UI, or any client (Flutter, CLI, Word, connector) in this repo. Covers architecture, coding conventions, and the development workflow (fixture gate, add-an-op recipe, conflict law, plan-as-record, per-client lockstep).
 ---
 
 # Notees development
 
 Notees is one object graph whose only authority is an immutable operation log
 (envelope **v4**, sealed metadata + `$e` payload on the wire); every client SQLite database
-(browser worker, CLI, GTK, Flutter) is a derived, wipe-rebuildable projection
+(browser worker, CLI, Flutter) is a derived, wipe-rebuildable projection
 of that log. The sync server is zero-knowledge (no derived workspace DB, no
 content routes). This skill is the working contract for changing anything in
 this monorepo.
@@ -33,8 +33,8 @@ summary here.
    `docs/developers/development.md` §9).
 1. **The fixture gate is blocking.** A new op type or strict payload change is
    NOT done until fixtures exist in `packages/protocol/fixtures/` and every
-   client applier converges — the TS reference here **plus** the GTK and
-   Flutter ports (byte-identical fixture files, sha256-checked). Recipe:
+   client applier converges — the TS reference here **plus** the Flutter port
+   (byte-identical fixture files, sha256-checked). Recipe:
    `references/development-workflow.md`; law: `docs/developers/development.md`.
 2. **Dev-condition exports.** vitest reads `src`, `tsc` reads `dist` — after
    changing a package's public API, rebuild its dist before typechecking
@@ -83,7 +83,7 @@ summary here.
    (`docs/developers/development.md`) — typed-link target resolution, in-editor
    `cites` citations, plugin runtime, editing-through-embeds, etc. are not shipped.
    Concurrent inline text editing IS shipped: `object.text.merge` (RGA over code
-   points + atomic rich tokens, store v41 `node_text_crdt`, TS + GTK + Flutter
+   points + atomic rich tokens, store v41 `node_text_crdt`, TS + Flutter
    lockstep over `object-text-merge.json`) + ephemeral memory-only WS `presence`
    caret frames (E2EE is unconditional — no plaintext path).
    Never document, test, or build against designed-only items as if they
@@ -112,8 +112,7 @@ summary here.
 10. **Seed changes align clients in the same slice**. A change to the system seed manifest (`packages/domain/src/
     seeds.ts` — UUIDs, `SYSTEM_PROPERTY_SPECS`, `SYSTEM_EXTRA_CLASS_BINDINGS`,
     extends edges, icons, display names) checks the sibling seed manifests in
-    the same slice — GTK `src/notees_gtk/core/protocol/features.py`,
-    Flutter `lib/core/constants/system.dart` +
+    the same slice — Flutter `lib/core/constants/system.dart` +
     `lib/domain/services/local_workspace_seed.dart`, the CLI (consumes
     `@notees/domain` directly in-tree) — and aligns any
     client that carries the touched slice. A change received purely through
@@ -225,7 +224,5 @@ reliably only for real routes).
 - **Flutter client (`clients/flutter`)** → `references/flutter-client.md`
   (Dart lockstep, fixture sync, analyze gate; general Flutter design +
   lifecycle → `flutter-app-development`)
-- **GTK client (`clients/gtk`)** → `references/gtk-client.md`
-  (Python/GTK4 lockstep recipe, uv/ruff/mypy gate, headless-core rules)
 - **CLI client (`clients/cli`)** → `references/cli-client.md`
   (pnpm workspace lockstep, tsup/vitest gate, `--json` surface)

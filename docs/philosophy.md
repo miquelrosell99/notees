@@ -14,7 +14,7 @@ Two consequences matter for you:
 
 ## Why SQLite
 
-The derived store — the projection every view reads — is SQLite, on every platform: the browser worker, the desktop shell, the GTK and Flutter clients, the CLI, the server. That is a deliberate bet, and the reasoning is worth stating because the alternative guesses are always the same three.
+The derived store — the projection every view reads — is SQLite, on every platform: the browser worker, the desktop shell, the Flutter client, the CLI, the server. That is a deliberate bet, and the reasoning is worth stating because the alternative guesses are always the same three.
 
 **The query model is relational, and it is load-bearing.** The read surface is not "fetch a document by key": it is full-text search with ranking, recursive graph traversal (ancestor closures, reference propagation), extends-aware property resolution, and a query compiler that targets SQL. That surface is the product's data semantics, not an implementation detail. An engine that cannot execute it natively forces a second implementation of the same semantics in another language — and two implementations of one semantics is a drift machine, whatever the tests say.
 

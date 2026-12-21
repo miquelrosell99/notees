@@ -6,8 +6,8 @@
  * orders → byte-identical derived state).
  *
  * LOCKSTEP-PENDING: the new payload keys (elementId, active) and the
- * qualifier ref shape ship inert — no TS writer emits them until the GTK
- * m6+/Flutter m16+ releases parse them. These tests
+ * qualifier ref shape ship inert — no TS writer emits them until the
+ * Flutter m16+ release parses them. These tests
  * exercise the appliers directly.
  */
 
