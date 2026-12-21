@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notees/data/repositories/share_repository.dart';
+import 'package:notees/domain/services/confidential_share.dart';
 
 void main() {
   test(
@@ -81,6 +82,86 @@ void main() {
         repository.fullShareUrl(minted, 'fragment-key'),
         'https://notees.example.com/s/opaque-token#fragment-key',
       );
+    },
+  );
+
+  test(
+    'confidential API carries ciphertext only and opens recipient artifacts',
+    () async {
+      final requests = <RequestOptions>[];
+      final dio = Dio(BaseOptions(baseUrl: 'https://notees.example.com/api'));
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            requests.add(options);
+            handler.resolve(
+              Response(
+                requestOptions: options,
+                data: switch ((options.method, options.path)) {
+                  ('POST', '/confidential-shares') => {
+                    'share': {
+                      'id': 'sealed-1',
+                      'nodeId': 'node-1',
+                      'createdAt': 1100,
+                    },
+                  },
+                  ('GET', '/confidential-shares/inbox') => {
+                    'shares': [
+                      {
+                        'id': 'sealed-1',
+                        'nodeId': 'node-1',
+                        'workspaceId': 'workspace-1',
+                        'displayName': 'Private page',
+                        'grantedByEmail': 'owner@example.com',
+                        'createdAt': 1100,
+                        'accessCount': 1,
+                        'maxAccesses': 3,
+                      },
+                    ],
+                  },
+                  ('GET', '/confidential-shares/sealed-1/artifact') => {
+                    'artifact': 'ciphertext-only',
+                    'salt': 'salt-record',
+                    'kdf': {'algorithm': 'scrypt', 'N': 131072, 'r': 8, 'p': 1},
+                  },
+                  _ => throw StateError(
+                    'Unexpected ${options.method} ${options.path}',
+                  ),
+                },
+              ),
+            );
+          },
+        ),
+      );
+      final repository = ShareRepository(dio: dio);
+
+      final id = await repository.createConfidentialShare(
+        nodeId: 'node-1',
+        recipientEmail: 'reader@example.com',
+        displayName: 'Private page',
+        artifact: 'ciphertext-only',
+        salt: 'salt-record',
+        kdf: confidentialKdf,
+        sourceRevision: 42,
+        sealedAt: 1001,
+        expiresAt: 2000,
+        maxAccesses: 3,
+      );
+      final inbox = await repository.fetchConfidentialInbox();
+      final artifact = await repository.fetchConfidentialArtifact(id);
+
+      expect(id, 'sealed-1');
+      expect(inbox.single.displayName, 'Private page');
+      expect(inbox.single.accessCount, 1);
+      expect(artifact.artifact, 'ciphertext-only');
+      expect(artifact.kdf.n, 131072);
+      final mint = requests.first.data as Map<String, dynamic>;
+      expect(mint['recipientEmail'], 'reader@example.com');
+      expect(mint['artifact'], 'ciphertext-only');
+      expect(mint.containsKey('password'), isFalse);
+      expect(mint.toString(), isNot(contains('correct horse')));
+      expect(requests[1].path, '/confidential-shares/inbox');
+      expect(requests[2].path, '/confidential-shares/sealed-1/artifact');
     },
   );
 

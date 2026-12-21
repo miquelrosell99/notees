@@ -19,6 +19,7 @@ import '../../features/editor/screens/journal_continuous_screen.dart';
 import '../../features/auth/screens/login_screen.dart';
 import '../../features/home/screens/main_shell_screen.dart';
 import '../../features/home/screens/notifications_screen.dart';
+import '../../features/shares/screens/shares_screen.dart';
 import '../../features/editor/screens/node_editor_screen.dart';
 import '../../features/graph/screens/graph_screen.dart';
 import '../../features/auth/screens/onboarding_screen.dart';
@@ -57,6 +58,7 @@ abstract class Routes {
   static const onboarding = '/onboarding';
   static const search = '/search';
   static const sources = '/sources';
+  static const shares = '/shares';
   static const tasks = '/tasks';
   static const workspaces = '/workspaces';
 }
@@ -359,6 +361,14 @@ GoRouter createRouter({required AuthProvider authProvider}) {
         pageBuilder: (context, state) => _pushTransitionPage(
           key: state.pageKey,
           child: const NotificationsScreen(),
+        ),
+      ),
+      GoRoute(
+        path: Routes.shares,
+        pageBuilder: (context, state) => _pushTransitionPage(
+          key: state.pageKey,
+          child: const SharesScreen(),
+          contentWidth: 760,
         ),
       ),
       GoRoute(

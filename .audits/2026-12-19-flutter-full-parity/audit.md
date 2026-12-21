@@ -137,7 +137,7 @@ overlay/widget behavior still needs an Android device pass.
 | Assets hub | Dedicated gallery/management | Native gallery/list, search/filter/sort, upload/share/trash, offline queue links | Resolved in this branch |
 | Public static shares | Sealed HTML + policy + revoke | Native sealed snapshot slice | Shipped in this branch |
 | Live public links | Subtree-key live stream | Not implemented | Open |
-| Confidential shares | Password-sealed recipient snapshots | Not implemented | Open |
+| Confidential shares | Password-sealed recipient snapshots | Native scrypt/AES publishing, recipient inbox/open, and revocation | Shipped in this branch |
 | Shared spaces | Isolated mirror | Sync RGA | Open |
 | Ephemeral presence | Memory-only peer carets | Inline block chips, app-bar count, selection/caret publishing, stale expiry, and blur/dispose cleanup | Shipped in this branch |
 | Shares hub/inbox | All kinds + audit + incoming | Per-node static-link sheet only | Open |
@@ -169,7 +169,7 @@ overlay/widget behavior still needs an Android device pass.
    equivalent or a recorded platform-specific interaction.
 6. **Workspace depth:** Sources, advanced views and
    day-context occurrence controls, import/export,
-   live/confidential/shared-space collaboration.
+   live/shared-space collaboration.
 
 ## Verified good
 
@@ -893,6 +893,26 @@ overlay/widget behavior still needs an Android device pass.
   `captures/after-occurrence-move/02s2-occurrence-move.png` shows the move
   choices without clipping. Reviewed `captures/after-agenda/02t1-agenda.png`
   shows grouped occurrences and completion styling without clipping.
+
+## Confidential sharing continuation
+
+- The editor Share sheet now seals static snapshots for a recipient email with
+  the web-compatible scrypt (`N=131072, r=8, p=1`) and AES-256-GCM contract.
+  Generated 130-bit passphrases can be regenerated or copied, expiry/view
+  policies match public links, and requests carry no password. KDF parameters
+  are validated before derivation and production derivation runs off the UI
+  thread. Wrong passwords, tampering, and malformed artifacts render nothing.
+- The deep-linked `/shares` recipient inbox fetches recipient-scoped
+  ciphertext and opens inert native HTML only after successful local GCM
+  authentication. Open captures the password at tap time, preventing an async
+  fetch from changing the attempt's secret. Owner rows expose revocation.
+- Crypto, request-privacy, owner-sheet, and recipient regressions cover
+  round-trip, wrong-password/tamper rejection, KDF limits, and successful
+  opening. The strict real flow verifies a password-free mint, direct artifact
+  decryption, both password outcomes, and owner revocation with
+  `stepFailed=false`. Reviewed `captures/after-confidential-complete/25-confidential-share.png`
+  and `captures/after-confidential-complete/26-confidential-document{,-tablet,-wide}.png`
+  show the publishing controls and decrypted document without clipping.
 
 ## Presence continuation
 

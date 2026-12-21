@@ -33,10 +33,10 @@ void main() {
   });
 
   FakeAuth fakeAuth() => FakeAuth(
-        serverRepository: ServerRepository(prefs: prefs),
-        secureStorage: const SecureStorage(),
-        prefs: prefs,
-      );
+    serverRepository: ServerRepository(prefs: prefs),
+    secureStorage: const SecureStorage(),
+    prefs: prefs,
+  );
 
   Widget appWithShell({int initialIndex = 0}) {
     final auth = fakeAuth();
@@ -50,68 +50,76 @@ void main() {
   }
 
   group('main shell navigation', () {
-    testWidgets('Cards is gone; four destinations plus Search, indices remapped',
-        (tester) async {
-      // A narrow surface (400x600 logical) drives the NavigationBar branch.
-      tester.view.physicalSize = const Size(1200.0, 1800.0);
-      addTearDown(tester.view.resetPhysicalSize);
+    testWidgets(
+      'Cards is gone; four destinations plus Search, indices remapped',
+      (tester) async {
+        // A narrow surface (400x600 logical) drives the NavigationBar branch.
+        tester.view.physicalSize = const Size(1200.0, 1800.0);
+        addTearDown(tester.view.resetPhysicalSize);
 
-      await tester.pumpWidget(appWithShell());
-      await tester.pump();
+        await tester.pumpWidget(appWithShell());
+        await tester.pump();
 
-      final labels = tester
-          .widgetList<Text>(find.byWidgetPredicate(
-              (widget) => widget is Text && widget.data != null))
-          .map((text) => text.data!)
-          .toList();
-      final navLabels = [
-        'Home',
-        'Tasks',
-        'Journal',
-        'Library',
-        'More',
-      ].where(labels.contains).toList();
-      expect(navLabels, ['Home', 'Tasks', 'Journal', 'Library', 'More']);
-      expect(find.text('Cards'), findsNothing);
+        final labels = tester
+            .widgetList<Text>(
+              find.byWidgetPredicate(
+                (widget) => widget is Text && widget.data != null,
+              ),
+            )
+            .map((text) => text.data!)
+            .toList();
+        final navLabels = [
+          'Home',
+          'Tasks',
+          'Journal',
+          'Library',
+          'More',
+        ].where(labels.contains).toList();
+        expect(navLabels, ['Home', 'Tasks', 'Journal', 'Library', 'More']);
+        expect(find.text('Cards'), findsNothing);
 
-      // The remapped indices: Tasks 1, Journal 2, Library 3.
-      await tester.tap(find.text('Tasks'));
-      await tester.pump();
-      expect(find.byType(TasksScreen), findsOneWidget);
+        // The remapped indices: Tasks 1, Journal 2, Library 3.
+        await tester.tap(find.text('Tasks'));
+        await tester.pump();
+        expect(find.byType(TasksScreen), findsOneWidget);
 
-      await tester.tap(find.text('Journal'));
-      await tester.pump();
-      expect(find.byType(JournalContinuousScreen), findsOneWidget);
+        await tester.tap(find.text('Journal'));
+        await tester.pump();
+        expect(find.byType(JournalContinuousScreen), findsOneWidget);
 
-      await tester.tap(find.text('Library'));
-      await tester.pump();
-      expect(find.byType(LibraryScreen), findsOneWidget);
-    });
+        await tester.tap(find.text('Library'));
+        await tester.pump();
+        expect(find.byType(LibraryScreen), findsOneWidget);
+      },
+    );
 
-    testWidgets('tab create actions never share the global Capture FAB target', (
+    testWidgets(
+      'tab create actions never share the global Capture FAB target',
+      (tester) async {
+        tester.view.physicalSize = const Size(1200.0, 1800.0);
+        addTearDown(tester.view.resetPhysicalSize);
+
+        await tester.pumpWidget(appWithShell(initialIndex: 1));
+        await tester.pump();
+        expect(find.byTooltip('Create task'), findsOneWidget);
+        expect(find.byTooltip('Capture'), findsNothing);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(appWithShell(initialIndex: 3));
+        await tester.pump();
+        expect(find.byTooltip('New page'), findsOneWidget);
+        expect(find.byTooltip('Capture'), findsNothing);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(appWithShell());
+        await tester.pump();
+        expect(find.byTooltip('Capture'), findsOneWidget);
+      },
+    );
+
+    testWidgets('the Home agenda renders with the honest empty line', (
       tester,
     ) async {
-      tester.view.physicalSize = const Size(1200.0, 1800.0);
-      addTearDown(tester.view.resetPhysicalSize);
-
-      await tester.pumpWidget(appWithShell(initialIndex: 1));
-      await tester.pump();
-      expect(find.byTooltip('Create task'), findsOneWidget);
-      expect(find.byTooltip('Capture'), findsNothing);
-
-      await tester.pumpWidget(const SizedBox());
-      await tester.pumpWidget(appWithShell(initialIndex: 3));
-      await tester.pump();
-      expect(find.byTooltip('New page'), findsOneWidget);
-      expect(find.byTooltip('Capture'), findsNothing);
-
-      await tester.pumpWidget(const SizedBox());
-      await tester.pumpWidget(appWithShell());
-      await tester.pump();
-      expect(find.byTooltip('Capture'), findsOneWidget);
-    });
-
-    testWidgets('the Home agenda renders with the honest empty line', (tester) async {
       tester.view.physicalSize = const Size(1200.0, 1800.0);
       addTearDown(tester.view.resetPhysicalSize);
 
@@ -126,8 +134,9 @@ void main() {
       expect(find.text('No tasks due today'), findsOneWidget);
     });
 
-    testWidgets('a stale out-of-range initialIndex falls back to Home',
-        (tester) async {
+    testWidgets('a stale out-of-range initialIndex falls back to Home', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(1200.0, 1800.0);
       addTearDown(tester.view.resetPhysicalSize);
 
@@ -137,19 +146,19 @@ void main() {
       expect(find.byType(HomeScreen), findsOneWidget);
     });
 
-    testWidgets('the rail path renders the tab set plus Search and the extras',
-        (tester) async {
+    testWidgets('the rail path renders the tab set plus Search and the extras', (
+      tester,
+    ) async {
       // Default test surface (800x600 logical) drives the NavigationRail branch.
       await tester.pumpWidget(appWithShell());
       await tester.pump();
 
       final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
-      expect(rail.destinations.length, 12); // four tabs + Search + seven extras
+      expect(rail.destinations.length, 13); // four tabs + Search + eight extras
       expect(find.byType(NavigationBar), findsNothing);
     });
 
-    testWidgets('the bar path renders five destinations',
-        (tester) async {
+    testWidgets('the bar path renders five destinations', (tester) async {
       // A narrow surface (400x600 logical) drives the NavigationBar branch.
       tester.view.physicalSize = const Size(1200.0, 1800.0);
       addTearDown(tester.view.resetPhysicalSize);
@@ -198,14 +207,26 @@ void main() {
       expect(bar.destinations.length, 5);
     });
 
-    testWidgets('tapping More opens the sheet; Cards pushes the hub',
-        (tester) async {
+    testWidgets('tapping More opens the sheet; Cards pushes the hub', (
+      tester,
+    ) async {
       narrow(tester);
       final router = await pumpShell(tester, auth: fakeAuth());
 
       await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
-      for (final label in ['Cards', 'Inbox', 'Graph', 'Contacts', 'Sources', 'Assets', 'Notifications', 'Settings', 'Search']) {
+      for (final label in [
+        'Cards',
+        'Inbox',
+        'Graph',
+        'Contacts',
+        'Sources',
+        'Assets',
+        'Shares',
+        'Notifications',
+        'Settings',
+        'Search',
+      ]) {
         expect(find.text(label), findsWidgets);
       }
 
@@ -215,7 +236,9 @@ void main() {
       expect(router.routerDelegate.currentConfiguration.matches.length, 2);
     });
 
-    testWidgets('More is not a tab — the selection stays on the current tab', (tester) async {
+    testWidgets('More is not a tab — the selection stays on the current tab', (
+      tester,
+    ) async {
       narrow(tester);
       await pumpShell(tester, auth: fakeAuth());
 
@@ -227,22 +250,24 @@ void main() {
       expect(bar.selectedIndex, 1);
     });
 
-    testWidgets('the rail exposes every sheet target and no pill',
-        (tester) async {
+    testWidgets('the rail exposes every sheet target and no pill', (
+      tester,
+    ) async {
       // Default test surface (800x600 logical) drives the NavigationRail branch.
       await pumpShell(tester, auth: fakeAuth());
 
       expect(find.byKey(const Key('nav-more-pill')), findsNothing);
       final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
-      expect(rail.destinations.length, 12); // four + Search + seven extras
+      expect(rail.destinations.length, 13); // four + Search + eight extras
 
       await tester.tap(find.text('Cards'));
       await tester.pumpAndSettle();
       expect(find.byType(CardsScreen), findsOneWidget);
     });
 
-    testWidgets('the sheet Inbox entry switches back to the home tab',
-        (tester) async {
+    testWidgets('the sheet Inbox entry switches back to the home tab', (
+      tester,
+    ) async {
       narrow(tester);
       await pumpShell(tester, auth: fakeAuth());
 
@@ -282,8 +307,9 @@ void main() {
       return router;
     }
 
-    testWidgets('/cards builds the hub as a pushed page (no shell)',
-        (tester) async {
+    testWidgets('/cards builds the hub as a pushed page (no shell)', (
+      tester,
+    ) async {
       final auth = fakeAuth();
       await pumpRouter(tester, auth: auth, location: Routes.cards);
 
@@ -291,41 +317,58 @@ void main() {
       expect(find.byType(MainShellScreen), findsNothing);
     });
 
-    testWidgets('/cards/review without a hand-off falls back (member resolve fails loud-safe)',
-        (tester) async {
+    testWidgets(
+      '/cards/review without a hand-off falls back (member resolve fails loud-safe)',
+      (tester) async {
+        final auth = fakeAuth();
+        await pumpRouter(tester, auth: auth, location: Routes.cardsReview);
+
+        // No usable cache in the test: the fallback resolve lands on the
+        // honest error state rather than crashing the route.
+        expect(find.byType(ReviewSessionScreen), findsOneWidget);
+        expect(find.text('Could not start the review session'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'a pushed /cards/review with a hand-off extra drives the session '
+      '(the ids are used — no member-resolve fallback)',
+      (tester) async {
+        final auth = fakeAuth();
+        final router = await pumpRouter(
+          tester,
+          auth: auth,
+          location: Routes.cards,
+        );
+        expect(find.byType(CardsScreen), findsOneWidget);
+
+        router.push(
+          Routes.cardsReview,
+          extra: <String, dynamic>{
+            'cardIds': <String>['card-a', 'card-b'],
+            'label': 'All cards',
+          },
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        // The session screen took the hand-off (the fake environment has no
+        // usable cache, so the queue load lands on the honest error state —
+        // the same visible arm as a deep link, but reached WITH the ids).
+        expect(find.byType(ReviewSessionScreen), findsOneWidget);
+        expect(find.text('Could not start the review session'), findsOneWidget);
+      },
+    );
+
+    testWidgets('a corrupt hand-off extra falls back like a deep link', (
+      tester,
+    ) async {
       final auth = fakeAuth();
-      await pumpRouter(tester, auth: auth, location: Routes.cardsReview);
-
-      // No usable cache in the test: the fallback resolve lands on the
-      // honest error state rather than crashing the route.
-      expect(find.byType(ReviewSessionScreen), findsOneWidget);
-      expect(find.text('Could not start the review session'), findsOneWidget);
-    });
-
-    testWidgets('a pushed /cards/review with a hand-off extra drives the session '
-        '(the ids are used — no member-resolve fallback)', (tester) async {
-      final auth = fakeAuth();
-      final router = await pumpRouter(tester, auth: auth, location: Routes.cards);
-      expect(find.byType(CardsScreen), findsOneWidget);
-
-      router.push(Routes.cardsReview, extra: <String, dynamic>{
-        'cardIds': <String>['card-a', 'card-b'],
-        'label': 'All cards',
-      });
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-
-      // The session screen took the hand-off (the fake environment has no
-      // usable cache, so the queue load lands on the honest error state —
-      // the same visible arm as a deep link, but reached WITH the ids).
-      expect(find.byType(ReviewSessionScreen), findsOneWidget);
-      expect(find.text('Could not start the review session'), findsOneWidget);
-    });
-
-    testWidgets('a corrupt hand-off extra falls back like a deep link',
-        (tester) async {
-      final auth = fakeAuth();
-      final router = await pumpRouter(tester, auth: auth, location: Routes.cards);
+      final router = await pumpRouter(
+        tester,
+        auth: auth,
+        location: Routes.cards,
+      );
 
       router.push(Routes.cardsReview, extra: 'not-a-handoff');
       await tester.pump();
@@ -360,7 +403,9 @@ void main() {
       expect(CardsSessionHandOff.fromExtra('garbage'), isNull);
       expect(CardsSessionHandOff.fromExtra(<String, dynamic>{}), isNull);
       expect(
-        CardsSessionHandOff.fromExtra(<String, dynamic>{'cardIds': <String>['a']}),
+        CardsSessionHandOff.fromExtra(<String, dynamic>{
+          'cardIds': <String>['a'],
+        }),
         isNull,
       );
       expect(
@@ -378,8 +423,11 @@ void main() {
 /// fake server whose Dio rejects every request (screens must land on their
 /// honest error/empty states).
 class FakeAuth extends AuthProvider {
-  FakeAuth({required super.serverRepository, required super.secureStorage, required super.prefs})
-      : fakeDio = rejectingDio();
+  FakeAuth({
+    required super.serverRepository,
+    required super.secureStorage,
+    required super.prefs,
+  }) : fakeDio = rejectingDio();
 
   final Dio fakeDio;
 
@@ -393,8 +441,11 @@ class FakeAuth extends AuthProvider {
   bool get isLocalMode => false;
 
   @override
-  ServerProfile? get activeServer =>
-      ServerProfile(id: 'server-1', url: 'https://notees.example.com', nickname: 'Test');
+  ServerProfile? get activeServer => ServerProfile(
+    id: 'server-1',
+    url: 'https://notees.example.com',
+    nickname: 'Test',
+  );
 
   @override
   Dio? get dio => fakeDio;
@@ -406,7 +457,9 @@ class FakeAuth extends AuthProvider {
   String? get activeWorkspaceId => 'ws-owner';
 
   @override
-  List<Workspace>? get workspaces => [Workspace(uuid: 'ws-owner', name: 'Personal', role: 'owner')];
+  List<Workspace>? get workspaces => [
+    Workspace(uuid: 'ws-owner', name: 'Personal', role: 'owner'),
+  ];
 
   @override
   bool get hasValidWorkspace => true;
@@ -417,7 +470,10 @@ Dio rejectingDio() {
   dio.interceptors.add(
     InterceptorsWrapper(
       onRequest: (options, handler) => handler.reject(
-        DioException(requestOptions: options, error: 'unscripted ${options.path}'),
+        DioException(
+          requestOptions: options,
+          error: 'unscripted ${options.path}',
+        ),
       ),
     ),
   );

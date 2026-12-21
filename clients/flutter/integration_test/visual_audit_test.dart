@@ -60,6 +60,7 @@ import 'package:notees/domain/models/relay/operation_payloads.dart';
 import 'package:notees/domain/models/contact_entry.dart';
 import 'package:notees/domain/services/board_rank.dart';
 import 'package:notees/domain/services/contact_service.dart';
+import 'package:notees/domain/services/confidential_share.dart';
 import 'package:notees/domain/services/recurrence_rr5.dart';
 import 'package:notees/domain/services/source_resolver_service.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
@@ -403,7 +404,8 @@ Future<void> main() async {
 
     if (env['NOTEES_AUDIT_SOURCES_ONLY'] != '1' &&
         env['NOTEES_AUDIT_OCCURRENCE_ONLY'] != '1' &&
-        env['NOTEES_AUDIT_PRESENCE_ONLY'] != '1') {
+        env['NOTEES_AUDIT_PRESENCE_ONLY'] != '1' &&
+        env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] != '1') {
       await step('Contacts hub', () async {
       if (serverMode) return;
       final repo = NodeRepository(
@@ -577,7 +579,8 @@ Future<void> main() async {
 
     if (env['NOTEES_AUDIT_SOURCES_ONLY'] != '1' &&
         env['NOTEES_AUDIT_OCCURRENCE_ONLY'] != '1' &&
-        env['NOTEES_AUDIT_PRESENCE_ONLY'] != '1') {
+        env['NOTEES_AUDIT_PRESENCE_ONLY'] != '1' &&
+        env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] != '1') {
       await step('vCard import', () async {
       if (serverMode) return;
       final repo = NodeRepository(
@@ -761,7 +764,8 @@ Future<void> main() async {
     await step('Sources hub', () async {
       if (serverMode ||
           env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1' ||
-          env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1') {
+          env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1') {
         return;
       }
       final repo = NodeRepository(
@@ -1605,7 +1609,8 @@ Future<void> main() async {
     await step('Assets hub', () async {
       if (serverMode ||
           env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1' ||
-          env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1') {
+          env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1') {
         return;
       }
       final repo = NodeRepository(
@@ -1833,6 +1838,331 @@ Future<void> main() async {
       }
     }
 
+    if (env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1') {
+      await step('confidential sharing', () async {
+        Map<String, dynamic>? minted;
+        var revokedAt = 0;
+        final requests = <String>[];
+        final unexpected = <String>[];
+        final interceptor = InterceptorsWrapper(
+          onRequest: (options, handler) {
+            requests.add('${options.method} ${options.path}');
+            if (options.method == 'POST' &&
+                options.path == '/confidential-shares') {
+              minted = Map<String, dynamic>.from(options.data as Map);
+              handler.resolve(
+                Response(
+                  requestOptions: options,
+                  data: {
+                    'share': {
+                      'id': 'sealed-1',
+                      'nodeId': SystemPageUuids.inbox,
+                      'createdAt': 1000,
+                    },
+                  },
+                ),
+              );
+              return;
+            }
+            if (options.method == 'GET' &&
+                options.path == '/confidential-shares/inbox') {
+              handler.resolve(
+                Response(
+                  requestOptions: options,
+                  data: {
+                    'shares': [
+                      {
+                        'id': 'sealed-1',
+                        'nodeId': SystemPageUuids.inbox,
+                        'workspaceId': 'workspace-1',
+                        'displayName': 'Inbox',
+                        'grantedByEmail': 'owner@example.com',
+                        'createdAt': 1000,
+                        'accessCount': 0,
+                      },
+                    ],
+                  },
+                ),
+              );
+              return;
+            }
+            if (options.method == 'GET' &&
+                options.path == '/confidential-shares/sealed-1/artifact' &&
+                minted != null) {
+              handler.resolve(
+                Response(
+                  requestOptions: options,
+                  data: {
+                    'artifact': minted!['artifact'],
+                    'salt': minted!['salt'],
+                    'kdf': minted!['kdf'],
+                  },
+                ),
+              );
+              return;
+            }
+            if (options.method == 'GET' && options.path == '/sharing/shares') {
+              final sealed = options.queryParameters['kind'] == 'sealed';
+              handler.resolve(
+                Response(
+                  requestOptions: options,
+                  data: {
+                    'shares': sealed && minted != null
+                        ? [
+                            {
+                              'id': 'sealed-1',
+                              'nodeId': SystemPageUuids.inbox,
+                              'workspaceId': 'workspace-1',
+                              'displayName': 'Inbox',
+                              'subjectEmail': minted!['recipientEmail'],
+                              'createdAt': 1000,
+                              'revokedAt': revokedAt == 0 ? null : revokedAt,
+                            },
+                          ]
+                        : <dynamic>[],
+                  },
+                ),
+              );
+              return;
+            }
+            if (options.method == 'DELETE' &&
+                options.path == '/sharing/shares/sealed-1') {
+              revokedAt = 2000;
+              handler.resolve(
+                Response(requestOptions: options, data: {'ok': true}),
+              );
+              return;
+            }
+            unexpected.add('${options.method} ${options.path}');
+            handler.resolve(
+              Response(requestOptions: options, data: <String, dynamic>{}),
+            );
+          },
+        );
+        auth.dio!.interceptors.add(interceptor);
+        confidentialKeyDeriverOverride = ({
+          required String password,
+          required String salt,
+          required ConfidentialKdf kdf,
+        }) async => deriveConfidentialKeySynchronously(
+          password: password,
+          salt: salt,
+          kdf: kdf,
+        );
+        final shareAuth = _AuditShareAuthProvider(
+          preferences: prefs,
+          dioOverride: auth.dio!,
+          syncOverride: auth.syncService!,
+        );
+        Future<void> openOwnerSheet() async {
+          unawaited(
+            showModalBottomSheet<void>(
+              context: shellContext(tester),
+              isScrollControlled: true,
+              builder: (_) => ChangeNotifierProvider<AuthProvider>.value(
+                value: shareAuth,
+                child: const SharesBottomSheet(
+                  nodeUuid: SystemPageUuids.inbox,
+                ),
+              ),
+            ),
+          );
+          await waitUntil(
+            tester,
+            () => tester.any(find.byKey(const ValueKey('confidential-email'))),
+            waitingFor: 'the confidential share form',
+          );
+        }
+        Future<void> captureAt(String name, String size) async {
+          await pause('$name-resize', size: size);
+          await tester.pump(const Duration(milliseconds: 600));
+          await pause(name, size: size);
+          await capture(name);
+        }
+        try {
+          await ensureNav(tester);
+          await openOwnerSheet();
+          await tester.ensureVisible(
+            find.byKey(const ValueKey('confidential-email')),
+          );
+          await tester.enterText(
+            find.byKey(const ValueKey('confidential-email')),
+            'reader@example.com',
+          );
+          await tester.enterText(
+            find.byKey(const ValueKey('confidential-password')),
+            'audit-right',
+          );
+          await tester.pump();
+          await captureAt('25-confidential-share', '390x844');
+          await tester.tap(find.byKey(const ValueKey('confidential-create')));
+          await waitUntil(
+            tester,
+            () => tester.any(find.textContaining('Sealed. Share the password')),
+            maxSteps: 80,
+            waitingFor: 'the confidential mint',
+          );
+          expect(minted, isNotNull);
+          expect(minted!['recipientEmail'], 'reader@example.com');
+          expect(minted!.containsKey('password'), isFalse);
+          expect(minted.toString(), isNot(contains('audit-right')));
+          expect(minted!['kdf'], confidentialKdf.toJson());
+          final directHtml = await openConfidentialSnapshot(
+            artifact: minted!['artifact'] as String,
+            password: 'audit-right',
+            salt: minted!['salt'] as String,
+            kdf: ConfidentialKdf.fromJson(
+              Map<String, dynamic>.from(minted!['kdf'] as Map),
+            ),
+          );
+          expect(directHtml, contains('Inbox'));
+          await captureAt('25-confidential-created', '390x844');
+          Navigator.of(shellContext(tester)).pop();
+          await tester.pump(const Duration(milliseconds: 400));
+
+          GoRouter.of(shellContext(tester)).push(Routes.shares);
+          await waitUntil(
+            tester,
+            () => tester.any(find.text('Shared with me')),
+            waitingFor: 'the recipient inbox',
+          );
+          await tester.tap(
+            find.byKey(const ValueKey('confidential-share-sealed-1')),
+          );
+          await waitUntil(
+            tester,
+            () => tester.any(
+              find.byKey(const ValueKey('confidential-open-password')),
+            ),
+            waitingFor: 'the confidential unlock sheet',
+          );
+          await tester.enterText(
+            find.byKey(const ValueKey('confidential-open-password')),
+            'wrong',
+          );
+          await tester.pump();
+          await tester.tap(find.byKey(const ValueKey('confidential-open')));
+          await waitUntil(
+            tester,
+            () => tester.any(
+              find.text('Wrong password, or the share could not be fetched.'),
+            ),
+            maxSteps: 80,
+            waitingFor: 'the wrong-password error',
+          );
+          expect(
+            find.byKey(const ValueKey('confidential-document')),
+            findsNothing,
+          );
+          await captureAt('26-confidential-unlock-error', '390x844');
+          await waitUntil(
+            tester,
+            () =>
+                tester
+                    .widget<TextField>(
+                      find.byKey(const ValueKey('confidential-open-password')),
+                    )
+                    .enabled ==
+                true,
+            waitingFor: 'the unlocked password field',
+          );
+          await tester.tap(
+            find.byKey(const ValueKey('confidential-open-password')),
+          );
+          await tester.enterText(
+            find.byKey(const ValueKey('confidential-open-password')),
+            'audit-right',
+          );
+          await waitUntil(
+            tester,
+            () =>
+                tester
+                    .widget<TextField>(
+                      find.byKey(const ValueKey('confidential-open-password')),
+                    )
+                    .controller
+                    ?.text ==
+                'audit-right',
+            waitingFor: 'the replacement password text',
+          );
+          await tester.pump();
+          expect(
+            tester
+                .widget<TextField>(
+                  find.byKey(const ValueKey('confidential-open-password')),
+                )
+                .controller
+                ?.text,
+            'audit-right',
+          );
+          expect(
+            tester
+                .widget<FilledButton>(
+                  find.byKey(const ValueKey('confidential-open')),
+                )
+                .onPressed,
+            isNotNull,
+          );
+          await tester.tap(find.byKey(const ValueKey('confidential-open')));
+          await waitUntil(
+            tester,
+            () =>
+                requests.where(
+                  (request) =>
+                      request == 'GET /confidential-shares/sealed-1/artifact',
+                ).length >=
+                2,
+            waitingFor: 'the correct-password artifact request',
+          );
+          await waitUntil(
+            tester,
+            () => tester.any(
+              find.byKey(const ValueKey('confidential-document')),
+            ),
+            maxSteps: 80,
+            waitingFor: 'the decrypted document',
+          );
+          await captureAt('26-confidential-document', '390x844');
+          await captureAt('26-confidential-document-tablet', '768x1024');
+          await captureAt('26-confidential-document-wide', '1440x900');
+          await tester.tap(find.byTooltip('Close'));
+          await tester.pump(const Duration(milliseconds: 400));
+          await popTop(tester);
+
+          await openOwnerSheet();
+          await waitUntil(
+            tester,
+            () => tester.any(find.text('Revoke')),
+            waitingFor: 'the confidential owner row',
+          );
+          await tester.ensureVisible(find.text('Revoke').last);
+          await tester.tap(find.text('Revoke').last);
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.tap(find.widgetWithText(FilledButton, 'Revoke'));
+          await waitUntil(
+            tester,
+            () => tester.any(find.textContaining('Revoked')),
+            waitingFor: 'the revoked owner row',
+          );
+          expect(revokedAt, 2000);
+          expect(
+            requests,
+            contains('DELETE /sharing/shares/sealed-1'),
+          );
+          expect(unexpected, isEmpty);
+        } finally {
+          auth.dio!.interceptors.remove(interceptor);
+          confidentialKeyDeriverOverride = null;
+        }
+      });
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the confidential sharing walk must complete every step',
+      );
+      return;
+    }
+
     if (env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1') {
       await step('editor presence', () async {
         await ensureNav(tester);
@@ -1877,7 +2207,8 @@ Future<void> main() async {
     await step('RR5 repeat editor', () async {
       if (serverMode ||
           env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1' ||
-          env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1') {
+          env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1') {
         return;
       }
       final repo = NodeRepository(
