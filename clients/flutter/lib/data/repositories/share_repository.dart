@@ -74,6 +74,7 @@ class Share {
     this.hasArtifact = false,
     this.sealedAt,
     this.mode = 'snapshot',
+    this.keyId,
     this.accessCount = 0,
     this.maxAccesses,
     this.token,
@@ -89,6 +90,7 @@ class Share {
   final bool hasArtifact;
   final int? sealedAt;
   final String mode;
+  final String? keyId;
   final int accessCount;
   final int? maxAccesses;
   final String? token;
@@ -106,6 +108,7 @@ class Share {
     hasArtifact: json['hasArtifact'] as bool? ?? false,
     sealedAt: (json['sealedAt'] as num?)?.toInt(),
     mode: json['mode'] as String? ?? 'snapshot',
+    keyId: json['keyId'] as String?,
     accessCount: (json['accessCount'] as num?)?.toInt() ?? 0,
     maxAccesses: (json['maxAccesses'] as num?)?.toInt(),
     token: json['token'] as String?,
@@ -165,6 +168,31 @@ class ShareRepository {
     final share = response.data?['share'];
     if (share is! Map) {
       throw StateError('Share mint returned no share');
+    }
+    return Share.fromJson(Map<String, dynamic>.from(share));
+  }
+
+  Future<Share> createLiveShare({
+    required String nodeId,
+    required String artifact,
+    required String keyId,
+    int? expiresAt,
+    int? maxAccesses,
+  }) async {
+    final response = await dio.post<Map<String, dynamic>>(
+      '/shares',
+      data: {
+        'nodeId': nodeId,
+        'artifact': artifact,
+        'mode': 'live',
+        'keyId': keyId,
+        'expiresAt': ?expiresAt,
+        'maxAccesses': ?maxAccesses,
+      },
+    );
+    final share = response.data?['share'];
+    if (share is! Map) {
+      throw StateError('Live share mint returned no share');
     }
     return Share.fromJson(Map<String, dynamic>.from(share));
   }

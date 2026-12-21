@@ -65,7 +65,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Share public snapshot'), findsOneWidget);
+    expect(find.text('Share public link'), findsOneWidget);
     expect(find.text('Create and share link'), findsOneWidget);
     expect(
       find.text('Sealed snapshot · full URL available only when minted'),
