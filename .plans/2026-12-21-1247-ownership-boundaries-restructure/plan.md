@@ -130,3 +130,11 @@ Measure, don't assume:
   re-export).
 - Investigations in §4 are slices 0: findings recorded in this folder, then the
   slice-5 module map is adjusted to measured coupling before cutting code.
+
+## 9. Baseline (verified 2026-12-21, worktree `ownership-boundaries`)
+
+Package dists built (`pnpm -r --filter "./packages/*" build` — required: the
+`map-query-ast-v1-v2` suite reads `protocol/dist`). Package-tier gate green:
+protocol 1067, domain 361, export 334, store 1245 (+2 skipped), sync 117,
+query 540 — 0 failures. Note for fresh worktrees: install alone is not enough;
+build the package dists before the first test run.
