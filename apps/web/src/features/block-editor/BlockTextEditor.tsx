@@ -2073,10 +2073,12 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
       }
     }
     if (!text.includes("\n")) {
-      // Decode inline Markdown links and HTML anchors into semantic link
-      // marks; plain text without links keeps the browser default paste.
+      // Decode explicit Markdown `[label](href)` and HTML `<a>` links into
+      // semantic link marks; bare URLs and plain node-link strings keep the
+      // default plain-text paste (bare URLs still autolink at render time).
+      const shouldDecode = html !== "" || /\[[^\]\n]+\]\(/.test(plainText);
       const inlineSource = html !== "" ? htmlToInlineMarkdown(html) : plainText;
-      const decoded = decodeInlineMarkdown(inlineSource);
+      const decoded = shouldDecode ? decodeInlineMarkdown(inlineSource, { autolinkBareUrls: false }) : [];
       const hasRichMarks = decoded.some((token) => token.type !== "text" || (token.marks?.length ?? 0) > 0);
       if (hasRichMarks) {
         const el = spanRef.current;

@@ -128,7 +128,7 @@ function matchBareUrl(text: string, start: number): string | null {
   return normalizeExternalHref(candidate, "parse");
 }
 
-function decodeInline(text: string, baseMarks: readonly TextMark[], out: InlineToken[]): void {
+function decodeInline(text: string, baseMarks: readonly TextMark[], out: InlineToken[], autolinkBareUrls: boolean): void {
   let i = 0;
   while (i < text.length) {
     const ch = text[i]!;
@@ -143,7 +143,7 @@ function decodeInline(text: string, baseMarks: readonly TextMark[], out: InlineT
         const closeBracket = findUnescaped(text, "]", i + 1);
         const label = text.slice(i + 1, closeBracket);
         const marks = upsertTextMark(baseMarks, { type: "link", href: span.href });
-        decodeInline(label, marks, out);
+        decodeInline(label, marks, out, autolinkBareUrls);
         i = span.end;
         continue;
       }
@@ -157,7 +157,7 @@ function decodeInline(text: string, baseMarks: readonly TextMark[], out: InlineT
       if (mark === "code") {
         pushRun(out, inner, upsertTextMark(baseMarks, mark));
       } else {
-        decodeInline(inner, upsertTextMark(baseMarks, mark), out);
+        decodeInline(inner, upsertTextMark(baseMarks, mark), out, autolinkBareUrls);
       }
       i = close + token.length;
       matchedMarker = true;
@@ -165,7 +165,7 @@ function decodeInline(text: string, baseMarks: readonly TextMark[], out: InlineT
     }
     if (matchedMarker) continue;
 
-    if (ch === "<") {
+    if (autolinkBareUrls && ch === "<") {
       const close = text.indexOf(">", i + 1);
       if (close !== -1) {
         const href = normalizeExternalHref(text.slice(i + 1, close), "parse");
@@ -177,7 +177,7 @@ function decodeInline(text: string, baseMarks: readonly TextMark[], out: InlineT
       }
     }
 
-    if (ch === "h" && (text.startsWith("http://", i) || text.startsWith("https://", i) || text.startsWith("HTTP://", i) || text.startsWith("HTTPS://", i))) {
+    if (autolinkBareUrls && ch === "h" && (text.startsWith("http://", i) || text.startsWith("https://", i) || text.startsWith("HTTP://", i) || text.startsWith("HTTPS://", i))) {
       const href = matchBareUrl(text, i);
       if (href !== null) {
         pushRun(out, href, upsertTextMark(baseMarks, { type: "link", href }));
@@ -192,9 +192,9 @@ function decodeInline(text: string, baseMarks: readonly TextMark[], out: InlineT
 }
 
 /** Decode one line of inline Markdown into semantic inline tokens (hard breaks are line-level). */
-export function decodeInlineMarkdown(markdown: string): InlineToken[] {
+export function decodeInlineMarkdown(markdown: string, options?: { autolinkBareUrls?: boolean }): InlineToken[] {
   const out: InlineToken[] = [];
-  decodeInline(markdown, [], out);
+  decodeInline(markdown, [], out, options?.autolinkBareUrls ?? true);
   return out;
 }
 

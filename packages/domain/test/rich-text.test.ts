@@ -131,6 +131,15 @@ describe("canonical Markdown interchange codec (rich-text-marks.json)", () => {
     expect(encodeInlineMarkdown([{ type: "text", text: "claim", marks: [{ type: "verb", verb: "supports" }] }])).toBe("**supports** claim");
   });
 
+  it("decode with autolinkBareUrls: false converts explicit links only, leaving bare URLs literal", () => {
+    const decoded = decodeInlineMarkdown("see [docs](https://example.com/docs) and https://bare.example", { autolinkBareUrls: false });
+    expect(decoded).toEqual([
+      { type: "text", text: "see " },
+      { type: "text", text: "docs", marks: [{ type: "link", href: "https://example.com/docs" }] },
+      { type: "text", text: " and https://bare.example" },
+    ]);
+  });
+
   it("applying and removing a link mark across a formatted range never severs formatting", () => {
     const base: ContentAst = [{ type: "text", text: "the API docs", marks: ["bold"] }];
     const linked = applyMark(base, 4, 12, { type: "link", href: "https://example.com/api" });
