@@ -16,14 +16,19 @@
 
 /** Acquire (or queue for) the workspace writer lock; release any previous. */
 export async function acquireWriterLock(
-  ctx: { writerLockRelease: (() => void) | null },
+  ctx: { writerLockRelease: (() => void) | null; writerLockName?: string | null },
   workspaceId: string,
 ): Promise<void> {
+  const name = `notees:writer:${workspaceId}`;
+  // Re-entrant per workspace: a second prepare for the workspace this worker
+  // already holds must NOT queue behind its own lock (that deadlocks the
+  // engine open).
+  if (ctx.writerLockName === name) return;
   ctx.writerLockRelease?.();
   ctx.writerLockRelease = null;
+  ctx.writerLockName = null;
   const locks = (globalThis.navigator as Navigator | undefined)?.locks;
   if (locks === undefined) return;
-  const name = `notees:writer:${workspaceId}`;
   let releaseHeld!: () => void;
   const held = new Promise<void>((resolve) => {
     releaseHeld = resolve;
@@ -35,11 +40,15 @@ export async function acquireWriterLock(
   // The request promise settles only when `held` does (worker close); the
   // acquisition signal fires inside the callback — once the lock is ours.
   void locks
-    .request(name, { mode: "exclusive" }, () => {
+    .request(`notees:writer:${workspaceId}`, { mode: "exclusive" }, () => {
       signalAcquired();
       return held;
     })
     .catch(() => undefined);
   await acquired;
-  ctx.writerLockRelease = releaseHeld;
+  ctx.writerLockRelease = () => {
+    ctx.writerLockName = null;
+    releaseHeld();
+  };
+  ctx.writerLockName = name;
 }

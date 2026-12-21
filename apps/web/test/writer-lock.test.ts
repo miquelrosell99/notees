@@ -102,6 +102,21 @@ describe("acquireWriterLock (S5 web single-writer)", () => {
     ctx.writerLockRelease!();
   });
 
+  it("re-acquiring the SAME workspace's lock does not queue behind itself", async () => {
+    const ctx: { writerLockRelease: (() => void) | null; writerLockName?: string | null } = {
+      writerLockRelease: null,
+      writerLockName: null,
+    };
+    await acquireWriterLock(ctx, "ws-1");
+    const firstRelease = ctx.writerLockRelease;
+    await acquireWriterLock(ctx, "ws-1"); // must not deadlock
+    expect(ctx.writerLockRelease).toBe(firstRelease); // still the one hold
+    expect(fake.heldCount()).toBe(1);
+    firstRelease!();
+    await Promise.resolve();
+    expect(fake.heldCount()).toBe(0);
+  });
+
   it("no navigator.locks (test env / old browser) is a no-op", async () => {
     vi.stubGlobal("navigator", {});
     const ctx = ctxOf();

@@ -132,6 +132,8 @@ export class ClientContext {
    * test environments without `navigator.locks`.
    */
   writerLockRelease: (() => void) | null = null;
+  /** The workspace whose writer lock this worker currently holds (re-entrancy guard). */
+  writerLockName: string | null = null;
   /** The workflow-rules evaluator (issue #13); null until bootstrap wires it. */
   workflowEvaluator: WorkflowEvaluator | null = null;
   /** Combined teardown for the wired realtime channel + status subscription. */
