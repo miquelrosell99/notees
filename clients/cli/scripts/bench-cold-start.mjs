@@ -84,7 +84,7 @@ async function catchUpPhase() {
       const res = await fetch(`${server}/api/relay/v2/catch-up`, {
         method: "POST",
         headers: { ...headers, "content-type": "application/json" },
-        body: JSON.stringify({ afterSeq, limit: 1000 }),
+        body: JSON.stringify({ workspaceId: workspace, afterSeq, limit: 1000 }),
       });
       const body = await res.json();
       pages += 1;
