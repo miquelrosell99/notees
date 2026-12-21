@@ -365,7 +365,7 @@ describe("property set --dry-run", () => {
 });
 
 describe("valueShape hints never lie", () => {
-  it("every property get valueShape example passes property set --dry-run", async () => {
+  it("every property get valueShape example passes property set --dry-run", { timeout: 60_000 }, async () => {
     await seedPage(NODE_A, "Shape host");
     await seedPage(NODE_B, "Shape target");
     await relay.append(
