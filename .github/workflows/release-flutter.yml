@@ -74,3 +74,5 @@ jobs:
             --generate-notes \
             "$apk" \
             "$apk.sha256"
+
+# dispatch trigger re-sync touch
