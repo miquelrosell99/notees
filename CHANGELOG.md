@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-21
 
+- **feat(flutter): add the shared-space bootstrap planner.** Serializable projections now validate duplicate, outside, missing, and parent-order constraints before converting schemas, inheritance/bindings, collections, the ordered subtree and operations, with memberships last. The planner detaches the root, copies destination CAS metadata, replays from JSON, and maps historical input ids to converted snapshots. The durable runner and opening UI remain open.
+  - Verification: full `flutter test` green (1,860 tests, including 3 bootstrap regressions); `flutter analyze` clean.
+  - Files: `clients/flutter/lib/domain/services/shared_space_bootstrap.dart`, `clients/flutter/test/shared_space_bootstrap_test.dart`, `clients/flutter/{AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/sharing.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.
+
 - **feat(flutter): port shared-space mirror conversion.** The complete forward/reverse converter now carries JSON-durable state, stable private-reference placeholders, support definitions, copied CAS metadata, recursive QueryAST/whiteboards, property lifecycles, duplicate/reflection suppression, source-authoritative deletion, and textSplice/object.text.merge anchors. Rejected input allocates no id and leaves state untouched. Bootstrap, the durable runner, and opening UI remain open.
   - Verification: full `flutter test` green (1,857 tests, including 10 mirror conversion regressions); `flutter analyze` clean.
   - Files: `clients/flutter/lib/domain/services/shared_space_mirror.dart`, `clients/flutter/test/shared_space_mirror_test.dart`, `clients/flutter/{AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/sharing.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.

@@ -138,7 +138,7 @@ overlay/widget behavior still needs an Android device pass.
 | Public static shares | Sealed HTML + policy + revoke | Native sealed snapshot slice | Shipped in this branch |
 | Live public links | Subtree-key live stream | Native subtree capability + encrypted live bundle + one-time fragment URL | Shipped in this branch |
 | Confidential shares | Password-sealed recipient snapshots | Native scrypt/AES publishing, recipient inbox/open, and revocation | Shipped in this branch |
-| Shared spaces | Isolated mirror | Full forward/reverse mirror converter with durable state; bootstrap and runner UI open | Conversion shipped in this branch |
+| Shared spaces | Isolated mirror | Full converter + serializable bootstrap planner; durable runner and opening UI open | Conversion and planning shipped in this branch |
 | Ephemeral presence | Memory-only peer carets | Inline block chips, app-bar count, selection/caret publishing, stale expiry, and blur/dispose cleanup | Shipped in this branch |
 | Shares hub/inbox | All kinds + audit + incoming | Per-node static-link sheet only | Open |
 | Import | JSON/Markdown/Logseq/vCard/table | Source resolver only | Large gap |
@@ -909,6 +909,14 @@ overlay/widget behavior still needs an Android device pass.
   property/schema lifecycles, QueryAST, copied assets, deletion authority,
   allocator failures, and CRDT anchors. This is the conversion foundation only;
   shared-space bootstrap, the durable runner, and opening UI remain open.
+
+- The serializable bootstrap planner validates duplicate/outside/missing and
+  parent-order constraints, converts schemas, class inheritance/bindings,
+  collections, the ordered subtree and node operations, then adds memberships
+  last. It detaches the root, copies destination CAS metadata, replays its
+  projection from JSON, and maps historical input ids to converted content
+  snapshots. Three regressions pin valid ordering, invalid projections, and
+  historical mappings. The durable runner and opening UI remain open.
 
 ## Live public sharing continuation
 
