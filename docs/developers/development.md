@@ -38,6 +38,7 @@ Run from the repo root:
 | `pnpm --filter @notees/web dev` | vite dev server (browser client against a running server) |
 | the CLI | in-tree at `clients/cli` (a root workspace project) — `pnpm --filter @notees/cli dev -- <args>` runs it from source via tsx |
 | `node scripts/check-css-tokens.mjs` | the CSS token-drift gate — app CSS must reference `var(--*)` tokens; law-owned literals (colors, motion, spacing, z-index) fail CI. Dependency-free; self-tests at `node --test scripts/check-css-tokens.test.mjs` |
+| `node scripts/check-brand-assets.mjs` | the brand snapshot drift gate — `brand/` (the identity submodule) is the single source of truth (`brand/README.md`) and the tracked byte-copies of its logo assets (`apps/web/public/`, `clients/flutter/web/`) must stay sha256-identical to it; resize/re-encode derivatives (tauri icon variants, `pwa-*.png`, maskable icons, `.ico`/`.icns`) are tooling-regenerated and out of scope. Needs the submodule initialized; dependency-free; self-tests at `node --test scripts/check-brand-assets.test.mjs` |
 
 Per-package scripts (`packages/*`): `test` (vitest run), `typecheck` (tsc --noEmit). Apps
 add `dev`/`build`/`start` (`apps/server`: `start` = `node dist/server.js`).

@@ -66,3 +66,20 @@ jobs:
         run: node --test scripts/check-css-tokens.test.mjs
       - name: CSS token drift
         run: node scripts/check-css-tokens.mjs
+
+  # Brand snapshot drift gate: tracked logo snapshots stay byte-identical
+  # to the brand submodule source (law: brand/README.md). Needs the
+  # submodule checked out; dependency-free, no pnpm install.
+  brand-asset-drift:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          submodules: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Gate self-tests
+        run: node --test scripts/check-brand-assets.test.mjs
+      - name: Brand asset drift
+        run: node scripts/check-brand-assets.mjs
