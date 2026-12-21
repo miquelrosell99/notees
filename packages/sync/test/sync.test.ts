@@ -2080,6 +2080,32 @@ describe("snapshot upload — auto-prune", () => {
     expect(overridePrunes).toEqual([7]);
   });
 
+  it("skips the prune call when the uploaded checkpoint sits at seq 0 (nothing covered)", async () => {
+    // Regression: a fresh workspace uploads an empty-log snapshot (watermark 0)
+    // and the auto-prune riding it got a doomed 409 no_snapshot from the relay
+    // on every fresh workspace boot — the relay rightly refuses to prune with
+    // no covering snapshot, and a watermark-0 checkpoint covers nothing.
+    const relay = new MemoryRelay();
+    let nowMs = 100_000;
+    const fresh = makePruneDevice(relay, DEVICE_A, () => nowMs, true);
+    let prunes = 0;
+    (fresh.transport as Transport).pruneLog = () => {
+      prunes += 1;
+      return Promise.resolve();
+    };
+    await fresh.engine.syncOnce();
+    expect(relay.getSnapshotMeta().hasSnapshot).toBe(true);
+    expect(relay.getSnapshotMeta().upToSeq ?? 0).toBe(0);
+    expect(prunes).toBe(0);
+
+    // Once the log carries content and the watermark advances past 0, the
+    // prune rides the upload again (the clock clears the 6 h upload throttle).
+    nowMs += 7 * 60 * 60 * 1000;
+    for (const envelope of baseEnvelopes(DEVICE_A)) fresh.engine.enqueue(envelope);
+    await fresh.engine.syncOnce();
+    expect(prunes).toBe(1);
+  });
+
   it("stays silent without the flag, and a prune failure never fails the sync", async () => {
     const relay = new MemoryRelay();
     const nowMs = 100_000;

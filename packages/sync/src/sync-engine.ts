@@ -1779,7 +1779,11 @@ export class SyncEngine {
       // Auto-prune rides a SUCCESSFUL upload only: the snapshot that now
       // covers the log is the prune's safety proof. Best-effort — a failure
       // (offline, forbidden, old server) must never fail the sync cycle.
-      if (this.autoPrune && this.transport.pruneLog !== undefined) {
+      // A watermark-0 upload (an empty relay log) covers nothing, so there is
+      // nothing to prune: skip the call — the relay rightly refuses a prune
+      // with no covering snapshot (409 no_snapshot), and a doomed request on
+      // every fresh workspace boot is pure console noise.
+      if (this.autoPrune && this.transport.pruneLog !== undefined && this.cursorSeq > 0) {
         try {
           await this.transport.pruneLog(this.autoPruneRetentionDays);
         } catch (error) {
