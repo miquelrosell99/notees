@@ -58,6 +58,7 @@ import '../widgets/cover_image_widget.dart';
 import '../../record/recording_button.dart';
 import '../editor_text_actions.dart';
 import '../widgets/editor_inline_toolbar.dart';
+import '../widgets/export_bottom_sheet.dart';
 import '../widgets/extended_by_section.dart';
 import '../../../shared/widgets/fleet_card.dart';
 import '../widgets/local_graph_section.dart';
@@ -839,6 +840,14 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
                 _toggleFavorite();
               },
             ),
+            ListTile(
+              leading: Icon(MdiIcons.fileExportOutline),
+              title: const Text('Export'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _openExportSheet();
+              },
+            ),
             if (!context.read<AuthProvider>().isLocalMode)
               ListTile(
                 leading: Icon(MdiIcons.shareOutline),
@@ -866,6 +875,16 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     if (_dirty && !await _save()) return;
     if (!mounted) return;
     await SharesBottomSheet.show(context, nodeUuid: widget.nodeUuid);
+  }
+
+  Future<void> _openExportSheet() async {
+    if (_dirty && !await _save()) return;
+    if (!mounted) return;
+    await ExportBottomSheet.show(
+      context,
+      nodeUuid: widget.nodeUuid,
+      nodeName: _loadedPage?.displayName,
+    );
   }
 
   List<BlockNode> _nodesToBlockTree(

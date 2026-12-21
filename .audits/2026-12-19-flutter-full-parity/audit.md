@@ -142,7 +142,7 @@ overlay/widget behavior still needs an Android device pass.
 | Ephemeral presence | Memory-only peer carets | Inline block chips, app-bar count, selection/caret publishing, stale expiry, and blur/dispose cleanup | Shipped in this branch |
 | Shares hub/inbox | All kinds + audit + incoming | Per-node static-link sheet only | Open |
 | Import | JSON/Markdown/Logseq/vCard/table | Source resolver only | Large gap |
-| Export | Rich multi-format/batch/workspace | Query Markdown + native public share | Large gap |
+| Export | Rich multi-format/batch/workspace | Rich Markdown/HTML with live preview, native sharing, full subtree/property/outline projection; batch/zip, PDF, DOCX, LaTeX, JSON archive open | Shipped slice in this branch |
 | Workspace admin | Members/roles/key rotation/security | Sharing sheet + server/workspace management | Partial |
 | Plugins/workflows/console | Shipped web administration surfaces | No native equivalents | Open |
 | Offline/sync | Derived store + WS + status/activity | Local-first + WS + native status | Strong parity |
@@ -1056,3 +1056,22 @@ overlay/widget behavior still needs an Android device pass.
   source, and revokes with `stepFailed=false`. Reviewed
   `captures/after-shared-space/26-shared-space-{create,active,active-tablet,active-wide,target,revoked}.png`
   show readable controls and retained target content without clipping.
+
+## Rich Markdown and HTML export continuation
+
+- The editor's page-options menu opens a native export sheet with format
+  selection, live preview, copy, child-page/embed/property/class options, and
+  native file sharing. One IR resolves fresh subtree content, effective
+  properties and qualifiers, class labels, references, outlines, and embeds;
+  Markdown and HTML serialize that same model with format-specific escaping
+  and structural zones. Property carriers no longer duplicate in the body.
+- Three real-graph regressions cover typed properties, class resolution,
+  nested outlines, external embeds, assets, queries, whiteboards, child-page
+  and embed toggles, and hostile text. The sheet regression drives format and
+  option changes through preview to the shared document. The strict real
+  Inbox walk opens Export through page options, switches to HTML, reviews
+  390/768/1440 captures, and proves the shared file is byte-identical to the
+  preview with `stepFailed=false`. Reviewed
+  `captures/after-rich-export/27-export-{markdown,html,html-tablet,html-wide}.png`.
+- This is the Markdown/HTML slice. Batch/zip, PDF, DOCX, LaTeX, JSON archive,
+  and broader import/export remain open in the parity register.
