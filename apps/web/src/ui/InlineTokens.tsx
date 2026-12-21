@@ -49,7 +49,7 @@ import { cssColorFor } from "../components/ui/kit/colorPresets.js";
 import { notifyNodeHover } from "../features/node-menu/NodeHoverPreview.js";
 import { recordLinkVisit } from "../core/link-visits.js";
 import { Icon } from "./Icon.js";
-import { splitMarkdownLinks } from "@notees/domain";
+import { normalizeExternalHref, splitMarkdownLinks } from "@notees/domain";
 
 export interface InlineTokensProps {
   tokens: readonly unknown[];
@@ -290,11 +290,57 @@ function renderToken(
   switch (t.type) {
     case "text": {
       if (typeof t.text !== "string") return null;
-      const marks = Array.isArray(t.marks) ? t.marks.filter((m): m is string => typeof m === "string") : undefined;
-      // Markdown-link spans (SCHEMA.md render grammar — the retired
-      // external_link token's replacement): `[label](href)` inside a text
-      // token renders as a plain hyperlink, keeping the token's marks on
-      // every segment. Non-linkable syntax stays literal text.
+      const rawMarks = Array.isArray(t.marks) ? t.marks : [];
+      const marks = rawMarks.filter((m): m is string => typeof m === "string");
+      const semanticHref = rawMarks.find(
+        (m): m is { type: "link"; href: string } =>
+          typeof m === "object" && m !== null && (m as { type?: unknown }).type === "link" && typeof (m as { href?: unknown }).href === "string",
+      )?.href;
+      const safeHref = semanticHref !== undefined ? normalizeExternalHref(semanticHref, "parse") : null;
+      if (safeHref !== null) {
+        if (inert) {
+          return (
+            <span key={key} className="nt-hyperlink nt-hyperlink--inert" title={safeHref}>
+              {renderMarkedText(t.text, marks)}
+            </span>
+          );
+        }
+        return (
+          <a
+            key={key}
+            className="nt-hyperlink"
+            href={safeHref}
+            target="_blank"
+            rel="noreferrer"
+            title={`${safeHref} (Ctrl+click to open)`}
+            onClick={(event) => {
+              if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+                event.preventDefault();
+              }
+            }}
+          >
+            {renderMarkedText(t.text, marks)}
+          </a>
+        );
+      }
+      const semanticVerb = rawMarks.find(
+        (m): m is { type: "verb"; verb: unknown } => typeof m === "object" && m !== null && (m as { type?: unknown }).type === "verb",
+      );
+      if (semanticVerb !== undefined) {
+        const v = semanticVerb.verb;
+        const verbLabel =
+          typeof v === "string"
+            ? v
+            : typeof v === "object" && v !== null && "propertySchemaId" in v
+              ? (resolveVerb?.(String((v as { propertySchemaId: unknown }).propertySchemaId)) ?? String((v as { propertySchemaId: unknown }).propertySchemaId))
+              : "link";
+        return (
+          <span key={key} className="nt-typed-link" title={verbLabel} data-verb-bound={typeof v === "object" && v !== null && "propertySchemaId" in v ? String((v as { propertySchemaId: unknown }).propertySchemaId) : undefined}>
+            {renderMarkedText(t.text, marks)}
+          </span>
+        );
+      }
+      // Legacy fallback for unmigrated Markdown spans in plain text runs.
       const segments = splitMarkdownLinks(t.text);
       if (segments.length === 1 && segments[0]?.kind === "text") {
         return <span key={key}>{renderMarkedText(t.text, marks)}</span>;

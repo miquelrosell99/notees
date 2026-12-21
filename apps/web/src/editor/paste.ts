@@ -84,3 +84,38 @@ export function htmlToPlainText(html: string): string {
       .replace(/[ \t]+$/g, "")
   );
 }
+
+/**
+ * Convert clipboard HTML into inline Markdown for semantic link decoding:
+ * `<a href>` becomes `[label](href)` (unsafe schemes stay plain text), bold /
+ * italic / strike / code become their inline markers, and line breaks become
+ * `\n`. Script/style content is dropped before any text is read.
+ */
+export function htmlToInlineMarkdown(html: string): string {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const escapeText = (s: string): string => s.replace(/([\\[\]*_])/g, "\\$1");
+  const walk = (node: Node): string => {
+    if (node instanceof Element) {
+      const tag = node.tagName.toLowerCase();
+      if (DROP_TAGS.has(tag)) return "";
+      if (tag === "br") return "\n";
+      const inner = Array.from(node.childNodes).map(walk).join("");
+      if (tag === "a") {
+        const href = (node.getAttribute("href") ?? "").trim();
+        return /^(https?:\/\/|mailto:)/i.test(href) ? `[${inner}](${href.replace(/([\\()])/g, "\\$1")})` : inner;
+      }
+      if (tag === "strong" || tag === "b") return inner.trim() === "" ? inner : `**${inner}**`;
+      if (tag === "em" || tag === "i") return inner.trim() === "" ? inner : `*${inner}*`;
+      if (tag === "s" || tag === "strike" || tag === "del") return inner.trim() === "" ? inner : `~~${inner}~~`;
+      if (tag === "code") return inner === "" ? "" : `\`${inner}\``;
+      const text = BREAK_TAGS.has(tag) ? `${inner}\n` : inner;
+      return text;
+    }
+    if (node.nodeType === Node.TEXT_NODE) return escapeText(node.textContent ?? "");
+    return "";
+  };
+  return walk(doc.body)
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/^\n+|\n+$/g, "")
+    .trimEnd();
+}

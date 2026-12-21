@@ -205,7 +205,7 @@ describe("HTML paste sanitization", () => {
     expect(htmlToPlainText("<p>   </p>")).toBe("");
   });
 
-  it("single-line HTML pastes as plain text (the default would paste markup)", async () => {
+  it("single-line HTML decodes supported formatting without pasting foreign markup or styles", async () => {
     const client = await seedClient();
     await client.createObject({ id: PAGE, isEmbedded: false, name: "Paste" });
     await client.createObject({ id: BLOCK_A, parentId: PAGE, contentAst: [{ type: "text", text: "start " }] });
@@ -218,8 +218,11 @@ describe("HTML paste sanitization", () => {
     }) === false;
     expect(prevented).toBe(true);
     await flushWrites();
-    expect(client.getNode(BLOCK_A)?.contentAst).toEqual([{ type: "text", text: "start bold" }]);
-    // No foreign markup entered the editable.
+    expect(client.getNode(BLOCK_A)?.contentAst).toEqual([
+      { type: "text", text: "start " },
+      { type: "text", text: "bold", marks: ["bold"] },
+    ]);
+    // No foreign markup or inline style entered the editable.
     expect(editor.querySelector("b")).toBeNull();
     expect(editor.innerHTML).not.toContain("color:red");
   });
@@ -254,7 +257,7 @@ describe("HTML paste sanitization", () => {
     expect(notPrevented).toBe(true); // the default runs
   });
 
-  it("markdown link text pastes as ordinary prose (renders linked at read time)", async () => {
+  it("HTML <a> and markdown link text paste as semantic link marks", async () => {
     const client = await seedClient();
     await client.createObject({ id: PAGE, isEmbedded: false, name: "Paste md" });
     await client.createObject({ id: BLOCK_A, parentId: PAGE, contentAst: [{ type: "text", text: "" }] });
@@ -266,10 +269,10 @@ describe("HTML paste sanitization", () => {
       "text/plain": "[x](https://example.com)",
     });
     await flushWrites();
-    // The sanitized insert keeps the anchor's TEXT (the html carries no
-    // markdown) — the markdown round-trip rides the plain-text payload.
     const ast = client.getNode(BLOCK_A)?.contentAst;
-    expect(ast).toEqual([{ type: "text", text: "x" }]);
+    expect(ast).toEqual([
+      { type: "text", text: "x", marks: [{ type: "link", href: "https://example.com" }] },
+    ]);
   });
 
   it("the title row never splits on a multi-line HTML paste", async () => {

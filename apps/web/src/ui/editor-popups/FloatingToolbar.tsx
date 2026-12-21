@@ -75,9 +75,11 @@ interface FloatingToolbarProps {
   onMention: (mode: MentionMode) => void;
   /** Opens the typed-link verb popover over the selection. */
   onVerb: () => void;
+  /** Opens the external URL link popover over the selection. */
+  onLinkUrl?: (() => void) | undefined;
 }
 
-export function FloatingToolbar({ rootRef, activeMarks, onToggleMark, onMention, onVerb }: FloatingToolbarProps) {
+export function FloatingToolbar({ rootRef, activeMarks, onToggleMark, onMention, onVerb, onLinkUrl }: FloatingToolbarProps) {
   const [isVisible, setIsVisible] = useState(false);
   const showTimeoutRef = useRef<number | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -214,6 +216,16 @@ export function FloatingToolbar({ rootRef, activeMarks, onToggleMark, onMention,
         title={MENTION_LABEL}
         onClick={handleMentionClick}
       />
+      {onLinkUrl !== undefined && (
+        <Button
+          icon="mdi-web"
+          variant="ghost"
+          size="sm"
+          aria-label="External link URL (Ctrl+Shift+K)"
+          title="External link URL (Ctrl+Shift+K)"
+          onClick={onLinkUrl}
+        />
+      )}
       <Button
         icon="mdi-link-variant"
         variant="ghost"

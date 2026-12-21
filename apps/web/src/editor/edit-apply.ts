@@ -41,7 +41,8 @@
  * would silently destroy it (its zero-length/label span lands in `covered`).
  */
 
-import type { ContentAst, Mark } from "@notees/protocol";
+import type { ContentAst, TextMark } from "@notees/protocol";
+import { resolveInsertionMarks, sameMarks as domainSameMarks } from "@notees/domain";
 
 import {
   proseFromAst,
@@ -57,7 +58,7 @@ interface StreamLoc {
   inner: number;
 }
 
-function isTextToken(token: unknown): token is { type: "text"; text: string; marks?: Mark[] } {
+function isTextToken(token: unknown): token is { type: "text"; text: string; marks?: TextMark[] } {
   return (
     typeof token === "object" &&
     token !== null &&
@@ -91,10 +92,10 @@ export function isMentionToken(token: unknown): boolean {
   );
 }
 
-function tokenMarks(token: unknown): Mark[] | undefined {
+function tokenMarks(token: unknown): TextMark[] | undefined {
   if (!isTextToken(token)) return undefined;
   const marks = (token as { marks?: unknown }).marks;
-  return Array.isArray(marks) ? (marks as Mark[]) : undefined;
+  return Array.isArray(marks) ? (marks as TextMark[]) : undefined;
 }
 
 /** First token whose prose extends past `offset`; end-of-stream if none. */
@@ -105,7 +106,7 @@ function locate(spans: ReturnType<typeof proseSpans>, offset: number): StreamLoc
   return { tokenIndex: spans.length, inner: 0 };
 }
 
-function textRun(text: string, marks: Mark[] | undefined): Record<string, unknown> {
+function textRun(text: string, marks: TextMark[] | undefined): Record<string, unknown> {
   return marks !== undefined && marks.length > 0 ? { type: "text", text, marks } : { type: "text", text };
 }
 
@@ -119,10 +120,7 @@ function parseRuns(text: string): Record<string, unknown>[] {
   return runs;
 }
 
-function sameMarks(a: Mark[] | undefined, b: Mark[] | undefined): boolean {
-  if (a === undefined || b === undefined) return a === b;
-  return a.length === b.length && a.every((mark) => b.includes(mark));
-}
+const sameMarks = domainSameMarks;
 
 /** Merge adjacent text runs carrying the same marks (never mutates inputs). */
 function mergeAdjacentTextRuns(tokens: unknown[]): ContentAst {
@@ -147,7 +145,7 @@ function precedingMarks(
   spans: ReturnType<typeof proseSpans>,
   from: StreamLoc,
   start: number,
-): Mark[] | undefined {
+): TextMark[] | undefined {
   if (from.inner > 0) return tokenMarks(previous[from.tokenIndex]);
   for (let i = from.tokenIndex - 1; i >= 0; i -= 1) {
     if (spans[i]!.end === start) return tokenMarks(previous[i]);
@@ -161,7 +159,7 @@ function followingMarks(
   spans: ReturnType<typeof proseSpans>,
   to: StreamLoc,
   oldEnd: number,
-): Mark[] | undefined {
+): TextMark[] | undefined {
   if (to.inner > 0) return tokenMarks(previous[to.tokenIndex]);
   for (let i = to.tokenIndex; i < previous.length; i += 1) {
     if (spans[i]!.start === oldEnd) return tokenMarks(previous[i]);
@@ -184,6 +182,7 @@ export function applyTextEdit(
   draft: string,
   resolveClassName?: ClassNameResolver,
   resolveMentionName?: MentionNameResolver,
+  options?: { storedLinkExit?: boolean },
 ): ContentAst {
   const prose = proseFromAst(previous, resolveClassName, resolveMentionName);
   const next = draft.replace(/\r\n?/g, "\n");
@@ -281,9 +280,14 @@ export function applyTextEdit(
       const head = previous[from.tokenIndex] as { text: string };
       out.push({ ...head, text: head.text.slice(0, from.inner) });
     }
-    const firstMarks = precedingMarks(previous, spans, from, start);
-    const lastMarks = followingMarks(previous, spans, to, oldEnd);
     const runs = parseRuns(inserted);
+    const resolvedMarks = resolveInsertionMarks(previous, start, {
+      ...(options?.storedLinkExit !== undefined ? { storedLinkExit: options.storedLinkExit } : {}),
+      ...(resolveClassName !== undefined ? { resolveClassName } : {}),
+      ...(resolveMentionName !== undefined ? { resolveMentionName } : {}),
+    });
+    const firstMarks = runs.length > 0 ? resolvedMarks : precedingMarks(previous, spans, from, start);
+    const lastMarks = followingMarks(previous, spans, to, oldEnd);
     // Covered chips ride through the splice ahead of the inserted runs
     // (their labels were part of the covered prose the inserted text
     // replaces).

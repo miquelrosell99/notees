@@ -218,7 +218,7 @@ import {
 } from "react";
 
 import type { ContentAst, Mark, PresenceClientFrame, RemotePresence } from "@notees/protocol";
-import { chainNodeIds, deriveDisplayName, parseDateNodeId, rendersAsInlineBlock, SYSTEM_CLASS_UUIDS } from "@notees/domain";
+import { applyMark as domainApplyMark, chainNodeIds, decodeInlineMarkdown, deriveDisplayName, linkMarkOf, parseDateNodeId, removeMark as domainRemoveMark, rendersAsInlineBlock, SYSTEM_CLASS_UUIDS } from "@notees/domain";
 import { uuidv7 } from "uuidv7";
 
 import { parentlessBlockResolverOf } from "../../ui/renderStateLabel.js";
@@ -258,7 +258,7 @@ import {
   type TemplateStageState,
 } from "./captureModel.js";
 import { applyTextEdit, spliceTokens } from "@/editor/edit-apply.js";
-import { htmlToPlainText } from "@/editor/paste.js";
+import { htmlToInlineMarkdown, htmlToPlainText } from "@/editor/paste.js";
 import { resolveTrigger } from "@/editor/triggers.js";
 import {
   planBackspaceOnEmpty,
@@ -276,6 +276,7 @@ import { dissolveClassLinksInAst, refuseClassRemoval } from "../metadata/classRe
 import type { ClientNode, CreateObjectInput, ClientWriteOp } from "@/core/workspace-client/index.js";
 
 import { VerbPopover } from "../../ui/VerbPopover.js";
+import { ExternalLinkPopover } from "../../ui/ExternalLinkPopover.js";
 import { useOutliner } from "../../ui/outliner-context.js";
 import { nodeLinkUrl, parseNodeLink } from "../../ui/nodeLink.js";
 import { titleOf } from "../../ui/dateDisplay.js";
@@ -459,6 +460,8 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
   const [verb, setVerb] = useState<{ start: number; end: number; top: number; left: number } | null>(
     null,
   );
+  const [linkUrl, setLinkUrl] = useState<{ start: number; end: number; top: number; left: number; initialHref?: string } | null>(null);
+  const storedLinkExitRef = useRef(false);
   /**
    * The slash /date calendar pick (null = closed): the draft offset where
    * the trigger text sat (the mention inserts there) + the caret's viewport
@@ -565,7 +568,8 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
     if (draft === proseFromAst(current, resolveClassName, resolveMentionName)) return;
     // Structural apply (untouched runs keep marks/identity) + fresh
     // candidateSpans on every typed_link mark (record-don't-resolve).
-    const next = withCandidateSpans(applyTextEdit(current, draft, resolveClassName, resolveMentionName));
+    const next = withCandidateSpans(applyTextEdit(current, draft, resolveClassName, resolveMentionName, { storedLinkExit: storedLinkExitRef.current }));
+    storedLinkExitRef.current = false;
     if (JSON.stringify(next) === JSON.stringify(current)) return;
     committedRef.current = next;
     sendPresenceRef.current?.(true);
@@ -1550,9 +1554,8 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
   };
 
   /**
-   * Wrap the covered prose range in a typed_link mark (PG1: the verb is a
-   * free string or the bound `{ propertySchemaId }` shape). Shared by the
-   * popover submit and the create-and-bind flow.
+   * Apply a typed verb as a parameterized `verb` mark on the covered text
+   * runs — text stays editable and deleting the word removes the mark.
    */
   const writeVerbMark = (
     start: number,
@@ -1563,13 +1566,59 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
     const base = applyTextEdit(committedRef.current, draftRef.current, resolveClassName, resolveMentionName);
     const covered = proseFromAst(base, resolveClassName, resolveMentionName).slice(start, end);
     if (covered === "") return;
-    const metadata: Record<string, unknown> = {};
-    if (locator !== "") metadata.locator = locator;
-    const token = { type: "typed_link", verb: verbValue, text: covered, metadata };
-    const next = withCandidateSpans(spliceTokens(base, start, end, [token], resolveClassName, resolveMentionName));
+    const mark = {
+      type: "verb" as const,
+      verb: verbValue,
+      ...(locator !== "" ? { metadata: { locator } } : {}),
+    };
+    const next = withCandidateSpans(domainApplyMark(base, start, end, mark, resolveClassName, resolveMentionName));
     const el = spanRef.current;
     commitAst(next, start + covered.length);
     el?.focus();
+  };
+
+  const openLinkUrl = () => {
+    const el = spanRef.current;
+    if (el === null) return;
+    const range = selectionOffsets(el);
+    if (range === null || range.start === range.end) return;
+    const base = applyTextEdit(committedRef.current, draftRef.current, resolveClassName, resolveMentionName);
+    let initialHref: string | undefined;
+    for (const token of base) {
+      if (typeof token !== "object" || token === null || (token as { type?: unknown }).type !== "text") continue;
+      const link = linkMarkOf((token as { marks?: never }).marks);
+      if (link !== undefined) {
+        initialHref = link.href;
+        break;
+      }
+    }
+    setCapture(null);
+    setLinkUrl({ ...range, ...selectionAnchor(), ...(initialHref !== undefined ? { initialHref } : {}) });
+  };
+
+  const commitLinkUrl = (href: string) => {
+    const state = linkUrl;
+    if (state === null) return;
+    setLinkUrl(null);
+    const base = applyTextEdit(committedRef.current, draftRef.current, resolveClassName, resolveMentionName);
+    const next = domainApplyMark(base, state.start, state.end, { type: "link", href }, resolveClassName, resolveMentionName);
+    commitAst(next, state.end);
+    spanRef.current?.focus();
+  };
+
+  const unlinkLinkUrl = () => {
+    const state = linkUrl;
+    if (state === null) return;
+    setLinkUrl(null);
+    const base = applyTextEdit(committedRef.current, draftRef.current, resolveClassName, resolveMentionName);
+    const next = domainRemoveMark(base, state.start, state.end, "link", resolveClassName, resolveMentionName);
+    commitAst(next, state.end);
+    spanRef.current?.focus();
+  };
+
+  const cancelLinkUrl = () => {
+    setLinkUrl(null);
+    spanRef.current?.focus();
   };
 
   /**
@@ -2025,8 +2074,23 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
       }
     }
     if (!text.includes("\n")) {
-      // Single-line: plain text keeps the default paste; a sanitized HTML
-      // payload is inserted as plain text (the default would paste markup).
+      // Decode inline Markdown links and HTML anchors into semantic link
+      // marks; plain text without links keeps the browser default paste.
+      const inlineSource = html !== "" ? htmlToInlineMarkdown(html) : plainText;
+      const decoded = decodeInlineMarkdown(inlineSource);
+      const hasRichMarks = decoded.some((token) => token.type !== "text" || (token.marks?.length ?? 0) > 0);
+      if (hasRichMarks) {
+        const el = spanRef.current;
+        if (el === null) return;
+        event.preventDefault();
+        const range = selectionOffsets(el) ?? {
+          start: draftRef.current.length,
+          end: draftRef.current.length,
+        };
+        const labelLength = decoded.reduce((sum, token) => sum + ("text" in token && typeof token.text === "string" ? token.text.length : 0), 0);
+        applySplice(range.start, range.end, decoded, range.start + labelLength);
+        return;
+      }
       if (suppressDefault) {
         event.preventDefault();
         insertPlainText(text);
@@ -2379,7 +2443,8 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
       }
       if (key === "k") {
         event.preventDefault();
-        openVerb();
+        if (event.shiftKey) openLinkUrl();
+        else openVerb();
         return;
       }
       // Ctrl/Cmd+L over a selection: the @ gesture — the picker opens with
@@ -2719,6 +2784,7 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
           openMentionFromSelection(false, mode);
         }}
         onVerb={openVerb}
+        onLinkUrl={openLinkUrl}
       />
       )}
       {capture !== null &&
@@ -2906,6 +2972,16 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
           onCreateAndBind={createAndBindVerb}
           onSubmit={commitVerb}
           onCancel={cancelVerb}
+        />
+      )}
+      {linkUrl !== null && (
+        <ExternalLinkPopover
+          top={linkUrl.top}
+          left={linkUrl.left}
+          initialHref={linkUrl.initialHref}
+          onSubmit={commitLinkUrl}
+          onUnlink={linkUrl.initialHref !== undefined ? unlinkLinkUrl : undefined}
+          onCancel={cancelLinkUrl}
         />
       )}
     </span>

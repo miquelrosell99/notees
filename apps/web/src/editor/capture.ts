@@ -57,46 +57,61 @@ export function computeCandidateSpans(ast: readonly unknown[]): Map<number, stri
  * changes (no typed_links, or spans already current).
  */
 export function withCandidateSpans<T extends readonly unknown[]>(ast: T): T {
-  const computed = computeCandidateSpans(ast);
-  const hasTypedLinks = ast.some(
-    (token) =>
-      typeof token === "object" &&
-      token !== null &&
-      (token as Record<string, unknown>).type === "typed_link",
-  );
-  // No typed_links at all: nothing to record.
-  if (!hasTypedLinks) return ast;
-  // Explicit empty list when the block has no mentions: "computed, none" —
-  // record-don't-resolve means the field is always present on typed_links.
-  if (computed.size === 0) {
-    let changedEmpty = false;
-    const emptied = ast.map((token) => {
-      if (typeof token !== "object" || token === null) return token;
-      const t = token as Record<string, unknown>;
-      if (t.type !== "typed_link") return token;
-      const metadata = (typeof t.metadata === "object" && t.metadata !== null
-        ? t.metadata
-        : {}) as Record<string, unknown>;
-      if (Array.isArray(metadata.candidateSpans) && metadata.candidateSpans.length === 0) {
-        return token;
-      }
-      changedEmpty = true;
-      return { ...t, metadata: { ...metadata, candidateSpans: [] } };
-    });
-    return (changedEmpty ? emptied : ast) as T;
-  }
+  const spans = proseSpans(ast);
+  const mentionSpans: { start: number; target: string }[] = [];
+  ast.forEach((token, index) => {
+    if (typeof token !== "object" || token === null) return;
+    const t = token as Record<string, unknown>;
+    if (t.type === "mention" && typeof t.targetNodeId === "string") {
+      mentionSpans.push({ start: spans[index]!.start, target: t.targetNodeId });
+    }
+  });
+  const nearestFor = (start: number): string[] =>
+    mentionSpans
+      .slice()
+      .sort((a, b) => Math.abs(a.start - start) - Math.abs(b.start - start) || a.start - b.start)
+      .map((m) => m.target)
+      .filter((target, position, list) => list.indexOf(target) === position)
+      .slice(0, CANDIDATE_SPANS_CAP);
+
+  const hasVerbTokens = ast.some((token) => {
+    if (typeof token !== "object" || token === null) return false;
+    const t = token as Record<string, unknown>;
+    if (t.type === "typed_link") return true;
+    return t.type === "text" && Array.isArray(t.marks) && t.marks.some((m) => typeof m === "object" && m !== null && (m as { type?: unknown }).type === "verb");
+  });
+  if (!hasVerbTokens) return ast;
+
+  const sameList = (a: unknown, b: string[]): boolean =>
+    Array.isArray(a) && a.length === b.length && a.every((id, i) => id === b[i]);
+
   let changed = false;
   const next = ast.map((token, index) => {
-    const spans = computed.get(index);
-    if (spans === undefined) return token;
+    if (typeof token !== "object" || token === null) return token;
     const t = token as Record<string, unknown>;
-    const metadata = (typeof t.metadata === "object" && t.metadata !== null ? t.metadata : {}) as Record<string, unknown>;
-    const current = Array.isArray(metadata.candidateSpans) ? metadata.candidateSpans : null;
-    if (current !== null && current.length === spans.length && current.every((id, i) => id === spans[i])) {
-      return token;
+    if (t.type === "typed_link") {
+      const metadata = (typeof t.metadata === "object" && t.metadata !== null ? t.metadata : {}) as Record<string, unknown>;
+      const nearest = nearestFor(spans[index]!.start);
+      if (sameList(metadata.candidateSpans, nearest)) return token;
+      changed = true;
+      return { ...t, metadata: { ...metadata, candidateSpans: nearest } };
     }
-    changed = true;
-    return { ...t, metadata: { ...metadata, candidateSpans: spans } };
+    if (t.type === "text" && Array.isArray(t.marks)) {
+      let marksChanged = false;
+      const marks = t.marks.map((mark) => {
+        if (typeof mark !== "object" || mark === null || (mark as { type?: unknown }).type !== "verb") return mark;
+        const m = mark as Record<string, unknown>;
+        const metadata = (typeof m.metadata === "object" && m.metadata !== null ? m.metadata : {}) as Record<string, unknown>;
+        const nearest = nearestFor(spans[index]!.start);
+        if (sameList(metadata.candidateSpans, nearest)) return mark;
+        marksChanged = true;
+        return { ...m, metadata: { ...metadata, candidateSpans: nearest } };
+      });
+      if (!marksChanged) return token;
+      changed = true;
+      return { ...t, marks };
+    }
+    return token;
   });
   return (changed ? next : ast) as T;
 }
