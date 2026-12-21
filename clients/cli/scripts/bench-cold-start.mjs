@@ -60,7 +60,7 @@ async function timed(label, fn) {
 
 async function snapshotPhase() {
   const meta = await timed("snapshot-meta", async () => {
-    const res = await fetch(`${server}/api/relay/v2/snapshot`, { headers });
+    const res = await fetch(`${server}/api/relay/v2/snapshot?workspaceId=${encodeURIComponent(workspace)}`, { headers });
     if (!res.ok) return { hasSnapshot: false, status: res.status };
     return await res.json();
   });
@@ -68,7 +68,7 @@ async function snapshotPhase() {
     return { meta, data: null };
   }
   const data = await timed("snapshot-data", async () => {
-    const res = await fetch(`${server}/api/relay/v2/snapshot/data`, { headers });
+    const res = await fetch(`${server}/api/relay/v2/snapshot/data?workspaceId=${encodeURIComponent(workspace)}`, { headers });
     const bytes = await res.arrayBuffer();
     return { bytes: bytes.byteLength };
   });
