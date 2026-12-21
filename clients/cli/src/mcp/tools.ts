@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { chainNodeIds } from "@notees/domain";
 
 import type { ApiClient } from "../client.js";
+import { assertObjectExists } from "../assets-lib.js";
 import { CliError, EXIT } from "../exit-codes.js";
 import { openLocalWorkspace, type LocalWorkspace } from "../local-workspace.js";
 import { dryRunPropertySet, executeSinglePropertySet, parseSlotIndex } from "../property-write.js";
@@ -422,7 +423,6 @@ export class McpSession {
         const assetId = requireUuid(p.asset_id, "asset_id");
         const objectId = requireUuid(p.object_id, "object_id");
         const local = await this.local();
-        const { assertObjectExists } = await import("../assets-lib.js");
         await assertObjectExists(local, objectId);
         if (p.dry_run === true) {
           // Dry-run validates ids + target existence only; the attach
