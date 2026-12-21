@@ -135,8 +135,9 @@ export function collectReferenceIds(node: ExportNode, into: Set<string>): void {
     for (const token of tokens) {
       if (token.type === "mention") into.add(token.targetNodeId);
       else if (token.type === "class_link") into.add(token.classId);
-      else if (token.type === "typed_link") {
-        if (typeof token.verb === "object") into.add(token.verb.propertySchemaId);
+      else if ((token as { type: string }).type === "typed_link") {
+        const verb = (token as unknown as { verb?: unknown }).verb;
+        if (typeof verb === "object" && verb !== null && "propertySchemaId" in verb) into.add(String((verb as { propertySchemaId: unknown }).propertySchemaId));
       } else if (token.type === "text") {
         for (const mark of token.marks ?? []) {
           if (typeof mark === "object" && mark.type === "verb" && typeof mark.verb === "object") {
