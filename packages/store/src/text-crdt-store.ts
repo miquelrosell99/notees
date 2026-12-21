@@ -11,25 +11,33 @@
  */
 
 import {
+  applyMarkRegistersToElement,
+  compareMarkVersions,
   contentAstToAtoms,
+  diffMarkOps,
   elementKey,
   materializeOrderedElements,
+  mergeMarkRegisters,
   orderTextElements,
+  sameAtomContent,
   sameMarks,
   seedTextState,
+  serializeMarkRegisters,
   SPLICE_LAMPORT_BASE,
+  type MarkRegisterMap,
+  type MarkVersion,
   type TextCrdtState,
   type TextElement,
 } from "@notees/domain";
-import type { ContentAst, OpPayload, TextAtom, TextEdit, TextElementId, TextSplice } from "@notees/protocol";
+import type { ContentAst, MarkEditOp, OpPayload, TextAtom, TextEdit, TextElementId, TextSplice } from "@notees/protocol";
 
-import { StoreError } from "./errors.js";
 import type { StoreDatabase } from "./types.js";
 
 interface HeaderRow {
   lamport: number;
   base_ast: string;
   base_anchors: string;
+  pending_marks: string | null;
 }
 
 interface ElementRow {
@@ -41,6 +49,7 @@ interface ElementRow {
   atom_json: string | null;
   deleted: number;
   origin_known: number;
+  mark_regs: string | null;
 }
 
 export function parseElementKey(key: string): TextElementId {
@@ -51,7 +60,7 @@ export function parseElementKey(key: string): TextElementId {
 
 export function readTextCrdtHeader(db: StoreDatabase, nodeId: string): TextCrdtState | null {
   const row = db
-    .prepare("SELECT lamport, base_ast, base_anchors FROM node_text_crdt_state WHERE node_id = ?")
+    .prepare("SELECT lamport, base_ast, base_anchors, pending_marks FROM node_text_crdt_state WHERE node_id = ?")
     .get(nodeId) as HeaderRow | undefined;
   if (row === undefined) return null;
   return {
@@ -60,6 +69,7 @@ export function readTextCrdtHeader(db: StoreDatabase, nodeId: string): TextCrdtS
     baseAst: JSON.parse(row.base_ast) as ContentAst,
     baseAnchors: JSON.parse(row.base_anchors) as TextElementId[],
     elements: [],
+    ...(row.pending_marks !== null ? { pendingMarks: JSON.parse(row.pending_marks) as Record<string, MarkRegisterMap> } : {}),
   };
 }
 
@@ -69,11 +79,15 @@ function writeTextCrdtHeader(
   lamport: number,
   baseAst: ContentAst,
   baseAnchors: readonly TextElementId[],
+  pendingMarks?: Record<string, MarkRegisterMap>,
 ): void {
+  const serialized = pendingMarks !== undefined && Object.keys(pendingMarks).length > 0
+    ? JSON.stringify(Object.fromEntries(Object.keys(pendingMarks).sort().map((k) => [k, JSON.parse(serializeMarkRegisters(pendingMarks[k]!)) as MarkRegisterMap])))
+    : null;
   db.prepare(
-    `INSERT INTO node_text_crdt_state (node_id, lamport, base_ast, base_anchors) VALUES (?, ?, ?, ?)
-     ON CONFLICT(node_id) DO UPDATE SET lamport = excluded.lamport, base_ast = excluded.base_ast, base_anchors = excluded.base_anchors`,
-  ).run(nodeId, lamport, JSON.stringify(baseAst), JSON.stringify(baseAnchors));
+    `INSERT INTO node_text_crdt_state (node_id, lamport, base_ast, base_anchors, pending_marks) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(node_id) DO UPDATE SET lamport = excluded.lamport, base_ast = excluded.base_ast, base_anchors = excluded.base_anchors, pending_marks = excluded.pending_marks`,
+  ).run(nodeId, lamport, JSON.stringify(baseAst), JSON.stringify(baseAnchors), serialized);
 }
 
 function insertElementRow(
@@ -83,15 +97,17 @@ function insertElementRow(
   origin: TextElementId | null,
   atom: TextAtom,
   deleted: boolean,
+  markRegs?: MarkRegisterMap,
 ): void {
   db.prepare(
-    `INSERT INTO node_text_crdt (node_id, elem_key, lamport, replica, idx, origin_key, atom_json, deleted, origin_known)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+    `INSERT INTO node_text_crdt (node_id, elem_key, lamport, replica, idx, origin_key, atom_json, deleted, origin_known, mark_regs)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
      ON CONFLICT(node_id, elem_key) DO UPDATE SET
        origin_key = excluded.origin_key,
        origin_known = 1,
        deleted = CASE WHEN node_text_crdt.origin_known = 0 THEN node_text_crdt.deleted ELSE excluded.deleted END,
-       atom_json = CASE WHEN node_text_crdt.origin_known = 0 THEN NULL ELSE excluded.atom_json END`,
+       atom_json = CASE WHEN node_text_crdt.origin_known = 0 THEN NULL ELSE excluded.atom_json END,
+       mark_regs = CASE WHEN node_text_crdt.origin_known = 0 THEN NULL ELSE excluded.mark_regs END`,
   ).run(
     nodeId,
     elementKey(id),
@@ -101,6 +117,7 @@ function insertElementRow(
     origin === null ? null : elementKey(origin),
     deleted ? null : JSON.stringify(atom),
     deleted ? 1 : 0,
+    !deleted && markRegs !== undefined ? serializeMarkRegisters(markRegs) : null,
   );
 }
 
@@ -114,7 +131,7 @@ export function seedTextCrdtIfMissing(db: StoreDatabase, nodeId: string, current
 function tombstoneElement(db: StoreDatabase, nodeId: string, target: TextElementId): void {
   const key = elementKey(target);
   const updated = db
-    .prepare("UPDATE node_text_crdt SET deleted = 1, atom_json = NULL WHERE node_id = ? AND elem_key = ?")
+    .prepare("UPDATE node_text_crdt SET deleted = 1, atom_json = NULL, mark_regs = NULL WHERE node_id = ? AND elem_key = ?")
     .run(nodeId, key);
   if (updated.changes === 0) {
     db.prepare(
@@ -127,7 +144,7 @@ function tombstoneElement(db: StoreDatabase, nodeId: string, target: TextElement
 /** Live elements in RGA order, resolving only the ancestor rows their origin chains touch. */
 export function readLiveOrderedElements(db: StoreDatabase, nodeId: string): TextElement[] {
   const liveRows = db
-    .prepare("SELECT elem_key, lamport, replica, idx, origin_key, atom_json FROM node_text_crdt WHERE node_id = ? AND deleted = 0")
+    .prepare("SELECT elem_key, lamport, replica, idx, origin_key, atom_json, mark_regs FROM node_text_crdt WHERE node_id = ? AND deleted = 0")
     .all(nodeId) as ElementRow[];
   if (liveRows.length === 0) return [];
 
@@ -138,6 +155,7 @@ export function readLiveOrderedElements(db: StoreDatabase, nodeId: string): Text
       origin: row.origin_key === null ? null : parseElementKey(row.origin_key),
       atom: JSON.parse(row.atom_json!) as TextAtom,
       deleted: false,
+      ...(row.mark_regs !== null ? { markRegs: JSON.parse(row.mark_regs) as MarkRegisterMap } : {}),
     });
   }
 
@@ -176,25 +194,56 @@ export function applyTextMergeToStore(
   currentAst: ContentAst,
   payload: OpPayload<"object.text.merge">,
   replicaId: string,
+  hlc: { physical: number; logical: number } = { physical: 0, logical: 0 },
 ): ContentAst {
   seedTextCrdtIfMissing(db, nodeId, currentAst);
   const header = readTextCrdtHeader(db, nodeId)!;
+  const pendingMarks: Record<string, MarkRegisterMap> = { ...(header.pendingMarks ?? {}) };
+  const version: MarkVersion = [hlc.physical, hlc.logical, replicaId];
+  const regStmt = db.prepare("SELECT mark_regs, deleted FROM node_text_crdt WHERE node_id = ? AND elem_key = ?");
+  const writeRegStmt = db.prepare("UPDATE node_text_crdt SET mark_regs = ? WHERE node_id = ? AND elem_key = ?");
   for (const edit of payload.edits) {
     if (edit.type === "delete") {
       for (const target of edit.targets) tombstoneElement(db, nodeId, target);
       continue;
     }
     if (edit.type === "mark") {
-      throw new StoreError("object.text.merge: mark edits require the mark-register CRDT projection", "object.text.merge");
+      for (const target of edit.targets) {
+        const key = elementKey(target);
+        const row = regStmt.get(nodeId, key) as { mark_regs: string | null; deleted: number } | undefined;
+        if (row === undefined) {
+          const regs: MarkRegisterMap = { ...(pendingMarks[key] ?? {}) };
+          for (const op of edit.ops) {
+            if (compareMarkVersions(version, regs[op.key]?.version) > 0) {
+              regs[op.key] = { value: op.value as never, version };
+            }
+          }
+          pendingMarks[key] = regs;
+        } else if (row.deleted === 0) {
+          const el: TextElement = {
+            id: target,
+            origin: null,
+            atom: { kind: "text", char: "" },
+            deleted: false,
+            ...(row.mark_regs !== null ? { markRegs: JSON.parse(row.mark_regs) as MarkRegisterMap } : {}),
+          };
+          applyMarkRegistersToElement(el, edit.ops, version);
+          writeRegStmt.run(el.markRegs !== undefined ? serializeMarkRegisters(el.markRegs) : null, nodeId, key);
+        }
+      }
+      continue;
     }
     let origin = edit.after;
     for (const [index, atom] of edit.atoms.entries()) {
       const id: TextElementId = [payload.lamport, replicaId, index];
-      insertElementRow(db, nodeId, id, origin, atom, false);
+      const key = elementKey(id);
+      const queued = pendingMarks[key];
+      if (queued !== undefined) delete pendingMarks[key];
+      insertElementRow(db, nodeId, id, origin, atom, false, queued);
       origin = id;
     }
   }
-  writeTextCrdtHeader(db, nodeId, Math.max(header.lamport, payload.lamport), header.baseAst, header.baseAnchors);
+  writeTextCrdtHeader(db, nodeId, Math.max(header.lamport, payload.lamport), header.baseAst, header.baseAnchors, pendingMarks);
   return materializeNodeText(db, nodeId);
 }
 
@@ -328,13 +377,46 @@ export function buildStoredTextMergeEdits(
 
   const edits: TextEdit[] = [];
   const removed = live.slice(prefix, live.length - suffix);
-  if (removed.length > 0) edits.push({ type: "delete", targets: removed.map((el) => el.id) });
   const inserted = nextAtoms.slice(prefix, nextAtoms.length - suffix);
-  if (inserted.length > 0) {
+  let paired = 0;
+  let lastAnchor: TextElementId | null = prefix > 0 ? live[prefix - 1]!.id : null;
+  let pendingTargets: TextElementId[] = [];
+  let pendingOps: MarkEditOp[] | null = null;
+  const flushMarks = (): void => {
+    if (pendingTargets.length > 0 && pendingOps !== null) edits.push({ type: "mark", targets: pendingTargets, ops: pendingOps });
+    pendingTargets = [];
+    pendingOps = null;
+  };
+  while (paired < removed.length && paired < inserted.length) {
+    const fromAtom = removed[paired]!.atom;
+    const toAtom = inserted[paired]!;
+    if (!sameAtomContent(fromAtom, toAtom) || fromAtom.kind !== "text" || toAtom.kind !== "text") {
+      flushMarks();
+      break;
+    }
+    const ops = diffMarkOps(fromAtom.marks, toAtom.marks);
+    const signature = JSON.stringify(ops);
+    if (ops.length > 0 && pendingOps !== null && JSON.stringify(pendingOps) === signature) {
+      pendingTargets.push(removed[paired]!.id);
+    } else {
+      flushMarks();
+      if (ops.length > 0) {
+        pendingTargets = [removed[paired]!.id];
+        pendingOps = ops;
+      }
+    }
+    lastAnchor = removed[paired]!.id;
+    paired += 1;
+  }
+  flushMarks();
+  const deleteTargets = removed.slice(paired).map((el) => el.id);
+  if (deleteTargets.length > 0) edits.push({ type: "delete", targets: deleteTargets });
+  const insertAtoms = inserted.slice(paired);
+  if (insertAtoms.length > 0) {
     edits.push({
       type: "insert",
-      after: prefix > 0 ? live[prefix - 1]!.id : null,
-      atoms: inserted as Extract<TextEdit, { type: "insert" }>["atoms"],
+      after: lastAnchor,
+      atoms: insertAtoms as Extract<TextEdit, { type: "insert" }>["atoms"],
     });
   }
   return { lamport: (header?.lamport ?? 0) + 1, edits };

@@ -17,14 +17,19 @@ const fixture = JSON.parse(readFileSync(fixturePath, "utf8")) as {
   envelopes: Record<string, unknown>[];
   expectedContent: Record<string, ContentAst>;
 };
+const markFixturePath = join(dirname(fileURLToPath(import.meta.url)), "../../protocol/fixtures/object-text-mark-merge.json");
+const markFixture = JSON.parse(readFileSync(markFixturePath, "utf8")) as {
+  envelopes: Record<string, unknown>[];
+  expectedContent: Record<string, ContentAst>;
+};
 
 function dumpTextCrdt(store: Store, nodeId: string): string {
   const header = store.database
-    .prepare("SELECT lamport, base_ast, base_anchors FROM node_text_crdt_state WHERE node_id = ?")
+    .prepare("SELECT lamport, base_ast, base_anchors, pending_marks FROM node_text_crdt_state WHERE node_id = ?")
     .get(nodeId);
   const elements = store.database
     .prepare(
-      "SELECT elem_key, origin_key, atom_json, deleted, origin_known FROM node_text_crdt WHERE node_id = ? ORDER BY elem_key",
+      "SELECT elem_key, origin_key, atom_json, deleted, origin_known, mark_regs FROM node_text_crdt WHERE node_id = ? ORDER BY elem_key",
     )
     .all(nodeId);
   return JSON.stringify({ header, elements });
@@ -66,12 +71,85 @@ describe("object.text.merge — RGA sequence CRDT", () => {
         store.close();
 
         const pure = order.reduce(
-          (acc, env) => applyTextMerge(acc, materializeText(acc), env.payload as OpPayload<"object.text.merge">, env.id),
+          (acc, env) => applyTextMerge(acc, materializeText(acc), env.payload as OpPayload<"object.text.merge">, env.id, env.hlc),
           seedTextState(createdAst),
         );
         expect(materializeText(pure)).toEqual(expected);
       }
     }
+  });
+
+  it("object-text-mark-merge: concurrent overlapping mark/insert/delete and out-of-order mark edits converge without re-minting characters", () => {
+    const byNode = new Map<string, Envelope[]>();
+    for (const raw of markFixture.envelopes) {
+      const env = envelopeSchema.parse(raw);
+      const list = byNode.get(env.payload.objectId as string) ?? [];
+      list.push(env);
+      byNode.set(env.payload.objectId as string, list);
+    }
+    for (const [nodeId, envelopes] of byNode) {
+      const [create, ...merges] = envelopes;
+      const expected = markFixture.expectedContent[nodeId]!;
+      const createdAst = (create!.payload as { contentAst?: ContentAst }).contentAst ?? [];
+      let referenceState: string | null = null;
+      for (const order of permutations(merges)) {
+        const store = Store.open(betterSqlite3Backend());
+        store.apply(create!);
+        store.applyMany(order);
+        expect(JSON.parse(store.getNode(nodeId)!.content)).toEqual(expected);
+        const stateJson = dumpTextCrdt(store, nodeId);
+        referenceState ??= stateJson;
+        expect(stateJson).toBe(referenceState);
+
+        const liveKeys = (store.database.prepare("SELECT elem_key FROM node_text_crdt WHERE node_id = ? AND deleted = 0").all(nodeId) as Array<{ elem_key: string }>).map((r) => r.elem_key);
+        expect(liveKeys).toEqual([
+          "0:00000000-0000-0000-0000-000000000000:2",
+          "0:00000000-0000-0000-0000-000000000000:3",
+          "0:00000000-0000-0000-0000-000000000000:4",
+          "0:00000000-0000-0000-0000-000000000000:5",
+          "0:00000000-0000-0000-0000-000000000000:6",
+          "0:00000000-0000-0000-0000-000000000000:7",
+          "0:00000000-0000-0000-0000-000000000000:8",
+          "0:00000000-0000-0000-0000-000000000000:9",
+          "2:0192a000-0000-7000-8000-000000000f14:0",
+        ]);
+        store.close();
+
+        const pure = order.reduce(
+          (acc, env) => applyTextMerge(acc, materializeText(acc), env.payload as OpPayload<"object.text.merge">, env.id, env.hlc),
+          seedTextState(createdAst),
+        );
+        expect(materializeText(pure)).toEqual(expected);
+      }
+    }
+  });
+
+  it("buildStoredTextMergeEdits emits mark edits (not delete+insert) when only marks change", async () => {
+    const { buildStoredTextMergeEdits } = await import("../src/text-crdt-store.js");
+    const store = Store.open(betterSqlite3Backend());
+    const nodeId = "0192a000-0000-7000-8000-000000000f21";
+    store.apply(newEnvelope({
+      workspaceId: WS, actorId: ACTOR, deviceId: "a",
+      hlc: { physical: 1000, logical: 0 }, opType: "object.create",
+      payload: { objectId: nodeId, isEmbedded: true, contentAst: [{ type: "text", text: "hello world" }] },
+    }));
+    const beforeKeys = (store.database.prepare("SELECT elem_key FROM node_text_crdt WHERE node_id = ?").all(nodeId) as Array<{ elem_key: string }>).map((r) => r.elem_key);
+    const nextAst: ContentAst = [
+      { type: "text", text: "hello", marks: ["bold", { type: "link", href: "https://example.com" }] },
+      { type: "text", text: " world" },
+    ];
+    const { lamport, edits } = buildStoredTextMergeEdits(store.database, nodeId, [{ type: "text", text: "hello world" }], nextAst);
+    expect(edits).toHaveLength(1);
+    expect(edits[0]).toMatchObject({ type: "mark" });
+    store.apply(newEnvelope({
+      workspaceId: WS, actorId: ACTOR, deviceId: "a",
+      hlc: { physical: 2000, logical: 0 }, opType: "object.text.merge",
+      payload: { objectId: nodeId, lamport, edits },
+    }));
+    expect(JSON.parse(store.getNode(nodeId)!.content)).toEqual(nextAst);
+    const afterKeys = (store.database.prepare("SELECT elem_key FROM node_text_crdt WHERE node_id = ?").all(nodeId) as Array<{ elem_key: string }>).map((r) => r.elem_key);
+    expect(afterKeys).toEqual(beforeKeys);
+    store.close();
   });
 
   it("commutes a structural object.update splice with a concurrent merge in either arrival order", () => {

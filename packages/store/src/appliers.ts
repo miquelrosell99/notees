@@ -831,7 +831,7 @@ function applyObjectTextMerge(db: StoreDatabase, env: Envelope): ChangeSummary {
     throw new StoreError(`${opType}: class content is text-only; use object.update`, opType);
   }
   const currentAst = JSON.parse(row.content) as ContentAst;
-  const nextAst = applyTextMergeToStore(db, p.objectId, currentAst, p, env.id);
+  const nextAst = applyTextMergeToStore(db, p.objectId, currentAst, p, env.id, env.hlc);
 
   // Keep the node's structural LWW stamp (hlc/actor_id) untouched: concurrent
   // merges commute via RGA and must never mask a concurrent object.update.

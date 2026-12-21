@@ -1,0 +1,141 @@
+{
+  "comment": "object.text.merge first-class mark edits (store v44): concurrent overlapping mark edits on shared character identities (disjoint italic + same-key conflicting link URLs resolved by HLC), concurrent insert inside a link + trailing-edge unlink, concurrent delete + bold removal, and a mark edit arriving BEFORE its target atom's insert (pending-mark register). Character identities are never re-minted by formatting changes.",
+  "envelopes": [
+    {
+      "id": "0192a000-0000-7000-8000-000000000f11",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000a1",
+      "deviceId": "laptop",
+      "client": "web",
+      "hlc": { "physical": 1727300001000, "logical": 0 },
+      "affectedNodeIds": ["0192a000-0000-7000-8000-000000000f01"],
+      "opType": "object.create",
+      "timestamp": "2024-09-25T21:33:21.000Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000f01",
+        "isEmbedded": true,
+        "contentAst": [{ "type": "text", "text": "abcdefghij" }]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000f12",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000a2",
+      "deviceId": "desktop",
+      "client": "web",
+      "hlc": { "physical": 1727300001100, "logical": 0 },
+      "affectedNodeIds": ["0192a000-0000-7000-8000-000000000f01"],
+      "opType": "object.text.merge",
+      "timestamp": "2024-09-25T21:33:21.100Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000f01",
+        "lamport": 1,
+        "edits": [
+          { "type": "mark", "targets": [[0, "00000000-0000-0000-0000-000000000000", 0], [0, "00000000-0000-0000-0000-000000000000", 1], [0, "00000000-0000-0000-0000-000000000000", 2], [0, "00000000-0000-0000-0000-000000000000", 3], [0, "00000000-0000-0000-0000-000000000000", 4], [0, "00000000-0000-0000-0000-000000000000", 5]], "ops": [{ "key": "bold", "value": true }] },
+          { "type": "mark", "targets": [[0, "00000000-0000-0000-0000-000000000000", 3], [0, "00000000-0000-0000-0000-000000000000", 4], [0, "00000000-0000-0000-0000-000000000000", 5], [0, "00000000-0000-0000-0000-000000000000", 6]], "ops": [{ "key": "link", "value": { "href": "https://a.example" } }] }
+        ]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000f13",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000a3",
+      "deviceId": "tablet",
+      "client": "gtk",
+      "hlc": { "physical": 1727300001050, "logical": 0 },
+      "affectedNodeIds": ["0192a000-0000-7000-8000-000000000f01"],
+      "opType": "object.text.merge",
+      "timestamp": "2024-09-25T21:33:21.050Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000f01",
+        "lamport": 1,
+        "edits": [
+          { "type": "mark", "targets": [[0, "00000000-0000-0000-0000-000000000000", 2], [0, "00000000-0000-0000-0000-000000000000", 3], [0, "00000000-0000-0000-0000-000000000000", 4], [0, "00000000-0000-0000-0000-000000000000", 5], [0, "00000000-0000-0000-0000-000000000000", 6], [0, "00000000-0000-0000-0000-000000000000", 7]], "ops": [{ "key": "italic", "value": true }] },
+          { "type": "mark", "targets": [[0, "00000000-0000-0000-0000-000000000000", 4], [0, "00000000-0000-0000-0000-000000000000", 5], [0, "00000000-0000-0000-0000-000000000000", 6]], "ops": [{ "key": "link", "value": { "href": "https://b.example" } }] }
+        ]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000f14",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000a4",
+      "deviceId": "phone",
+      "client": "flutter",
+      "hlc": { "physical": 1727300001200, "logical": 0 },
+      "affectedNodeIds": ["0192a000-0000-7000-8000-000000000f01"],
+      "opType": "object.text.merge",
+      "timestamp": "2024-09-25T21:33:21.200Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000f01",
+        "lamport": 2,
+        "edits": [
+          {
+            "type": "insert",
+            "after": [0, "00000000-0000-0000-0000-000000000000", 4],
+            "atoms": [{ "kind": "text", "char": "!", "marks": [{ "type": "link", "href": "https://a.example" }] }]
+          }
+        ]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000f15",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000a5",
+      "deviceId": "laptop",
+      "client": "web",
+      "hlc": { "physical": 1727300001300, "logical": 0 },
+      "affectedNodeIds": ["0192a000-0000-7000-8000-000000000f01"],
+      "opType": "object.text.merge",
+      "timestamp": "2024-09-25T21:33:21.300Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000f01",
+        "lamport": 3,
+        "edits": [
+          { "type": "mark", "targets": [[2, "0192a000-0000-7000-8000-000000000f14", 0]], "ops": [{ "key": "strike", "value": true }, { "key": "link", "value": null }] }
+        ]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000f16",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000a6",
+      "deviceId": "desktop",
+      "client": "gtk",
+      "hlc": { "physical": 1727300001150, "logical": 0 },
+      "affectedNodeIds": ["0192a000-0000-7000-8000-000000000f01"],
+      "opType": "object.text.merge",
+      "timestamp": "2024-09-25T21:33:21.150Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000f01",
+        "lamport": 1,
+        "edits": [
+          { "type": "delete", "targets": [[0, "00000000-0000-0000-0000-000000000000", 0], [0, "00000000-0000-0000-0000-000000000000", 1]] },
+          { "type": "mark", "targets": [[0, "00000000-0000-0000-0000-000000000000", 2]], "ops": [{ "key": "bold", "value": false }] }
+        ]
+      }
+    }
+  ],
+  "expectedContent": {
+    "0192a000-0000-7000-8000-000000000f01": [
+      { "type": "text", "text": "c", "marks": ["italic"] },
+      { "type": "text", "text": "de", "marks": ["bold", "italic", { "type": "link", "href": "https://a.example" }] },
+      { "type": "text", "text": "!", "marks": ["strike"] },
+      { "type": "text", "text": "f", "marks": ["bold", "italic", { "type": "link", "href": "https://a.example" }] },
+      { "type": "text", "text": "g", "marks": ["italic", { "type": "link", "href": "https://a.example" }] },
+      { "type": "text", "text": "h", "marks": ["italic"] },
+      { "type": "text", "text": "ij" }
+    ]
+  }
+}

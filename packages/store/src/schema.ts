@@ -28,7 +28,7 @@ import type { SqliteDB } from "./db.js";
 import { resolveEdgeTarget } from "./edges.js";
 import { dropSearchIndex, reindexAllSearch } from "./search.js";
 
-export const SCHEMA_VERSION = 43;
+export const SCHEMA_VERSION = 44;
 
 /**
  * The v35 memorization-card review history (SCHEMA.md "Memorization cards"):
@@ -635,7 +635,8 @@ CREATE TABLE IF NOT EXISTS node_text_crdt_state (
     node_id TEXT PRIMARY KEY,
     lamport INTEGER NOT NULL DEFAULT 0,
     base_ast TEXT NOT NULL,
-    base_anchors TEXT NOT NULL
+    base_anchors TEXT NOT NULL,
+    pending_marks TEXT
 );
 CREATE TABLE IF NOT EXISTS node_text_crdt (
     node_id TEXT NOT NULL,
@@ -647,6 +648,7 @@ CREATE TABLE IF NOT EXISTS node_text_crdt (
     atom_json TEXT,
     deleted INTEGER NOT NULL DEFAULT 0,
     origin_known INTEGER NOT NULL DEFAULT 1,
+    mark_regs TEXT,
     PRIMARY KEY (node_id, elem_key)
 );
 CREATE INDEX IF NOT EXISTS idx_node_text_crdt_live ON node_text_crdt (node_id, deleted);
@@ -1653,6 +1655,17 @@ export function migrate(
       DROP INDEX IF EXISTS idx_node_child_order_parent;
       CREATE INDEX idx_node_child_order_parent ON node_child_order (parent_id, position);
     `);
+  }
+  // v43 -> v44: per-element LWW mark registers + pending out-of-order mark edits.
+  if (current < 44) {
+    const elementColumns = db.prepare("PRAGMA table_info(node_text_crdt)").all() as { name: string }[];
+    if (!elementColumns.some((c) => c.name === "mark_regs")) {
+      db.exec("ALTER TABLE node_text_crdt ADD COLUMN mark_regs TEXT");
+    }
+    const headerColumns = db.prepare("PRAGMA table_info(node_text_crdt_state)").all() as { name: string }[];
+    if (!headerColumns.some((c) => c.name === "pending_marks")) {
+      db.exec("ALTER TABLE node_text_crdt_state ADD COLUMN pending_marks TEXT");
+    }
   }
   db.pragma(`user_version = ${SCHEMA_VERSION}`);
 }
