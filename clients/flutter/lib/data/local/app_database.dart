@@ -96,7 +96,7 @@ class AppDatabase {
       return factory.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 49,
+          version: 50,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
         ),
@@ -111,7 +111,7 @@ class AppDatabase {
       return ffi.databaseFactoryFfi.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 49,
+          version: 50,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
         ),
@@ -119,7 +119,7 @@ class AppDatabase {
     }
     return openDatabase(
       path,
-      version: 49,
+      version: 50,
       password: encryptionPassword,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -176,6 +176,7 @@ class AppDatabase {
     await _createTextCrdt(db);
     await _migrateV48(db);
     await _migrateV49(db);
+    await _createNodeAsset(db);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -327,6 +328,9 @@ class AppDatabase {
     if (oldVersion < 49) {
       await _migrateV49(db);
     }
+    if (oldVersion < 50) {
+      await _createNodeAsset(db);
+    }
   }
 
   /// v49 — verified-replay watermark + crash-safe rebuild flag on
@@ -406,6 +410,26 @@ class AppDatabase {
       )
     ''');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_node_text_crdt_live ON node_text_crdt (node_id, deleted)');
+  }
+
+  /// Asset attachment metadata projected from the operation log. Asset bytes
+  /// remain in sealed CAS; this table is the web store's node_asset projection.
+  Future<void> _createNodeAsset(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS node_asset (
+        node_id TEXT NOT NULL,
+        asset_id TEXT NOT NULL,
+        hash TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        original_name TEXT NOT NULL,
+        uploaded_at TEXT NOT NULL,
+        PRIMARY KEY (node_id, asset_id)
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_node_asset_asset ON node_asset(asset_id)',
+    );
   }
 
   /// v45 — the background-asset upload queue (mobile-specific reliability
@@ -2094,6 +2118,7 @@ class AppDatabase {
     await _createTextCrdt(db);
     await _migrateV48(db);
     await _migrateV49(db);
+    await _createNodeAsset(db);
   }
 
   Future<int> enqueue(String method, String payload) async {

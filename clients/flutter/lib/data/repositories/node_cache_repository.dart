@@ -702,6 +702,7 @@ class NodeCacheRepository {
       await del('node_uuid', 'property_value_element_tombstone');
       await del('node_id', 'node_text_crdt');
       await del('node_id', 'node_text_crdt_state');
+      await del('node_id', 'node_asset');
       await del('object_id', 'collection_member');
       // external_ref: the subtree's LIVE mappings die with it (a
       // hard-deleted node leaves no mapping behind — soft-trash keeps
@@ -718,6 +719,28 @@ class NodeCacheRepository {
         );
       }
     });
+  }
+
+  Future<void> attachAsset(String uploadedAt, Map<String, dynamic> payload) async {
+    final db = await _database.database;
+    await db.insert('node_asset', {
+      'node_id': payload['objectId'],
+      'asset_id': payload['assetId'],
+      'hash': payload['hash'],
+      'mime_type': payload['mimeType'],
+      'size': payload['size'],
+      'original_name': payload['originalName'],
+      'uploaded_at': uploadedAt,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> detachAsset(String nodeId, String assetId) async {
+    final db = await _database.database;
+    await db.delete(
+      'node_asset',
+      where: 'node_id = ? AND asset_id = ?',
+      whereArgs: [nodeId, assetId],
+    );
   }
 
   Future<Node?> getByUuid(String uuid) async {
@@ -862,6 +885,7 @@ class NodeCacheRepository {
       await txn.delete('property_value');
       await txn.delete('property_value_tombstone');
       await txn.delete('collection_member');
+      await txn.delete('node_asset');
       await txn.delete('edge');
       await txn.delete('class_property');
       await txn.delete('external_ref');
@@ -1015,6 +1039,7 @@ class NodeCacheRepository {
         await txn.delete('property_value_tombstone');
         await txn.delete('property_value_element_tombstone');
         await txn.delete('collection_member');
+        await txn.delete('node_asset');
         final now = DateTime.now().millisecondsSinceEpoch;
         final nodeBatch = txn.batch();
         for (final node in snapshot.nodes) {
@@ -1094,6 +1119,11 @@ class NodeCacheRepository {
           );
         }
         await edgeBatch.commit(noResult: true);
+        final assetBatch = txn.batch();
+        for (final row in snapshot.assetRows) {
+          assetBatch.insert('node_asset', row);
+        }
+        await assetBatch.commit(noResult: true);
       });
       // Closure is rebuilt after the class cache + edges land.
       await rebuildClassHierarchy();
@@ -1244,6 +1274,10 @@ class NodeCacheRepository {
       }
     }
 
+    final assetRows = await _snapshotHasTable(db, 'node_asset')
+        ? await db.query('node_asset', orderBy: 'node_id, asset_id')
+        : const <Map<String, dynamic>>[];
+
     // Direct extends edges.
     final extendsRows = await db.rawQuery(
       'SELECT class_id, parent_class_id FROM class_extends ORDER BY class_id, parent_class_id',
@@ -1269,6 +1303,7 @@ class NodeCacheRepository {
       propertyTombstoneRows: propertyTombstoneRows,
       propertyElementTombstoneRows: propertyElementTombstoneRows,
       collectionMemberRows: collectionMemberRows,
+      assetRows: assetRows,
       classExtendsEdges: classExtendsEdges,
     );
   }
@@ -4613,6 +4648,18 @@ class NodeCacheRepository {
       )
     ''');
     await db.execute('''
+      CREATE TABLE node_asset (
+        node_id TEXT NOT NULL,
+        asset_id TEXT NOT NULL,
+        hash TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        original_name TEXT NOT NULL,
+        uploaded_at TEXT NOT NULL,
+        PRIMARY KEY (node_id, asset_id)
+      )
+    ''');
+    await db.execute('''
       CREATE TABLE class (
         id TEXT PRIMARY KEY,
         workspace_id TEXT NOT NULL,
@@ -4832,6 +4879,7 @@ class NodeCacheRepository {
         'class_extends',
         'class_hierarchy',
         'collection_member',
+        'node_asset',
         'edge',
       ]) {
         await copyChunked(
@@ -6506,6 +6554,7 @@ class SnapshotRestoreData {
     required this.propertyTombstoneRows,
     required this.propertyElementTombstoneRows,
     required this.collectionMemberRows,
+    required this.assetRows,
     required this.classExtendsEdges,
   });
 
@@ -6521,6 +6570,7 @@ class SnapshotRestoreData {
   final List<Map<String, dynamic>> propertyTombstoneRows;
   final List<Map<String, dynamic>> propertyElementTombstoneRows;
   final List<Map<String, dynamic>> collectionMemberRows;
+  final List<Map<String, dynamic>> assetRows;
   final List<(String, String)> classExtendsEdges;
 }
 

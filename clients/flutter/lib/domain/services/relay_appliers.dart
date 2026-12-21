@@ -258,12 +258,14 @@ class RelayAppliers {
         await _applyPropertySchemaDelete(payload);
         return true;
       case 'asset.attach':
+        await _cache.attachAsset(envelope.timestamp, payload);
+        return true;
       case 'asset.detach':
-        // Asset metadata lives in the server-side asset tables; the app has
-        // no local asset table (asset bytes are fetched over HTTP), so asset
-        // bookkeeping ops are intentionally ignored — as are the remaining
-        // activity/share/view/alias/plugin ops below.
-        return false;
+        await _cache.detachAsset(
+          payload['objectId'] as String,
+          payload['assetId'] as String,
+        );
+        return true;
       case 'collection.member.add':
         return _applyCollectionMember(envelope, payload, present: true);
       case 'collection.member.remove':

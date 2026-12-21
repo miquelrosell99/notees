@@ -1325,22 +1325,10 @@ void main() {
       expect((await cache.getByUuid(nodeUuid))!.displayName, 'Renamed');
     });
 
-    test('ignores asset/collection/activity ops and legacy ops without failing',
+    test('ignores collection/activity ops and legacy ops without failing',
         () async {
       const nodeUuid = '00000000-0000-0000-0000-000000000709';
       final cases = <(String, Map<String, dynamic>)>[
-        ('asset.attach', {
-          'objectId': nodeUuid,
-          'assetId': '00000000-0000-0000-0000-000000000801',
-          'hash': 'a' * 64,
-          'mimeType': 'image/png',
-          'size': 1,
-          'originalName': 'a.png',
-        }),
-        ('asset.detach', {
-          'objectId': nodeUuid,
-          'assetId': '00000000-0000-0000-0000-000000000801',
-        }),
         ('collection.member.add', {
           'collectionId': '00000000-0000-0000-0000-000000000802',
           'objectId': nodeUuid,
