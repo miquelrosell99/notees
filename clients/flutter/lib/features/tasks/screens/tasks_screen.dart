@@ -11,6 +11,7 @@ import '../../../core/routing/router.dart';
 import '../../../data/models/node.dart';
 import '../../../data/repositories/node_repository.dart';
 import '../../../domain/models/search_filters.dart';
+import '../../../domain/services/occurrence_service.dart';
 import '../../../domain/services/task_completion.dart';
 import '../../../domain/services/task_dates.dart';
 import '../../../native/reminder_service.dart';
@@ -482,6 +483,47 @@ class _TasksScreenState extends State<TasksScreen> {
   }
 
 
+  Future<OccurrenceScope?> _pickOccurrenceScope() {
+    return showModalBottomSheet<OccurrenceScope>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: Text(
+                'Delete recurring task',
+                style: Theme.of(sheetContext).textTheme.titleLarge,
+              ),
+            ),
+            ListTile(
+              key: const ValueKey('occurrence-delete-one'),
+              title: const Text('Only this event'),
+              subtitle: const Text('Only this day is removed.'),
+              onTap: () => Navigator.of(sheetContext).pop(OccurrenceScope.one),
+            ),
+            ListTile(
+              key: const ValueKey('occurrence-delete-following'),
+              title: const Text('This and following events'),
+              subtitle: const Text('The series ends before this day.'),
+              onTap: () =>
+                  Navigator.of(sheetContext).pop(OccurrenceScope.following),
+            ),
+            ListTile(
+              key: const ValueKey('occurrence-delete-all'),
+              title: const Text('All events'),
+              subtitle: const Text('The whole series moves to trash.'),
+              onTap: () => Navigator.of(sheetContext).pop(OccurrenceScope.all),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _deleteTask(Node task) async {
     HapticFeedback.mediumImpact();
     final auth = context.read<AuthProvider>();
@@ -489,18 +531,48 @@ class _TasksScreenState extends State<TasksScreen> {
 
     final repo = _repo(context);
     try {
-      await repo.deleteNode(task.uuid);
-      await _cancelReminder(task.uuid);
+      final occurrences = OccurrenceService(repo);
+      final recurring = await occurrences.recurrenceOf(task.uuid);
+      var scope = OccurrenceScope.all;
+      if (recurring != null && (_segment == TaskSegment.today || _focusMode)) {
+        final picked = await _pickOccurrenceScope();
+        if (picked == null) return;
+        scope = picked;
+      }
+      final result = await occurrences.delete(task.uuid, scope == OccurrenceScope.all
+          ? ''
+          : _isoToday(), scope);
+      Object? reminderError;
+      try {
+        if (result == OccurrenceDeleteResult.deleted) {
+          await _cancelReminder(task.uuid);
+        } else {
+          await const TaskCompletionService().scheduleIfOpen(repo, task);
+        }
+      } catch (error) {
+        reminderError = error;
+      }
       if (mounted) {
+        final message = switch (result) {
+          OccurrenceDeleteResult.excluded => 'Occurrence removed',
+          OccurrenceDeleteResult.truncated => 'Series ends before this day',
+          OccurrenceDeleteResult.deleted => 'Task moved to trash',
+        };
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('Task moved to trash'),
+            content: Text(
+              '$message${reminderError == null ? '' : ' · Reminder update failed'}',
+            ),
             action: SnackBarAction(
               label: 'Undo',
               onPressed: () async {
                 HapticFeedback.lightImpact();
                 try {
-                  await repo.restoreNode(task.uuid);
+                  if (result == OccurrenceDeleteResult.deleted) {
+                    await repo.restoreNode(task.uuid);
+                  } else {
+                    await auth.syncService!.undoJournal.undo();
+                  }
                   await const TaskCompletionService().scheduleIfOpen(repo, task);
                   if (mounted) await _loadTasks();
                 } catch (e) {
@@ -523,6 +595,13 @@ class _TasksScreenState extends State<TasksScreen> {
         );
       }
     }
+  }
+
+  String _isoToday() {
+    final now = DateTime.now();
+    return '${now.year.toString().padLeft(4, '0')}-'
+        '${now.month.toString().padLeft(2, '0')}-'
+        '${now.day.toString().padLeft(2, '0')}';
   }
 
   Future<void> _snoozeTask(Node task) async {

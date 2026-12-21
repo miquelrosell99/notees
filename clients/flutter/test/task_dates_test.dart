@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notees/core/constants/system.dart';
+import 'package:notees/core/utils/date_uuid.dart';
 import 'package:notees/domain/services/task_dates.dart';
 
 void main() {
@@ -27,6 +28,24 @@ void main() {
           SystemPropertyUuids.taskDeadline: '2026-11-25',
         }),
         DateTime(2026, 11, 20),
+      );
+    });
+
+    test('canonical date-chain refs and ranges derive their day', () {
+      final day = dateToDayUuid(DateTime(2026, 11, 26));
+      expect(
+        taskDueDate({
+          SystemPropertyUuids.taskScheduled: {'nodeId': day},
+        }),
+        DateTime(2026, 11, 26),
+      );
+      expect(
+        taskReminderDate({
+          SystemPropertyUuids.taskScheduled: {
+            'start': {'nodeId': day},
+          },
+        }),
+        DateTime(2026, 11, 26),
       );
     });
 

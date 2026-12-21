@@ -365,6 +365,26 @@ Map<String, dynamic> withCompletedOccurrence(
   return result;
 }
 
+Map<String, dynamic> withExdate(Object? metadata, String iso) {
+  _requiredIsoDate(iso, 'exdate');
+  final result = <String, dynamic>{
+    if (metadata is Map)
+      for (final entry in metadata.entries) entry.key.toString(): entry.value,
+  };
+  result['exdates'] = <String>{...exdatesOf(metadata), iso}.toList()..sort();
+  return result;
+}
+
+Map<String, dynamic> withRecurrenceUntil(Object? metadata, String iso) {
+  _requiredIsoDate(iso, 'until');
+  final result = <String, dynamic>{
+    if (metadata is Map)
+      for (final entry in metadata.entries) entry.key.toString(): entry.value,
+  };
+  result['until'] = iso;
+  return result;
+}
+
 String recurrenceIsoDate(DateTime date) =>
     _iso(DateTime.utc(date.year, date.month, date.day));
 

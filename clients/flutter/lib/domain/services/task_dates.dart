@@ -1,4 +1,5 @@
 import '../../core/constants/system.dart';
+import '../../core/utils/date_uuid.dart';
 
 /// Task date derivation — the single home for the two date rules every
 /// surface shares (the tasks screen's buckets/display, the home-screen
@@ -22,6 +23,12 @@ DateTime? extractTaskDate(dynamic value) {
   if (value is String) {
     final parsed = DateTime.tryParse(value);
     if (parsed != null) return parsed;
+  }
+  if (value is Map) {
+    final nodeId = value['nodeId'];
+    if (nodeId is String) return journalDateFromUuid(nodeId);
+    final start = value['start'];
+    if (start != null) return extractTaskDate(start);
   }
   return null;
 }
