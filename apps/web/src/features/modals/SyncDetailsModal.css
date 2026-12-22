@@ -69,6 +69,21 @@
   opacity: var(--opacity-80, 0.8);
 }
 
+.sync-details .banner.sync-details__notice {
+  position: static;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+}
+
+.sync-details .sync-details__notice .banner__text {
+  flex: 1 1 0;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
 /* Live progress (catch-up pull + restore-point upload) rides directly
    under the state rows — the "what is happening right now" block. */
 .sync-details-progress {

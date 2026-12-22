@@ -39,9 +39,11 @@ import { detectConflicts, type SyncConflict } from "./conflicts.js";
 import { summarizeAppliedChanges, summarizeEnvelopes, mergeChangeInfo, type BatchChangeInfo } from "./change-info.js";
 import {
   FreshnessError,
+  isBenignSyncDiagnostic,
   PrunedRebuildSkippedError,
   RemotePullHaltError,
   SnapshotCheckpointError,
+  SnapshotUploadCapError,
   TransportError,
   type SnapshotCheckpointErrorCode,
 } from "./errors.js";
@@ -569,8 +571,9 @@ export class SyncEngine {
   /**
    * The oversize-upload report latch: the relay answers an over-cap
    * snapshot PUT with 413, and unlike transient failures that never heals by
-   * retrying, so it is surfaced ONCE per session (log + onError) instead of
-   * being swallowed on every sync cycle. Reset when an upload succeeds.
+   * retrying, so it is surfaced ONCE per session (onDiagnostic, or log +
+   * onError fallback) instead of being swallowed on every sync cycle. Reset
+   * when an upload succeeds.
    */
   private snapshotOversizeReported = false;
   private inFlightSync: Promise<unknown> | null = null;
@@ -1873,8 +1876,7 @@ export class SyncEngine {
           "snapshot upload rejected: the local projection exceeds the relay's size cap " +
           "(413). A server-side snapshot covers restore; the client upload stays skipped " +
           "this session.";
-        console.error(`[sync] ${message}`, error);
-        this.callbacks.onError?.(new Error(message));
+        this.reportDiagnostic(new SnapshotUploadCapError(message), message, error);
       }
     }
   }
@@ -1887,8 +1889,18 @@ export class SyncEngine {
       `snapshot upload skipped: the local projection (${Math.round(byteLength / 1048576)} MiB) ` +
       "meets the relay's body cap — uploading would be rejected. A server-side snapshot covers " +
       "restore; the client upload stays skipped this session.";
-    console.error(`[sync] ${message}`);
-    this.callbacks.onError?.(new Error(message));
+    this.reportDiagnostic(new SnapshotUploadCapError(message), message);
+  }
+
+  /** Advisory sink: `onDiagnostic` owns its presentation when wired; bare embedders keep the console + `onError` fallback. */
+  private reportDiagnostic(error: Error, message: string, cause?: unknown): void {
+    if (this.callbacks.onDiagnostic !== undefined) {
+      this.callbacks.onDiagnostic(error);
+      return;
+    }
+    if (cause !== undefined) console.error(`[sync] ${message}`, cause);
+    else console.error(`[sync] ${message}`);
+    this.callbacks.onError?.(error);
   }
 
   /**
@@ -2598,8 +2610,15 @@ export class SyncEngine {
         if (this.status !== "error") this.setStatus("idle", null);
       } catch (err) {
         const error = asError(err);
-        this.setStatus("error", error);
-        this.callbacks.onError?.(error);
+        if (isBenignSyncDiagnostic(error)) {
+          // A refused manual rebuild leaves the restored snapshot + tail
+          // intact and sync healthy — never flip status/lastError to error
+          // or fan out to onError, just hand the typed refusal to the caller.
+          this.setStatus("idle", null);
+        } else {
+          this.setStatus("error", error);
+          this.callbacks.onError?.(error);
+        }
         throw error;
       }
     })();

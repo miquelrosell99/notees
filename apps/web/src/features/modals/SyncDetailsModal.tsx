@@ -38,6 +38,7 @@ import type {
   SyncStatusSnapshot,
 } from "@/core/workspace-client/index.js";
 import { excerptOf } from "@notees/domain";
+import { isBenignSyncDiagnostic } from "@notees/sync";
 import { queueRowTitleFor } from "../../core/queue-detail.js";
 import { Badge } from "../../components/ui/kit/Badge.js";
 import { Button } from "../../components/ui/kit/Button.js";
@@ -406,6 +407,7 @@ export function SyncDetailsModal({
   const [tab, setTab] = useState<"queue" | "conflicts" | "quarantine">("queue");
   const [resyncing, setResyncing] = useState(false);
   const [resyncError, setResyncError] = useState<string | null>(null);
+  const [resyncNotice, setResyncNotice] = useState<string | null>(null);
   const refreshActivity = useCallback(() => {
     Promise.resolve(client.conflictHistory())
       .then(setConflicts)
@@ -442,6 +444,7 @@ export function SyncDetailsModal({
   const resync = () => {
     setResyncing(true);
     setResyncError(null);
+    setResyncNotice(null);
     // The full local rebuild: park unsent ops, wipe the derived store,
     // replay the log from seq 0, requeue — the heal for a wedged pull
     // cursor, which a plain push+pull cycle would retry forever.
@@ -451,7 +454,11 @@ export function SyncDetailsModal({
         refreshActivity();
       })
       .catch((error: unknown) => {
-        setResyncError(error instanceof Error ? error.message : String(error));
+        if (isBenignSyncDiagnostic(error)) {
+          setResyncNotice(error instanceof Error ? error.message : String(error));
+        } else {
+          setResyncError(error instanceof Error ? error.message : String(error));
+        }
       })
       .finally(() => {
         setResyncing(false);
@@ -589,6 +596,12 @@ export function SyncDetailsModal({
               </span>
             </span>
           </div>
+        )}
+
+        {resyncNotice !== null && (
+          <Banner tone="info" className="sync-details__notice">
+            {resyncNotice}
+          </Banner>
         )}
 
         {/* Live progress rides directly under the hero it belongs to: the

@@ -34,6 +34,33 @@ export class PrunedRebuildSkippedError extends Error {
   }
 }
 
+/**
+ * Client snapshot upload skipped (pre-flight cap or relay 413): sync itself
+ * keeps working and a server-side snapshot covers restore, so this is an
+ * advisory diagnostic, never a failing sync or push warning.
+ */
+export class SnapshotUploadCapError extends Error {
+  readonly code = "snapshot_upload_cap";
+  readonly benign = true;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "SnapshotUploadCapError";
+  }
+}
+
+/** Non-failing sync notice that must never surface as a sync/push error (also matches across an RPC boundary that preserves `code`/`benign`). */
+export function isBenignSyncDiagnostic(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const candidate = error as { benign?: unknown; code?: unknown };
+  return (
+    error instanceof PrunedRebuildSkippedError ||
+    candidate.benign === true ||
+    candidate.code === "server_log_pruned" ||
+    candidate.code === "snapshot_upload_cap"
+  );
+}
+
 export type SnapshotCheckpointErrorCode =
   | "checkpoint_invalid_image"
   | "checkpoint_unsupported_schema"

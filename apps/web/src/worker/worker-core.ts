@@ -137,6 +137,9 @@ export interface WorkerResponseMessage {
   id: number;
   result?: unknown;
   error?: string;
+  /** Optional typed-error fields preserved alongside `error` so the main thread can classify non-failing refusals. */
+  errorCode?: string;
+  errorBenign?: boolean;
   ack?: WorkerWriteAck;
 }
 
@@ -182,7 +185,16 @@ export async function handleMessage(
     const ack = await ctx.core.takeWriteAck(message.method, baseline);
     return { id: message.id, result, ...(ack !== null ? { ack } : {}) };
   } catch (error) {
-    return { id: message.id, error: error instanceof Error ? error.message : String(error) };
+    const meta =
+      typeof error === "object" && error !== null
+        ? (error as { code?: unknown; benign?: unknown })
+        : undefined;
+    return {
+      id: message.id,
+      error: error instanceof Error ? error.message : String(error),
+      ...(meta !== undefined && typeof meta.code === "string" ? { errorCode: meta.code } : {}),
+      ...(meta !== undefined && typeof meta.benign === "boolean" ? { errorBenign: meta.benign } : {}),
+    };
   }
 }
 

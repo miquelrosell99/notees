@@ -10,7 +10,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
 
-import { MemoryRelay, MemoryTransport } from "@notees/sync";
+import { MemoryRelay, MemoryTransport, PrunedRebuildSkippedError } from "@notees/sync";
 import { newEnvelope } from "@notees/protocol";
 
 import type { OpfsStore } from "../src/worker/opfs.js";
@@ -449,5 +449,34 @@ describe("write-through ack (read-your-writes)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("handleMessage error metadata", () => {
+  it("carries code/benign on typed refusals and omits them on plain failures", async () => {
+    const ctxWithError = (error: unknown): WorkerContext => ({
+      core: {
+        invoke: async () => {
+          throw error;
+        },
+        notifyRevision: 0,
+        takeWriteAck: async () => null,
+      },
+      init: async () => {},
+    });
+    const request: WorkerRequestMessage = { id: 11, method: "rebuildFromServer", args: [] };
+
+    const benign = await handleMessage(ctxWithError(new PrunedRebuildSkippedError("pruned refusal")), request);
+    expect(benign).toEqual({
+      id: 11,
+      error: "pruned refusal",
+      errorCode: "server_log_pruned",
+      errorBenign: true,
+    });
+
+    const plain = await handleMessage(ctxWithError(new Error("relay unreachable")), request);
+    expect(plain).toEqual({ id: 11, error: "relay unreachable" });
+
+    expect(await handleMessage(ctxWithError(null), request)).toEqual({ id: 11, error: "null" });
   });
 });

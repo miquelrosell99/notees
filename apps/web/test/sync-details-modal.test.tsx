@@ -607,6 +607,31 @@ describe("SyncDetailsModal", () => {
     );
     fireEvent.click(screen.getByText("Resync now"));
     expect(await screen.findByText("relay unreachable")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("relay unreachable");
+  });
+
+  it("shows a pruned-log resync refusal as a calm status notice, never the red error alert", async () => {
+    const refusal = Object.assign(
+      new Error("verified rebuild skipped: the server log is pruned (3 pruned envelope(s))"),
+      { code: "server_log_pruned", benign: true },
+    );
+    const rebuildFromServer = vi.fn(() => Promise.reject(refusal));
+    render(
+      <SyncDetailsModal
+        client={makeClient({ rebuildFromServer })}
+        snapshot={{ ...SNAPSHOT, pending: 0, failed: 0 }}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByText("Resync now"));
+    await vi.waitFor(() => {
+      expect(document.querySelector(".sync-details__notice")).not.toBeNull();
+    });
+    expect(document.querySelector(".sync-details__notice")?.textContent).toContain("server log is pruned");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/fixes most sync problems/)).toBeNull();
+    expect(screen.getByText("Up to date")).toBeTruthy();
   });
 });
 

@@ -242,8 +242,10 @@ export interface SyncEngineCallbacks {
   onBeforeRemoteApply?: (envelopes: Envelope[]) => void;
   onError?: (error: Error) => void;
   /**
-   * Non-failing informational diagnostics (e.g. a pruned-log verified rebuild
-   * skip after compaction). Falls back to `onError` when unprovided.
+   * Non-failing informational/advisory diagnostics (a pruned-log verified
+   * rebuild skip after compaction, or an over-cap client snapshot upload
+   * skip while a server-side checkpoint covers restore). Never carries a
+   * failing sync or push error. Falls back to `onError` when unprovided.
    */
   onDiagnostic?: (error: Error) => void;
   onStatusChange?: (status: SyncStatus, error: Error | null) => void;

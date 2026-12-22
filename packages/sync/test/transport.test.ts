@@ -5,10 +5,12 @@ import { Store } from "@notees/store";
 
 import {
   HttpTransport,
+  isBenignSyncDiagnostic,
   keyCryptoProvider,
   MemoryRelay,
   MemoryTransport,
   PrunedRebuildSkippedError,
+  SnapshotUploadCapError,
   SyncEngine,
   TransportError,
 } from "../src/index.js";
@@ -229,6 +231,117 @@ describe("SyncEngine pruned-log diagnostic", () => {
       warnSpy.mockRestore();
       producer.close();
       store.close();
+    }
+  });
+
+  it("manual rebuildFromServer() refusal stays benign: rejects typed, keeps status idle/lastError null, never calls onError", async () => {
+    const crypto = testCrypto();
+    const relay = new MemoryRelay();
+    const producer = new Store();
+    const producerEngine = new SyncEngine(producer, new MemoryTransport(relay), new Clock("device-a"), {
+      crypto,
+      workspaceId: WS,
+    });
+    producerEngine.enqueueMany([
+      makeEnvelope(T0, "object.create", { objectId: PARENT, contentAst: [{ type: "text", text: "Pre-prune" }] }),
+      makeEnvelope(T0 + 1, "object.update", { objectId: PARENT, contentAst: [{ type: "text", text: "Mid" }] }),
+    ]);
+    await producerEngine.syncOnce();
+    const checkpointSeq = relay.getSnapshotMeta().upToSeq ?? 0;
+    const tail = [1, 2].map((step) =>
+      makeEnvelope(T0 + 10 + step, "object.update", {
+        objectId: PARENT,
+        contentAst: [{ type: "text", text: `Tail ${step}` }],
+      }),
+    );
+    relay.ingest(await Promise.all(tail.map((envelope) => crypto.encryptEnvelope(envelope))));
+    relay.pruneUpToSeq(checkpointSeq);
+
+    const store = new Store();
+    const diagnostics: Error[] = [];
+    const errors: Error[] = [];
+    const engine = new SyncEngine(store, new MemoryTransport(relay), new Clock("device-b"), {
+      crypto,
+      workspaceId: WS,
+      snapshotSelfHealBehindOps: 1,
+      callbacks: {
+        onDiagnostic: (error) => diagnostics.push(error),
+        onError: (error) => errors.push(error),
+      },
+    });
+    try {
+      await engine.pull();
+      expect(store.getNode(PARENT)).toBeDefined();
+
+      const refusal: unknown = await engine.rebuildFromServer().then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(refusal).toBeInstanceOf(PrunedRebuildSkippedError);
+      expect(isBenignSyncDiagnostic(refusal)).toBe(true);
+      expect(store.getNode(PARENT)).toBeDefined();
+      expect(engine.getStatus()).toBe("idle");
+      expect(engine.getLastError()).toBeNull();
+      expect(errors).toEqual([]);
+      expect(diagnostics).toHaveLength(1);
+    } finally {
+      producer.close();
+      store.close();
+    }
+  });
+
+  it("routes over-cap snapshot upload advisories to onDiagnostic as typed benign errors, not onError", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const relay = new MemoryRelay();
+      const store = new Store();
+      const transport = new MemoryTransport(relay);
+      const diagnostics: Error[] = [];
+      const errors: Error[] = [];
+      const engine = new SyncEngine(store, transport, new Clock("device-a"), {
+        crypto: testCrypto(),
+        workspaceId: WS,
+        snapshotUploadLimit: 1,
+        snapshotUploadMinIntervalMs: 0,
+        callbacks: {
+          onDiagnostic: (error) => diagnostics.push(error),
+          onError: (error) => errors.push(error),
+        },
+      });
+      engine.enqueue(makeEnvelope(T0, "object.create", { objectId: PARENT, contentAst: [{ type: "text", text: "A" }] }));
+      await engine.syncOnce();
+      expect(diagnostics).toHaveLength(1);
+      expect(diagnostics[0]).toBeInstanceOf(SnapshotUploadCapError);
+      expect(isBenignSyncDiagnostic(diagnostics[0])).toBe(true);
+      expect(errors).toEqual([]);
+
+      const relay413 = new MemoryRelay();
+      const transport413 = new MemoryTransport(relay413);
+      transport413.uploadSnapshot = async () => {
+        throw new TransportError("entity_too_large", "Request body is too large", 413);
+      };
+      const diagnostics413: Error[] = [];
+      const errors413: Error[] = [];
+      const store413 = new Store();
+      const engine413 = new SyncEngine(store413, transport413, new Clock("device-a"), {
+        crypto: testCrypto(),
+        workspaceId: WS,
+        snapshotUploadMinIntervalMs: 0,
+        callbacks: {
+          onDiagnostic: (error) => diagnostics413.push(error),
+          onError: (error) => errors413.push(error),
+        },
+      });
+      engine413.enqueue(makeEnvelope(T0 + 1, "object.create", { objectId: NODE_A, contentAst: [{ type: "text", text: "B" }] }));
+      await engine413.syncOnce();
+      expect(diagnostics413).toHaveLength(1);
+      expect(diagnostics413[0]).toBeInstanceOf(SnapshotUploadCapError);
+      expect(diagnostics413[0]!.message).toMatch(/413/);
+      expect(errors413).toEqual([]);
+      store.close();
+      store413.close();
+    } finally {
+      errorSpy.mockRestore();
     }
   });
 });

@@ -283,6 +283,17 @@ export interface WorkerClientOptions {
   spawn?: () => Worker;
 }
 
+function restoreWorkerError(response: WorkerResponseMessage): Error {
+  const error = new Error(response.error);
+  if (response.errorCode !== undefined) {
+    (error as Error & { code?: string }).code = response.errorCode;
+  }
+  if (response.errorBenign !== undefined) {
+    (error as Error & { benign?: boolean }).benign = response.errorBenign;
+  }
+  return error;
+}
+
 export class WorkerClient {
   private readonly worker: Worker;
   private readonly workspaceId: string;
@@ -504,7 +515,7 @@ export class WorkerClient {
     const entry = this.readerPending.get(response.id);
     if (entry === undefined) return;
     this.readerPending.delete(response.id);
-    if (response.error !== undefined) entry.reject(new Error(response.error));
+    if (response.error !== undefined) entry.reject(restoreWorkerError(response));
     else entry.resolve(response.result);
   };
 
@@ -615,7 +626,7 @@ export class WorkerClient {
     // write's echo renders in this same task instead of waiting for the
     // coalesced changed → macrotask → multiRead convoy.
     if (response.ack !== undefined) await this.applyWriteAck(response.ack);
-    if (response.error !== undefined) entry.reject(new Error(response.error));
+    if (response.error !== undefined) entry.reject(restoreWorkerError(response));
     else entry.resolve(response.result);
   };
 

@@ -10,7 +10,14 @@ import initSqlJs, { type SqlJsStatic } from "sql.js";
 
 import { deriveDisplayName, DEFAULT_CLASS_ICON, DEFAULT_PAGE_ICON } from "@notees/domain";
 import { importWorkspaceKey, newEnvelope, type Envelope } from "@notees/protocol";
-import { keyCryptoProvider, MemoryRelay, MemoryTransport, type SyncConflict } from "@notees/sync";
+import {
+  keyCryptoProvider,
+  MemoryRelay,
+  MemoryTransport,
+  PrunedRebuildSkippedError,
+  type SyncConflict,
+  type SyncEngineCallbacks,
+} from "@notees/sync";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
 import { TEST_WORKSPACE_KEY } from "./keyed-relay.js";
@@ -86,6 +93,26 @@ function makeContext(): TestContext {
 const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 describe("WorkspaceClient over a shared MemoryRelay", () => {
+  it("keeps benign engine diagnostics and benign onError fallbacks off onSyncError", async () => {
+    const syncErrors: Error[] = [];
+    const client = await createClient(makeContext(), { onSyncError: (e) => syncErrors.push(e) });
+    await client.bootstrapWorkspace(WS);
+    const engine = (client as unknown as { ctx: { engine: { callbacks?: SyncEngineCallbacks } } }).ctx.engine;
+    const callbacks = (engine as unknown as { callbacks: SyncEngineCallbacks }).callbacks;
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(callbacks.onDiagnostic).toBeDefined();
+      callbacks.onDiagnostic!(new PrunedRebuildSkippedError("pruned notice"));
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      callbacks.onError!(new PrunedRebuildSkippedError("pruned refusal"));
+      expect(syncErrors).toHaveLength(0);
+      const real = new Error("real sync failure");
+      callbacks.onError!(real);
+      expect(syncErrors).toEqual([real]);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
   it("converges writes from client A to client B's local store", async () => {
     const ctx = makeContext();
     const clientA = await createClient(ctx);

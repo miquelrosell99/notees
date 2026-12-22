@@ -14,7 +14,7 @@ import {
   OfflineTransport,
   runPushForAck,
 } from "@notees/sync";
-import { SyncEngine, type BlockSample, type EnvelopeCrypto } from "@notees/sync";
+import { isBenignSyncDiagnostic, SyncEngine, type BlockSample, type EnvelopeCrypto } from "@notees/sync";
 import { buildSystemSeedEnvelopes } from "@notees/domain";
 
 import {
@@ -157,7 +157,10 @@ export class WorkspaceClientSync {
           }
           this.ctx.userOnConflict?.(conflicts);
         },
-        onError: (error) => this.ctx.userOnSyncError?.(error),
+        onError: (error) => {
+          if (!isBenignSyncDiagnostic(error)) this.ctx.userOnSyncError?.(error);
+        },
+        onDiagnostic: (error) => console.warn(`[sync] ${error.message}`),
         onKeyEpochRotate: (newEpoch, reason) => this.ctx.userOnKeyEpochRotate?.(newEpoch, reason),
         onSyncPhase: (phase, message) => this.ctx.userOnSyncPhase?.(phase, message),
         onPullProgress: (progress) => {

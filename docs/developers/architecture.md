@@ -779,9 +779,17 @@ beginning: `GET /snapshot` meta carries `oldestSeq` and `prunedEnvelopeCount`, a
 `isServerLogComplete(meta)` (`prunedEnvelopeCount === 0`, falling back to
 `oldestSeq <= 1`, or `true` on legacy relays omitting both) gates every rebuild BEFORE
 `store.reset()`. On a pruned log the automatic heal skips with a once-per-session `PrunedRebuildSkippedError`
-routed to `onDiagnostic` (console warning fallback), manual `rebuildFromServer()` rejects
-without touching the store, and a persisted `rebuildPending` flag clears so the pull restores
-the sealed checkpoint + tail instead of replaying only the post-prune tail. Unpushed local
+routed to `onDiagnostic` (console warning + `onError` fallback when `onDiagnostic` is unprovided), manual `rebuildFromServer()`
+rejects with the same typed refusal without touching the store (restoring `status: "idle"` and `lastError: null` — never
+`setStatus("error")` or `onError`), and a persisted `rebuildPending` flag clears so the pull restores
+the sealed checkpoint + tail instead of replaying only the post-prune tail. `onDiagnostic` also carries
+`SnapshotUploadCapError` (`code: "snapshot_upload_cap"`, `benign: true`) when the pre-flight size guard or a relay 413 skips
+the client checkpoint upload while a server-side snapshot covers restore (embedders without `onDiagnostic` keep the
+`console.error` + `onError` fallback). `isBenignSyncDiagnostic(error)` recognizes all of these via `instanceof`,
+`benign: true`, or `code`. The web worker's engine callbacks wire `onDiagnostic` to a `console.warn` and guard `onError`
+with `isBenignSyncDiagnostic`; worker RPC responses carry optional `errorCode`/`errorBenign` fields so `WorkerClient`
+rejects with errors that still satisfy `isBenignSyncDiagnostic`, and the Sync modal renders a manual resync refusal with
+a tonal info `Banner` (`role="status"`) instead of the red `role="alert"` error panel. Unpushed local
 intent remains durable in the separate outbox throughout, and its local echoes are
 re-applied immediately after `requeueParked` and before the post-rebuild push, so a failed
 or interrupted push never loses local work. Flutter checkpoint publishing defaults ON

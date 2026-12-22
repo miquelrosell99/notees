@@ -9,6 +9,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
+import { isBenignSyncDiagnostic } from "@notees/sync";
 import { WorkerClient } from "../src/core/worker-client.js";
 import { TEST_WORKSPACE_KEY_BYTES } from "./seal.js";
 
@@ -34,7 +35,7 @@ function fakeWorker(
         .then(
           (outcome) => {
             if (outcome !== null && typeof outcome === "object" && "__response" in outcome) {
-              const shaped = (outcome as { __response: { result: unknown; ack?: unknown } }).__response;
+              const shaped = (outcome as { __response: Record<string, unknown> }).__response;
               return { id: message.id, ...shaped };
             }
             return { id: message.id, result: outcome };
@@ -69,6 +70,43 @@ async function makeClient(handler: (method: string, args: unknown[]) => unknown)
     spawn: () => fakeWorker(handler),
   });
 }
+
+describe("WorkerClient RPC error classification", () => {
+  it("restores code/benign from worker responses so a benign refusal is not mistaken for a sync failure", async () => {
+    const client = await makeClient((method) => {
+      if (method === "rebuildFromServer") {
+        return {
+          __response: {
+            error: "verified rebuild skipped: the server log is pruned",
+            errorCode: "server_log_pruned",
+            errorBenign: true,
+          },
+        };
+      }
+      return null;
+    });
+    const caught: unknown = await client.rebuildFromServer().then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(caught).toBeInstanceOf(Error);
+    expect(isBenignSyncDiagnostic(caught)).toBe(true);
+
+    const failing = await makeClient((method) => {
+      if (method === "rebuildFromServer") {
+        return { __response: { error: "relay unreachable" } };
+      }
+      return null;
+    });
+    const realFailure: unknown = await failing.rebuildFromServer().then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(realFailure).toBeInstanceOf(Error);
+    expect((realFailure as Error).message).toBe("relay unreachable");
+    expect(isBenignSyncDiagnostic(realFailure)).toBe(false);
+  });
+});
 
 describe("WorkerClient read cache", () => {
   it("serves reads from the seed value, then converges on the worker result", async () => {
