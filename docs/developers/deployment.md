@@ -398,7 +398,8 @@ workflow's `GITHUB_TOKEN` (`packages: write`) — no personal registry token
   **Caveat during the Envelope v4 transition:** the currently published `:latest`
   image (OCI version label `4.8.0`, built 2026-12-10) reports `protocolVersion: 3`
   at `/api/version` — a fresh self-host must use `:nightly` (or a dated
-  `nightly-YYYYMMDD` snapshot) until a post-v4 stable tag publishes cleanly.
+  `nightly-YYYYMMDD` snapshot) until a post-v4 stable tag publishes cleanly —
+  `compose.example.yaml` therefore defaults `NOTEES_*_IMAGE` to `:nightly` rather than `:latest`.
   Verify after `up`: `curl -s localhost:8377/api/version` must show `"protocolVersion":4`.
 - `:vX.Y.Z` (+ `X.Y`) — the release tags from the same tag push.
 - `:nightly` — the moving development channel: published **per main push**

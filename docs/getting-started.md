@@ -16,17 +16,10 @@ git clone https://github.com/miquelrosell99/notees.git
 cd notees
 
 cp compose.example.yaml compose.yaml
-cat > .env <<'EOF'
-NOTEES_SYNC_IMAGE=ghcr.io/miquelrosell99/notees-sync:nightly
-NOTEES_WEB_IMAGE=ghcr.io/miquelrosell99/notees-web:nightly
-# Optional: keep data outside the checkout (defaults to ./config/notees/sync):
-# NOTEES_DATA_DIR=/srv/notees/data
-EOF
-
 docker compose --profile web up -d
 ```
 
-Why `:nightly` in `.env`: `compose.example.yaml` defaults to `:latest`, but the currently published `:latest` image serves a pre-v4 binary (`protocolVersion: 3`). `:nightly` carries Envelope v4, and `nightly-YYYYMMDD` is the immutable dated pin for rollback ([deployment.md §9](developers/deployment.md#9-docker--compose-shipped-2026-09-26-plain-docker-deploy-since-2026-10-04)).
+Why `:nightly` by default: `compose.example.yaml` defaults its images to `:nightly`, because the current `:latest` stable tag (`v4.8.0`) still carries `protocolVersion: 3` (no post-v4 stable `v*` tag has been cut yet). `:nightly` carries Envelope v4, and `nightly-YYYYMMDD` is the immutable dated pin for rollback — set `NOTEES_DATA_DIR` (and optional `NOTEES_*_IMAGE` pins) in a gitignored `.env` file next to `compose.yaml` ([deployment.md §9](developers/deployment.md#9-docker--compose-shipped-2026-09-26-plain-docker-deploy-since-2026-10-04)).
 
 **Check it is up:**
 
@@ -46,8 +39,8 @@ Open **http://localhost:8378** and follow the [first-run boot](#first-run-accoun
 
 | Variable | Default in `compose.example.yaml` | Meaning |
 |---|---|---|
-| `NOTEES_SYNC_IMAGE` | `ghcr.io/miquelrosell99/notees-sync:latest` | Relay image (override to `:nightly` or a dated `nightly-YYYYMMDD` pin) |
-| `NOTEES_WEB_IMAGE` | `ghcr.io/miquelrosell99/notees-web:latest` | Web image (override together with the sync image so client and relay match) |
+| `NOTEES_SYNC_IMAGE` | `ghcr.io/miquelrosell99/notees-sync:nightly` | Relay image (pin `nightly-YYYYMMDD` in `.env` to freeze, or `:latest` once a post-v4 stable tag ships) |
+| `NOTEES_WEB_IMAGE` | `ghcr.io/miquelrosell99/notees-web:nightly` | Web image (override together with the sync image so client and relay match) |
 | `NOTEES_SYNC_HTTP` | `0.0.0.0:8377` | Host publish in `ip:port` form (pin `127.0.0.1:8377` behind a reverse proxy) |
 | `NOTEES_WEB_HTTP` | `0.0.0.0:8378` | Host publish in `ip:port` form |
 | `NOTEES_DATA_DIR` | `./config/notees/sync` | Host directory bind-mounted to `/data` on the relay |

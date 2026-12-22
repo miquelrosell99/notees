@@ -1704,11 +1704,10 @@ describe("notees update", () => {
       }
       return hash;
     };
-    const realFetch = globalThis.fetch.bind(globalThis);
     const mock = vi.fn(async (...args: Parameters<typeof fetch>) => {
       const [input] = args;
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      const download = /\/download\/(cli-v[0-9.]+)\/cli\.mjs(\.sha256)?$/.exec(url);
+      const download = /\/download\/(cli-v[0-9.]+)\/cli\.mjs(\.sha256|\.minisign)?$/.exec(url);
       if (url.startsWith("https://raw.githubusercontent.com/miquelrosell99/notees/releases/")) {
         // Release-index unreadable in these fixtures — exercises the API fallback.
         return new Response("not found", { status: 404 });
@@ -1721,14 +1720,19 @@ describe("notees update", () => {
         ]);
       }
       if (download !== null) {
-        const [, tag, checksum] = download;
-        if (checksum !== undefined) {
+        const [, tag, asset] = download;
+        if (asset === ".minisign") {
+          // Pre-signing checksum-only arm for fixtures built on this mock;
+          // signature verification arms use manifest-first or explicit mocks.
+          return new Response("not found", { status: 404 });
+        }
+        if (asset === ".sha256") {
           const hash = hashOf(tag!);
           return new Response(`${options.checksum?.(hash) ?? hash}  cli.mjs\n`, { status: 200 });
         }
         return new Response(bundleFor(tag!), { status: 200 });
       }
-      return realFetch(...args);
+      throw new Error(`unmocked fetch URL in release fixture (test must never hit live GitHub): ${url}`);
     });
     vi.stubGlobal("fetch", mock);
     return mock;
@@ -1765,6 +1769,7 @@ describe("notees update", () => {
 
   afterEach(() => {
     delete process.env.NOTEES_UPDATE_TARGET;
+    delete process.env.NOTEES_RELEASE_PUBKEY;
     chmodSync(installDir, 0o700);
     rmSync(installDir, { recursive: true, force: true });
     vi.unstubAllGlobals();
@@ -1961,14 +1966,19 @@ describe("notees update", () => {
     const h = harness;
     // The list offers 4.8.0 but the asset bytes answer 0.0.0 — the smoke
     // pin must catch the inconsistency before anything is replaced.
-    const realFetch = globalThis.fetch.bind(globalThis);
     vi.stubGlobal(
       "fetch",
       vi.fn(async (...args: Parameters<typeof fetch>) => {
         const [input] = args;
         const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (url.startsWith("https://raw.githubusercontent.com/miquelrosell99/notees/releases/")) {
+          return new Response("not found", { status: 404 });
+        }
         if (url.startsWith("https://api.github.com/repos/miquelrosell99/notees/releases")) {
           return releaseJson([{ tag_name: latestTag }]);
+        }
+        if (url.endsWith("/cli.mjs.minisign")) {
+          return new Response("not found", { status: 404 });
         }
         if (url.endsWith("/cli.mjs")) {
           return new Response('if (process.argv.includes("--version")) console.log("0.0.0");\n', { status: 200 });
@@ -1979,7 +1989,7 @@ describe("notees update", () => {
             { status: 200 },
           );
         }
-        return realFetch(...args);
+        throw new Error(`unmocked fetch URL in smoke-mismatch fixture: ${url}`);
       }),
     );
     expect(await h.runCli("update")).toBe(EXIT.domain);

@@ -17,8 +17,8 @@ Only the current rolling line is patched — older nightly pins and older compon
 
 **Please do not open a public GitHub issue with exploit details.**
 
-1. Preferred: open a **private security advisory** on GitHub at <https://github.com/miquelrosell99/notees/security/advisories/new> (repository → **Security** → **Report a vulnerability**).
-2. If that form is not available on the repository, open a minimal public issue titled `Security report — private channel needed` with **no proof-of-concept or technical details** so the maintainer can enable a private channel or reach out on GitHub.
+1. Open a **private security advisory** on GitHub at <https://github.com/miquelrosell99/notees/security/advisories/new> (repository → **Security** → **Report a vulnerability**). Private vulnerability reporting is enabled on this repository — the advisory is visible only to the maintainer.
+2. Only if the advisory form itself fails to load, open a minimal public issue titled `Security report — private channel needed` with **no proof-of-concept or technical details** so the maintainer can reach out privately on GitHub.
 
 Include in your private report:
 
