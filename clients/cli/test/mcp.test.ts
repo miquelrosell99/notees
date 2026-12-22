@@ -276,18 +276,11 @@ describe("MCP find_or_create + delete contracts", () => {
 });
 
 describe("MCP merge fingerprint flow", () => {
-  it("apply with a stale preview fingerprint refuses without a partial merge", { timeout: 90_000 }, async () => {
+  it("apply with a stale preview fingerprint refuses without a partial merge", async () => {
     const source = await harness.seedObject("Merge Stale Source", []);
     const target = await harness.seedObject("Merge Stale Target", []);
-    // The seeds land server-side asynchronously; the preview races them on
-    // slow runners — poll until the merge plan resolves instead of assuming
-    // immediate visibility.
-    let preview: Record<string, unknown> = {};
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      preview = await callTool("merge", { source, target });
-      if (preview.dry_run === true) break;
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    }
+    const preview = await callTool("merge", { source, target });
+    expect(preview.isError, JSON.stringify(preview.error)).not.toBe(true);
     expect(preview.dry_run).toBe(true);
     const fingerprint = preview.fingerprint as string;
     expect(typeof fingerprint).toBe("string");
@@ -308,7 +301,7 @@ describe("MCP value round-trips + live reads", () => {
     const target = await harness.seedObject("Windows Host", [SYSTEM_CLASS_UUIDS.source]);
     const nasty = 'C:\\Users\\agent\\"quoted"\\path\r\nwith\r\nnewlines';
     const set = await callTool("property.set", { object_id: target, schema: "publisher", value: nasty });
-    expect(set.isError).not.toBe(true);
+    expect(set.isError, JSON.stringify(set.error)).not.toBe(true);
     expect(set.slotValue).toBe(nasty);
     const got = await callTool("object.get", { id: target, include_content: false });
     const props = (got.object as { properties: Array<{ schemaId: string; value: unknown }> }).properties;

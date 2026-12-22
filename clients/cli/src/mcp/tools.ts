@@ -240,6 +240,7 @@ export class McpSession {
         if (p.properties !== undefined) body.properties = p.properties;
         if (p.dry_run === true) return ok({ dry_run: true, would_change: true, body });
         const local = await this.local();
+        await local.ensureFresh();
         const created = await local.createObject(body);
         return ok({ id: created.id, created: true, object: created.object });
       } catch (error) {
@@ -308,6 +309,7 @@ export class McpSession {
         if (Object.keys(body).length === 0) throw new CliError(EXIT.usage, "object.update requires at least one of title, content_ast, is_embedded, icon, color");
         if (p.dry_run === true) return ok({ dry_run: true, would_change: true, id, body });
         const local = await this.local();
+        await local.ensureFresh();
         const updated = await local.updateObject(id, body);
         return ok({ id, object: updated.object });
       } catch (error) {
@@ -327,6 +329,7 @@ export class McpSession {
         if (typeof p.before_id === "string") payload.beforeId = requireUuid(p.before_id, "before_id");
         if (p.dry_run === true) return ok({ dry_run: true, would_change: true, id, payload });
         const local = await this.local();
+        await local.ensureFresh();
         await local.submit("object.move", payload, [id, parentId]);
         return ok({ moved: id, parent: parentId });
       } catch (error) {
@@ -346,6 +349,7 @@ export class McpSession {
         }
         if (p.dry_run === true) return ok({ dry_run: true, would_change: true, id, permanent });
         const local = await this.local();
+        await local.ensureFresh();
         const result = await local.deleteObject(id, { permanent });
         return ok(result);
       } catch (error) {
@@ -360,6 +364,7 @@ export class McpSession {
         const p = requireArgs(args, ["object_id", "schema", "value"]);
         const objectId = requireUuid(p.object_id, "object_id");
         const local = await this.local();
+        await local.ensureFresh();
         const schema = resolveSchema(local, String(p.schema));
         const idx = parseSlotIndex(p.idx as string | number | undefined);
         if (p.dry_run === true) {
@@ -406,6 +411,7 @@ export class McpSession {
         const p = requireArgs(args, ["object_id", "tag"]);
         const objectId = requireUuid(p.object_id, "object_id");
         const local = await this.local();
+        await local.ensureFresh();
         const tag = resolveTag(local, String(p.tag));
         if (p.dry_run === true) return ok({ dry_run: true, would_change: true, object_id: objectId, tag_id: tag.id, assign });
         const result = assign ? await local.assignTag(objectId, tag.id) : await local.unassignTag(objectId, tag.id);
@@ -423,6 +429,7 @@ export class McpSession {
         const assetId = requireUuid(p.asset_id, "asset_id");
         const objectId = requireUuid(p.object_id, "object_id");
         const local = await this.local();
+        await local.ensureFresh();
         await assertObjectExists(local, objectId);
         if (p.dry_run === true) {
           // Dry-run validates ids + target existence only; the attach
@@ -453,6 +460,7 @@ export class McpSession {
           return ok({ dry_run: true, would_change: true, count: bodies.length, sample: bodies.slice(0, 50).map((b) => b.id).filter((id) => typeof id === "string"), truncated: bodies.length > 50 });
         }
         const local = await this.local();
+        await local.ensureFresh();
         const created = await local.createObjectsAtomic(bodies);
         return ok({ created: created.length, ids: created.map((c) => c.id) });
       } catch (error) {
@@ -468,6 +476,7 @@ export class McpSession {
         const source = requireUuid(p.source, "source");
         const target = requireUuid(p.target, "target");
         const local = await this.local();
+        await local.ensureFresh();
         const dryRun = p.dry_run !== false; // merge previews by default
         if (dryRun) {
           const plan = (await local.mergeObjects(source, target, { dryRun: true })) as { summary: unknown; fingerprint: string };
@@ -494,6 +503,7 @@ export class McpSession {
         const ids = chainNodeIds(p.date);
         if (p.dry_run === true) return ok({ dry_run: true, would_change: true, yearId: ids.year, monthId: ids.month, dayId: ids.day });
         const local = await this.local();
+        await local.ensureFresh();
         for (const [id, parentId, label] of [
           [ids.year, null, p.date.slice(0, 4)],
           [ids.month, ids.year, p.date.slice(0, 7)],

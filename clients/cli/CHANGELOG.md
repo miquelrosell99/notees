@@ -8,6 +8,9 @@ history.
 
 ## 2026-12-22
 
+- **fix(cli): 4.7.9 — MCP mutating tools plan against a verified fresh store.** MCP read tools already passed `local.ensureFresh()`, but mutating tools (`object.create`, `object.update`, `object.move`, `object.delete`, `property.set`, `tag.assign`/`tag.unassign`, `asset.attach`/`asset.detach`, `import.tree`, `merge`, `date.ensure`) resolved schemas, targets, and move/merge structure straight from the local projection. A write racing a relay-side envelope (another client or CLI process having just landed the target node or class binding) could fail with a spurious `target_missing` or schema lookup error on slow runners — the flake behind `property.set` (`isError: true` on `publisher`) in `ci-cli` Node 22 and the earlier `merge` preview flake that a test-side polling loop had masked. Every local-reading mutating handler now passes the `ensureFresh` freshness barrier before validation/planning; the test polling workaround is removed and failure assertions print the MCP error payload. `CLI_VERSION` 4.7.9.
+  - Verification: `@notees/cli` typecheck clean; full `@notees/cli` suite 31 files / 468 tests passed (including `mcp.test.ts` over the spawned `dist/cli.js` child).
+
 - **fix(cli): 4.7.8 — MCP stdio framing tolerance + startup beacon.** `notees mcp serve` hung silently for clients whose Content-Length headers end in LF instead of the spec's CRLF (the frame never completed, so no initialize response, no logs, no store). The frame parser now accepts LF-only header termination (CRLF still preferred), and the server writes a `stdio server ready` beacon to stderr at startup so a hung client can tell "server up, framing mismatch" from "server dead". Pinned by a child-process test driving LF-only frames end-to-end. `CLI_VERSION` 4.7.8.
 
 ## 2026-12-22
