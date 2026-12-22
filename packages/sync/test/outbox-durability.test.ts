@@ -863,15 +863,14 @@ describe("epoch-change preflight before wipe", () => {
       }));
 
       if (pruned) {
-        await expect(engine.pull()).rejects.toMatchObject({
-          name: "SnapshotCheckpointError",
-          code: "checkpoint_unsupported_schema",
-        });
-        // The wipe never happened: store/cursor/outbox untouched.
-        expect(engine.getCursorSeq()).toBe(cursorAtArmStart);
-        expect(engine.getRestoreEpoch()).toBe(epoch - 1);
+        // Refused checkpoint + epoch change on a pruned log: the refusal
+        // contributes nothing, so the epoch wipe + tail-only replay proceeds
+        // (pre-prune state is unrecoverable either way). The unpushed edit is
+        // parked, then requeued and pushed in the same resync cycle.
+        await engine.pull();
+        expect(engine.getRestoreEpoch()).toBe(epoch);
         expect(titleOf(store, nodeIdFor(950))).toBe("local unpushed edit");
-        expect(engine.getOutboxEntries()).toHaveLength(outboxAtArmStart);
+        expect(engine.getOutboxEntries()).toHaveLength(0);
         expect(store.getNode(nodeIdFor(950))).toBeDefined();
       } else {
         // Complete log: the refusal downgrades — the epoch wipe + from-0

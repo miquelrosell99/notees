@@ -468,7 +468,7 @@ describe("snapshot image header preflight and epoch wipe guards", () => {
     store.close();
   });
 
-  it("pruned log: refusing an unsupported newer snapshot fails loud without advancing cursor or touching local store", async () => {
+  it("pruned log + refused checkpoint: falls back to the TAIL-ONLY log replay (pre-prune state unrecoverable — the only checkpoint covering it was refused)", async () => {
     const relay = new MemoryRelay();
     relay.ingest(await seal(baseLogEnvs()));
     relay.pruneUpToSeq(1);
@@ -485,10 +485,13 @@ describe("snapshot image header preflight and epoch wipe guards", () => {
     store.recordLocalEnvelope(sentinel);
     const engine = makeEngine(store, new MemoryTransport(relay));
 
-    await expect(engine.pull()).rejects.toBeInstanceOf(SnapshotCheckpointError);
-    expect(engine.getCursorSeq()).toBe(0);
+    // No throw: the refused checkpoint contributes nothing, so the engine
+    // replays whatever the pruned log still serves (seq 2; seq 1 is gone).
+    await engine.pull();
+    expect(engine.getCursorSeq()).toBe(2);
     expect(titleOf(store, EXTRA_NODE)).toBe("keep local sentinel");
     expect(store.getNode(BASE_NODE)).toBeUndefined();
+    expect(titleOf(store, BASE_NODE_2)).toBe("Second base");
     expect(store.unpushedEnvelopeCount()).toBe(1);
     store.close();
   });
@@ -517,11 +520,12 @@ describe("snapshot image header preflight and epoch wipe guards", () => {
         const engine = makeEngine(store, transport);
 
         if (pruned) {
-          await expect(engine.pull()).rejects.toMatchObject({
-            name: "SnapshotCheckpointError",
-            code: "checkpoint_unsupported_schema",
-          });
-          expect(engine.getCursorSeq()).toBe(0);
+          // Refused checkpoint + pruned log: tail-only replay (seq 2 survives;
+          // pruned seq 1 is unrecoverable — the only checkpoint covering it
+          // was refused).
+          await engine.pull();
+          expect(titleOf(store, BASE_NODE_2)).toBe("Second base");
+          expect(store.getNode(BASE_NODE)).toBeUndefined();
           expect(titleOf(store, LOCAL_NODE)).toBe("local intact");
         } else {
           // Complete log: the meta-stage refusal never downloads the blob;
