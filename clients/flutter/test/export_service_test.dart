@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notees/core/utils/date_uuid.dart';
 import 'package:notees/data/local/app_database.dart';
@@ -241,6 +242,39 @@ void main() {
     expect(exported.text, contains('<h2>Pages</h2>'));
     expect(exported.text, isNot(contains('<p>Carrier body</p>')));
     expect(exported.text, isNot(contains('<a href="javascript:')));
+  });
+
+  test('exports the resolved document as a structural Word package', () async {
+    final exported = await service.exportDocx(
+      rootId,
+      options: const ExportOptions(
+        includeEmbedded: true,
+        showTypeLabels: true,
+        layout: 'academic',
+      ),
+    );
+    expect(exported.filename, endsWith('.docx'));
+    expect(
+      exported.mimeType,
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    );
+    expect(exported.text, isEmpty);
+    expect(exported.bytes, exported.binaryBytes);
+    final archive = ZipDecoder().decodeBytes(exported.bytes);
+    final files = {
+      for (final file in archive)
+        file.name: utf8.decode(file.content as List<int>),
+    };
+    final document = files['word/document.xml']!;
+    expect(document, contains('<w:pStyle w:val="Title"/>'));
+    expect(document, contains('classNames'));
+    expect(document, contains('Research class'));
+    expect(document, contains('External &amp; Name'));
+    expect(document, contains(assetId));
+    expect(document, contains('<w:numPr>'));
+    expect(files['word/styles.xml'], contains('w:ascii="Georgia"'));
+    expect(files['word/styles.xml'], contains('w:line="360"'));
+    expect(files['word/_rels/document.xml.rels'], contains('numbering.xml'));
   });
 
   test('exports complete LaTeX from the resolved document', () async {

@@ -18,12 +18,13 @@ Record boundaries:
 
 ## Months
 
-- [2026-12](2026-12.md) — 338 entries across 15 days
+- [2026-12](2026-12.md) — 339 entries across 15 days
 - [2026-11](2026-11.md) — 217 entries across 19 days
 - [2026-10](2026-10.md) — 689 entries across 22 days
 
 ## Latest 15 entries
 
+- 2026-12-22 — [feat(flutter): add native DOCX export.](entries/2026-12/2026-12-22-0019-feat-flutter-native-docx-export.md)
 - 2026-12-22 — [chore(release,compose): cut stable tag v4.9.0 — moving Docker :latest onto Envelope v4 — and restore example…](entries/2026-12/2026-12-22-0018-release-v4-9-0-envelope-v4-stable-latest-and-compose-default-restore.md)
 - 2026-12-22 — [fix(cli,ci,docs): make notees update tests hermetic, default example compose images to Envelope-v4 :nightly,…](entries/2026-12/2026-12-22-0017-fix-preexisting-hermetic-update-tests-compose-defaults-release-workflows.md)
 - 2026-12-22 — [feat(docs,scripts,ci): front-door docs schema, per-change fragment changelog in docs/changelog/, and CI link/…](entries/2026-12/2026-12-22-0016-feat-docs-scripts-ci-front-door-docs-schema-per-change-fragm.md)
@@ -38,4 +39,3 @@ Record boundaries:
 - 2026-12-22 — [refactor(sync,domain,web,cli): shared-space mirroring gets a single TS owner — packages/sync.](entries/2026-12/2026-12-22-0007-refactor-sync-domain-web-cli-shared-space-mirroring-gets-a-s.md)
 - 2026-12-22 — [refactor(domain): the source-library family becomes an internal module — the src/sources/ extraction seam.](entries/2026-12/2026-12-22-0006-refactor-domain-the-source-library-family-becomes-an-interna.md)
 - 2026-12-22 — [chore(scripts,ci): split scripts/ into gates/ and migrations/ lifecycles.](entries/2026-12/2026-12-22-0005-chore-scripts-ci-split-scripts-into-gates-and-migrations-lif.md)
-- 2026-12-22 — [feat(web,scripts,ci): module-boundary gate for the web client's feature surface.](entries/2026-12/2026-12-22-0004-feat-web-scripts-ci-module-boundary-gate-for-the-web-client.md)

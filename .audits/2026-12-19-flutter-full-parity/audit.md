@@ -1116,3 +1116,30 @@ overlay/widget behavior still needs an Android device pass.
   LaTeX compiler was available for an additional compilation check.
 - Batch/zip, PDF, DOCX, and broader import/export remain open in the parity
   register.
+
+## DOCX export continuation
+
+- Word (.docx) joins the native Export sheet with Notes, Essay, and Academic
+  layouts. The generated OOXML package contains document, styles, numbering,
+  relationships, and metadata; native runs preserve bold, italic, strike,
+  highlight, and monospace text. Borderless properties, bordered assets,
+  plain-text links, nested bullet outlines, and visible cuts mirror the web.
+  Notes uses Calibri/1.15 spacing, Essay and Academic use Georgia/1.5 on A4.
+- Binary `ExportedDocument` delivery shares real `.docx` bytes with the Word
+  MIME type. The sheet explains the unavailable text preview and removes the
+  text-only preview/copy controls while retaining native file sharing.
+- Structural regressions unzip the package and inspect document, style,
+  numbering, relationship, and metadata XML, including real-graph output and
+  sheet binary delivery. The strict real Inbox walk selects Word and Academic,
+  reviews 390/768/1440 captures, shares the file, and decodes its actual bytes
+  before repeating LaTeX and JSON export with `stepFailed=false`. Reviewed
+  `captures/after-docx-export-xvfb-final/27-export-docx{,-tablet,-wide}.png`
+  show the format-specific guidance and share action at exact 390x844,
+  768x1024, and 1440x900 sizes without settled wide-mode bars. The final walk
+  ran on the reusable isolated Xvfb display while `hyprlock` remained active,
+  so desktop locking cannot invalidate the capture path. No Word processor was
+  available for an external rendering check.
+- The rebased full monorepo build/typecheck/test gate passes; Flutter analysis
+  is clean and all 1,945 Flutter tests pass.
+- Batch/zip, PDF, and broader import/export remain open in the parity
+  register.

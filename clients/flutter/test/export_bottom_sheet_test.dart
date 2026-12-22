@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notees/data/local/app_database.dart';
@@ -39,6 +41,23 @@ class _FakeExportService extends ExportService {
       text: '<h1>HTML preview</h1>',
       filename: 'page.html',
       mimeType: 'text/html',
+    );
+  }
+
+  @override
+  Future<ExportedDocument> exportDocx(
+    String rootId, {
+    ExportOptions options = const ExportOptions(),
+    bool includeChildPages = true,
+  }) async {
+    lastOptions = options;
+    lastIncludeChildPages = includeChildPages;
+    return ExportedDocument(
+      text: '',
+      binaryBytes: Uint8List.fromList([0x50, 0x4b, 0x03, 0x04]),
+      filename: 'page.docx',
+      mimeType:
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     );
   }
 
@@ -113,5 +132,20 @@ void main() {
     expect(shared?.filename, 'page.tex');
     expect(shared?.mimeType, 'application/x-latex');
     expect(shared?.text, r'\documentclass{article}');
+
+    await tester.ensureVisible(find.byKey(const ValueKey('export-format')));
+    await tester.tap(find.byKey(const ValueKey('export-format')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Word (.docx)').last);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('export-preview')), findsNothing);
+    expect(find.text('Copy'), findsNothing);
+    expect(find.textContaining('binary packages'), findsOneWidget);
+    expect(service.lastOptions?.layout, 'academic');
+    await tester.ensureVisible(find.byKey(const ValueKey('export-share')));
+    await tester.tap(find.byKey(const ValueKey('export-share')));
+    await tester.pumpAndSettle();
+    expect(shared?.filename, 'page.docx');
+    expect(shared?.bytes, [0x50, 0x4b, 0x03, 0x04]);
   });
 }

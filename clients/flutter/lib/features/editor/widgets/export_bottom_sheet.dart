@@ -93,6 +93,11 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
   );
 
   Future<ExportedDocument> _exportSelected() => switch (_format) {
+    'docx' => _service.exportDocx(
+      widget.nodeUuid,
+      options: _options,
+      includeChildPages: _includeChildPages,
+    ),
     'html' => _service.exportHtml(
       widget.nodeUuid,
       options: _options,
@@ -162,7 +167,7 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
         final directory = await getTemporaryDirectory();
         final file = await File(
           p.join(directory.path, exported.filename),
-        ).writeAsString(exported.text, flush: true);
+        ).writeAsBytes(exported.bytes, flush: true);
         await share_plus.SharePlus.instance.share(
           share_plus.ShareParams(
             files: [share_plus.XFile(file.path, mimeType: exported.mimeType)],
@@ -214,6 +219,7 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
               items: const [
                 DropdownMenuItem(value: 'markdown', child: Text('Markdown')),
                 DropdownMenuItem(value: 'html', child: Text('HTML')),
+                DropdownMenuItem(value: 'docx', child: Text('Word (.docx)')),
                 DropdownMenuItem(value: 'latex', child: Text('LaTeX')),
                 DropdownMenuItem(value: 'json', child: Text('JSON archive')),
               ],
@@ -224,18 +230,22 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
                       _schedulePreview();
                     },
             ),
-            if (_format == 'latex') ...[
+            if (_format == 'latex' || _format == 'docx') ...[
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 key: const ValueKey('export-layout'),
                 initialValue: _layout,
                 decoration: const InputDecoration(labelText: 'Layout'),
-                items: const [
-                  DropdownMenuItem(value: 'notes', child: Text('Notes')),
-                  DropdownMenuItem(value: 'essay', child: Text('Essay')),
+                items: [
+                  const DropdownMenuItem(value: 'notes', child: Text('Notes')),
+                  const DropdownMenuItem(value: 'essay', child: Text('Essay')),
                   DropdownMenuItem(
                     value: 'academic',
-                    child: Text('Academic (two columns)'),
+                    child: Text(
+                      _format == 'latex'
+                          ? 'Academic (two columns)'
+                          : 'Academic',
+                    ),
                   ),
                 ],
                 onChanged: _exporting
@@ -301,7 +311,10 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
             const SizedBox(height: 16),
             Row(
               children: [
-                Text('Preview', style: Theme.of(context).textTheme.titleSmall),
+                Text(
+                  _format == 'docx' ? 'Word document' : 'Preview',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
                 const Spacer(),
                 if (_loading)
                   const SizedBox(
@@ -312,24 +325,34 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
               ],
             ),
             const SizedBox(height: 8),
-            SizedBox(
-              height: 260,
-              child: TextField(
-                key: const ValueKey('export-preview'),
-                controller: _previewController,
-                readOnly: true,
-                maxLines: null,
-                expands: true,
-                textAlignVertical: TextAlignVertical.top,
-                decoration: const InputDecoration(
-                  border: OutlineInputBorder(),
-                  contentPadding: EdgeInsets.all(12),
+            if (_format == 'docx')
+              const FleetCard(
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text(
+                    'Word documents are binary packages, so a text preview is not available. Share the file to open it in a compatible editor.',
+                  ),
                 ),
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+              )
+            else
+              SizedBox(
+                height: 260,
+                child: TextField(
+                  key: const ValueKey('export-preview'),
+                  controller: _previewController,
+                  readOnly: true,
+                  maxLines: null,
+                  expands: true,
+                  textAlignVertical: TextAlignVertical.top,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    contentPadding: EdgeInsets.all(12),
+                  ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+                ),
               ),
-            ),
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
@@ -346,14 +369,16 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
             const SizedBox(height: 16),
             Row(
               children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _previewController.text.isEmpty ? null : _copy,
-                    icon: Icon(MdiIcons.contentCopy),
-                    label: const Text('Copy'),
+                if (_format != 'docx') ...[
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _previewController.text.isEmpty ? null : _copy,
+                      icon: Icon(MdiIcons.contentCopy),
+                      label: const Text('Copy'),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
+                  const SizedBox(width: 12),
+                ],
                 Expanded(
                   child: FilledButton.icon(
                     key: const ValueKey('export-share'),

@@ -33,12 +33,14 @@ The workspace switcher's Export entry opens a small dialog: optional "Include as
 ## Flutter document and archive export
 
 The Flutter editor's page-options menu includes **Export**. A native sheet
-selects Markdown, HTML, LaTeX, or JSON archive. Markdown, HTML, and LaTeX
-expose child-page, embed, empty-property, and class-label options. LaTeX also
-offers Notes/Essay one-column and Academic two-column layouts. The live
-preview is the exact text copied or shared. **Copy** uses the clipboard;
-**Share file** sends the real document through the operating system's share
-sheet.
+selects Markdown, HTML, Word (.docx), LaTeX, or JSON archive. Markdown, HTML,
+Word, and LaTeX expose child-page, embed, empty-property, and class-label
+options. Word and LaTeX also offer Notes, Essay, and Academic layouts; LaTeX's
+Academic layout uses two columns. The live text preview is the exact text
+copied or shared. **Copy** uses the clipboard; **Share file** sends the real
+document through the operating system's share sheet. Word is a binary OOXML
+package, so its sheet explains that text preview is unavailable and replaces
+the preview/copy controls with file-delivery guidance.
 
 Markdown and HTML use one resolved document projection over fresh local reads:
 inline blocks and child pages in structural order, effective properties and
@@ -48,6 +50,12 @@ blocks render in their property row instead of duplicating in the body.
 Markdown uses YAML frontmatter, nested bullets, child-page sections, escaping,
 and thematic breaks between subtrees. HTML is one standalone, print-friendly
 document with inlined styling and no external resources.
+
+Word writes a structured OOXML package with native bold, italic, strike,
+highlight, and monospace runs; plain-text links; a borderless property table;
+bordered asset placeholders; nested bullet outlines with visible cuts; and
+metadata, relationships, styles, and numbering. Notes uses Calibri with 1.15
+spacing, while Essay and Academic use Georgia with 1.5 spacing on an A4 page.
 
 LaTeX writes one complete, compilable article with the portable web-compatible
 preamble, escaped rich text and property rows, safe hyperlinks, nested
@@ -60,5 +68,4 @@ JSON archive writes one versioned `notees-json-archive` document with raw
 `contentAst`, class memberships, typed property values and metadata, ordered
 children, wire node fields, and mention/embed/class/typed-link/asset/property
 edges. Its subtree includes embedded blocks and every direct child id. Asset
-bytes and batch/zip delivery, PDF, DOCX, and broader imports remain separate
-slices.
+bytes and batch/zip delivery, PDF, and broader imports remain separate slices.

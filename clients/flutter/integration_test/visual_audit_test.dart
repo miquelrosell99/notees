@@ -20,6 +20,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:dio/dio.dart';
@@ -1949,6 +1950,44 @@ Future<void> main() async {
           );
           await tester.tap(find.byKey(const ValueKey('export-format')));
           await tester.pump(const Duration(milliseconds: 250));
+          await tester.tap(find.text('Word (.docx)').last);
+          await tester.pump(const Duration(milliseconds: 450));
+          await tester.tap(find.byKey(const ValueKey('export-layout')));
+          await tester.pump(const Duration(milliseconds: 250));
+          await tester.tap(find.text('Academic').last);
+          await tester.pump(const Duration(milliseconds: 450));
+          await captureAt('27-export-docx', '390x844');
+          await captureAt('27-export-docx-tablet', '768x1024');
+          await captureAt('27-export-docx-wide', '1440x900');
+          expect(find.byKey(const ValueKey('export-preview')), findsNothing);
+          expect(find.text('Copy'), findsNothing);
+          expect(find.textContaining('binary packages'), findsOneWidget);
+          await Scrollable.ensureVisible(
+            tester.element(find.byKey(const ValueKey('export-share'))),
+            alignment: 0.15,
+          );
+          await tester.tap(find.byKey(const ValueKey('export-share')));
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(sharePlatform.params, hasLength(2));
+          final sharedDocx = sharePlatform.params.last;
+          expect(sharedDocx.fileNameOverrides?.single, endsWith('.docx'));
+          final docxBytes = await File(
+            sharedDocx.files!.single.path,
+          ).readAsBytes();
+          final docxArchive = ZipDecoder().decodeBytes(docxBytes);
+          final docxFiles = {
+            for (final file in docxArchive)
+              file.name: utf8.decode(file.content as List<int>),
+          };
+          expect(docxFiles['word/document.xml'], contains('Inbox'));
+          expect(docxFiles['word/styles.xml'], contains('w:ascii="Georgia"'));
+          expect(docxFiles['word/styles.xml'], contains('w:line="360"'));
+          await Scrollable.ensureVisible(
+            tester.element(find.byKey(const ValueKey('export-format'))),
+            alignment: 0.1,
+          );
+          await tester.tap(find.byKey(const ValueKey('export-format')));
+          await tester.pump(const Duration(milliseconds: 250));
           await tester.tap(find.text('LaTeX').last);
           await tester.pump(const Duration(milliseconds: 450));
           await tester.tap(find.byKey(const ValueKey('export-layout')));
@@ -1973,7 +2012,7 @@ Future<void> main() async {
           );
           await tester.tap(find.byKey(const ValueKey('export-share')));
           await tester.pump(const Duration(milliseconds: 500));
-          expect(sharePlatform.params, hasLength(2));
+          expect(sharePlatform.params, hasLength(3));
           final sharedLatex = sharePlatform.params.last;
           expect(sharedLatex.fileNameOverrides?.single, endsWith('.tex'));
           final latexBytes = await File(
@@ -2003,7 +2042,7 @@ Future<void> main() async {
           );
           await tester.tap(find.byKey(const ValueKey('export-share')));
           await tester.pump(const Duration(milliseconds: 500));
-          expect(sharePlatform.params, hasLength(3));
+          expect(sharePlatform.params, hasLength(4));
           final sharedJson = sharePlatform.params.last;
           expect(sharedJson.fileNameOverrides?.single, endsWith('.json'));
           final archiveBytes = await File(

@@ -1,10 +1,12 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import '../../core/utils/node_display_name.dart';
 import '../../data/models/node.dart';
 import '../../data/models/property.dart';
 import '../../data/repositories/node_cache_repository.dart';
 import 'export_document.dart';
+import 'export_docx.dart';
 import 'export_html.dart';
 import 'export_json_archive.dart';
 import 'export_latex.dart';
@@ -15,11 +17,15 @@ class ExportedDocument {
     required this.text,
     required this.filename,
     required this.mimeType,
+    this.binaryBytes,
   });
 
   final String text;
   final String filename;
   final String mimeType;
+  final Uint8List? binaryBytes;
+
+  List<int> get bytes => binaryBytes ?? utf8.encode(text);
 }
 
 class ExportReadSurface {
@@ -81,6 +87,32 @@ class ExportService {
       text: content,
       filename: _exportFilename(title, rootId, 'html'),
       mimeType: 'text/html',
+    );
+  }
+
+  Future<ExportedDocument> exportDocx(
+    String rootId, {
+    ExportOptions options = const ExportOptions(),
+    bool includeChildPages = true,
+  }) async {
+    final surface = await _gatherSurface([rootId], options.includeEmbedded);
+    final root = _toExportNode(surface, rootId);
+    if (root == null) throw StateError('exportDocx: node not found');
+    final content = renderExportDocumentToDocx(
+      buildExportDocument(
+        root,
+        _makeContext(surface, options, includeChildPages),
+        options,
+      ),
+      options,
+    );
+    final title = root.name?.trim() ?? '';
+    return ExportedDocument(
+      text: '',
+      binaryBytes: content,
+      filename: _exportFilename(title, rootId, 'docx'),
+      mimeType:
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     );
   }
 

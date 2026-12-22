@@ -16,6 +16,10 @@ lives in git history.
 
 ## 2026-12-22
 
+- **feat(editor): add native DOCX export.** The Export sheet now emits a structured Word OOXML package with native rich-text marks, borderless properties, plain-text links, bullet outlines, visible cuts, A4 sections, and Notes/Essay/Academic font and spacing layouts. Binary `ExportedDocument` delivery shares real `.docx` bytes with the Word MIME type; the sheet explains the unavailable text preview and removes inapplicable preview/copy controls. Batch/zip, PDF, and broader import/export remain open.
+  - Verification: `flutter analyze` clean; full `flutter test` green (1,945 tests); strict real Word/LaTeX/JSON export walk on an isolated Xvfb display with exact reviewed 390x844, 768x1024, and 1440x900 captures and decoded shared OOXML, finishing with `stepFailed=false`.
+  - Files: `lib/domain/services/export_{service,docx}.dart`, `lib/features/editor/widgets/export_bottom_sheet.dart`, `test/export_{service,docx,bottom_sheet}_test.dart`, `integration_test/visual_audit_test.dart`, `{pubspec.yaml,pubspec.lock,README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/exporting.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **fix(flutter): checkpoint refusals fall back to full log replay on complete logs (TS lockstep).** `storeSchemaVersion` refusals (pre-canonical/unsupported) and post-download image rejections were fatal with no fallback, bricking fresh devices (cursor zero) on workspaces whose relay checkpoint predates the canonical format while devices with a warm store sailed past. Sync-engine parity: on a complete log (`isServerLogComplete`) the refusal downgrades to a contiguous catch-up replay (the checkpoint is a disposable shortcut; the log is the authority); a pruned log keeps the loud refusal before any wipe. Reuses the existing `LatestSnapshotResponse.isServerLogComplete`; containment test rewritten to pin both arms (phantom checkpoint-only content stays excluded, local rows/outbox intact, no blob download on the meta-stage refusal).
 
 ## 2026-12-21
