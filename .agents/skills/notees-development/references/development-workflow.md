@@ -18,16 +18,29 @@ pnpm --filter @notees/web dev                  # vite dev
 CI-equivalent gate (run before claiming done on anything non-trivial):
 `pnpm install && pnpm typecheck && pnpm test`.
 
-**Dev-condition exports:** vitest resolves `src`, tsc resolves `dist`. After
-changing a package's public API: build that package's dist first, then
-typecheck dependents.
+**Dev-condition exports:** vitest resolves `src`; `tsc` and spawned bundles
+resolve `dist`. After changing a package's public API or store schema: build
+that package's dist first, then typecheck/test dependents — and rebuild
+`clients/cli` too (`dist/cli.js` inlines `@notees/store` and is spawned by
+`mcp.test.ts` / `notees mcp serve`). `store schema vX cannot open database at
+user_version Y` means an old vX store binary opened a derived store already
+migrated to vY: rebuild or update that binary (`notees update` for
+`~/.local/bin/notees`, never lower `PRAGMA user_version` by hand). Diagnostic
+steps: `docs/developers/development.md` §2 "Diagnosing `store schema vX cannot
+open database at user_version Y`". When `pnpm` is absent from `PATH`, run
+`npm exec --yes --package=pnpm@9 -- pnpm <args>`.
 
 **Worktrees live in `.worktrees/`** (gitignored): `git worktree add
 .worktrees/<slug> -b <slug> main`. Concurrent sessions on unrelated tasks
 each default to their own worktree — own branch, own `pnpm install` (shared
 store makes it cheap), own gate runs — so one session's half-done slice
 cannot break another's typecheck or tests; the main checkout is where slices
-land, not where concurrent development happens. Dev servers are NOT
+land, not where concurrent development happens. Reused worktrees keep stale
+gitignored `dist/` across branch switches and rebases — run
+`pnpm -r --workspace-concurrency=1 build` after updating a worktree across a
+store-schema bump before `pnpm test` or running `dist/cli.js` (install +
+typecheck + test never rebuilds `dist/`; check sibling sessions' running
+gates before building). Dev servers are NOT
 isolated: each session's dev commands take distinct ports (Vite
 auto-increments). A solo session or a trivial docs-only slice may stay in
 the main checkout — commit promptly. Never a random sibling folder — a

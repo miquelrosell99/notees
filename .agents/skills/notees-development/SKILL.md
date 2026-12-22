@@ -36,9 +36,19 @@ summary here.
    client applier converges — the TS reference here **plus** the Flutter port
    (byte-identical fixture files, sha256-checked). Recipe:
    `references/development-workflow.md`; law: `docs/developers/development.md`.
-2. **Dev-condition exports.** vitest reads `src`, `tsc` reads `dist` — after
-   changing a package's public API, rebuild its dist before typechecking
-   dependents.
+2. **Dev-condition exports.** vitest reads `src`, `tsc` and spawned bundles
+   read `dist` — after changing a package's public API or store schema,
+   rebuild its dist before typechecking/testing dependents, and rebuild
+   `clients/cli` too (`dist/cli.js` inlines `@notees/store` and is spawned by
+   `mcp.test.ts` / `notees mcp serve`). Reused worktrees keep stale gitignored
+   `dist/` across checkouts: `pnpm install && pnpm typecheck && pnpm test`
+   never rebuilds `dist/` — run `pnpm -r --workspace-concurrency=1 build`
+   after pulling a store-schema bump. `store schema vX cannot open database
+   at user_version Y` = an old vX binary hit a vY store: rebuild/update that
+   binary (`notees update` for `~/.local/bin/notees`), never lower
+   `PRAGMA user_version` (detail:
+   `docs/developers/development.md` §2 "Diagnosing `store schema vX
+   cannot open database at user_version Y`").
 2a. **The burden of proof rides every new test** (fleet law,
    `rosellramos-coding-standards` → `references/testing-discipline.md`):
    a test names the regression it catches or it doesn't ship — no

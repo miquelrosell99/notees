@@ -16,9 +16,16 @@ and the monorepo root's `docs/developers/development.md`.
    fails any commit that changes the canonical corpus without updating the
    Flutter (`clients/flutter/test/fixtures/wire/`) copy in the same commit.
    Never edit fixture bytes anywhere.
-2. **Dev-condition exports.** vitest resolves `src`, `tsc` resolves `dist`.
-   After changing a `packages/*` public API, run `pnpm -r --filter "@notees/*"
-   build` before `pnpm typecheck` / `pnpm test`.
+2. **Dev-condition exports.** vitest resolves `src`, `tsc` and spawned bundles
+   resolve `dist`. After changing a `packages/*` public API or store schema,
+   run `pnpm -r --workspace-concurrency=1 build` before `pnpm typecheck` /
+   `pnpm test` — `dist/cli.js` inlines `@notees/store` via tsup and is spawned
+   by `test/mcp.test.ts` and `notees mcp serve`, so stale CLI `dist` (even with
+   fresh `packages/store/dist`) causes `store schema vX cannot open database
+   at user_version Y` against vY stores from `src` tests. An updated worktree
+   must refresh dists too (`install && typecheck && test` never builds
+   `dist/`). The installed `~/.local/bin/notees` release bundle is separate
+   from repo `dist`: update it with `notees update`.
 3. **The gate is blocking.** Before declaring anything done:
    `pnpm typecheck && pnpm test` — all green.
    - **Scoped:** `pnpm typecheck` + `pnpm test` on the test files covering the

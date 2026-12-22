@@ -46,7 +46,13 @@ add `dev`/`build`/`start` (`apps/server`: `start` = `node dist/server.js`).
 
 Dev-condition exports: vitest reads `src`, `tsc` reads `dist`. After changing
 a package's public API, rebuild its dist before typechecking dependents, or
-the typecheck sees stale types.
+the typecheck sees stale types. Spawned processes also read baked bundles, not
+`src`: `clients/cli/dist/cli.js` inlines `@notees/store` via tsup, and suites
+such as `clients/cli/test/mcp.test.ts` and `release-bundle.test.ts` (as well as
+`notees mcp serve`) execute that file directly. A store-schema bump therefore
+requires rebuilding BOTH the package dists and `clients/cli` before running
+tests or `dist/cli.js`. If `pnpm` is not on a non-interactive shell's `PATH`,
+invoke it as `npm exec --yes --package=pnpm@9 -- pnpm <args>`.
 
 Worktrees: git worktree work lives in
 the repo's own gitignored `.worktrees/<slug>/` — `git worktree add
@@ -56,8 +62,17 @@ each default to their own worktree: own branch off main, own `pnpm install`
 half-done slice in one worktree cannot break another session's typecheck or
 tests. Install alone does not build the packages: `tsc` reads `dist` and some
 suites (e.g. the protocol query-AST mapper suite) import it directly, so a
-fresh worktree runs `pnpm -r --filter "./packages/*" build` once before its
-first gate run. Dev servers are NOT isolated by worktrees: each session's
+fresh worktree runs `pnpm -r --workspace-concurrency=1 build` before its
+first gate run. A REUSED worktree (or checkout after a branch switch or
+rebase) keeps its gitignored `dist/` from whenever it was last built: when
+the branch has since crossed a store-schema bump, `vitest` on `src` writes
+the new `user_version` into test stores while a stale `dist/cli.js` or
+`packages/store/dist` still enforces the old schema and refuses them. Always
+refresh TypeScript dists with `pnpm -r --workspace-concurrency=1 build` after
+updating a worktree across a schema bump — `pnpm install && pnpm typecheck &&
+pnpm test` never rebuilds `dist/` ("Never build or deploy from a worktree"
+forbids building stack container images there, not these gate-required TS
+dists). Check for a sibling session's running install/gate before starting. Dev servers are NOT isolated by worktrees: each session's
 `pnpm --filter ... dev` must take distinct ports (Vite auto-increments when
 the default is taken; note which ports a session uses). The main checkout is
 where slices land, not where concurrent development happens — but a solo
@@ -208,6 +223,37 @@ tests, docs, and CHANGELOG entries never reference `.plans/` proposal
 folders, design docs, or other internal transient documentation — the
 durable text stands alone. Internal cross-references live inside the
 internal docs themselves.
+
+### Diagnosing `store schema vX cannot open database at user_version Y`
+
+`migrate()` (`packages/store/src/schema.ts`) refuses to open a derived SQLite
+projection whose `PRAGMA user_version` (`Y`) exceeds its own
+`SCHEMA_VERSION` (`X`). The derived store is a disposable projection of the
+sealed op log, not an authority; the guard stops an old applier from running
+against tables a newer store version created. **Never lower `PRAGMA
+user_version` by hand** — fix the binary that is too old, or wipe/rebuild the
+derived projection.
+
+1. **Identify the binary carrying vX.** Candidates that commonly lag `src`:
+   - `<checkout>/packages/store/dist/index.js` and `<checkout>/clients/cli/dist/cli.js`
+     (`tsup` bundles the store code into `cli.js`). Check their mtime against
+     recent store bumps (`git log -S "SCHEMA_VERSION = " -- packages/store/src/schema.ts`).
+     Rebuild with `pnpm -r --workspace-concurrency=1 build` in that tree.
+   - The installed release CLI `~/.local/bin/notees.mjs` (`~/.local/bin/notees`
+     symlink) — managed by GitHub releases, not the repo build. Run
+     `notees update` (resolves the newest `cli-v*` release, verifies sha256,
+     smoke-tests the staged bundle, keeps a `.bak` rollback).
+2. **Identify which database is at `user_version` Y** (read-only open never
+   checkpoints or mutates a WAL):
+   `python3 -c "import sqlite3,sys; print(sqlite3.connect('file:'+sys.argv[1]+'?mode=ro', uri=True).execute('PRAGMA user_version').fetchone()[0])" <file.db>`
+   - CLI derived stores live at `<state-home>/stores/<workspace-id>.db`,
+     where `<state-home>` is `$XDG_DATA_HOME/notees` (default
+     `~/.local/share/notees`), or the directory containing `NOTEES_STATE_FILE`
+     when set.
+   - MCP sessions open per-process private stores at
+     `<state-home>/mcp-stores/<workspace-id>/proc-<pid>/<workspace-id>.db`
+     (removed on clean close; leftover `proc-*` dirs belong to exited or
+     killed runs). Browser stores live in OPFS/IndexedDB, not those paths.
 
 ## 3. The fixture gate — blocking, at full width
 
