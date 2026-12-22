@@ -2164,7 +2164,14 @@ class SyncV2Service {
       return;
     }
     final newerThanServer =
-        !meta.hasSnapshot || cursorSeq > (meta.upToSeq ?? 0);
+        // sync-engine.ts parity: a non-canonical checkpoint never counts as
+        // covering the head — a fresh canonical image at the SAME watermark
+        // strictly supersedes it (a pre-canonical checkpoint parked at the
+        // head would otherwise block its own replacement forever).
+        !meta.hasSnapshot ||
+            meta.storeSchemaVersion == null ||
+            meta.storeSchemaVersion != canonicalSnapshotFormatVersion ||
+            cursorSeq > (meta.upToSeq ?? 0);
     final uploaded = await _watermarks.getUploadedSnapshotSeq(workspaceId);
     final newerThanUploaded = uploaded == null || cursorSeq > uploaded;
     if (!newerThanServer || !newerThanUploaded) return;
