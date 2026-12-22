@@ -39,7 +39,7 @@
  * alongside SYSTEM_EXTRA_CLASS_BINDINGS.
  */
 
-import type { SystemClassName, SystemPropertyName } from "./seeds.js";
+import type { SystemClassName, SystemPropertyName } from "../seeds.js";
 
 /**
  * One source-class binding entry: a bare property name (every entry today),

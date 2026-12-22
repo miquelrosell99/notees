@@ -66,7 +66,7 @@ AGENTS.md
 ## Layout
 
 - `packages/protocol` — op wire spec, v4 sealed envelopes, X25519 key wraps and epochs, subtree capability helpers, fixtures (the convergence gate corpus), `SCHEMA.md` (the normative model)
-- `packages/domain` — seeds (fixed system-class UUIDs), display-name derivation, content stringify (the text-only flatten for class content and the create/promotion boundaries), the `text-crdt.ts` RGA sequence CRDT, pure shared-space mirror conversion
+- `packages/domain` — seeds (fixed system-class UUIDs), display-name derivation, content stringify (the text-only flatten for class content and the create/promotion boundaries), the `text-crdt.ts` RGA sequence CRDT, pure shared-space mirror conversion; the source-library family (citekeys, class bindings, display/duplicates/fill/input) lives in `src/sources/` — an internal module boundary and deliberate extraction seam, not yet a standalone package
 - `packages/store` — derived SQLite schema (v45) + appliers, one module per op family behind the central dispatcher (`src/appliers/` — the dispatcher in its `index.ts` owns the contract); one TS implementation, three backends (better-sqlite3, sql.js, sqlite-wasm — the last with memory and OPFS-VFS modes)
 - `packages/sync` — SyncEngine (HLC + server seq, snapshots, compaction, WebSocket + ephemeral `sendPresence`) + shared-space bootstrap and the durable mirror runner
 - `packages/query` — QueryAST model + SQLite compiler + the v1→v2 AST read-path mapper (`mapQueryAstV1ToV2`) — the v2 AST itself is wire schema and stays canonical in protocol

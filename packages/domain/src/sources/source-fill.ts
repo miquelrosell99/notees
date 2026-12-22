@@ -31,7 +31,7 @@
  * Parity: packages/domain/fixtures/sources/source-fill.json.
  */
 
-import { SYSTEM_PROPERTY_UUIDS, type SystemPropertyName } from "./seeds.js";
+import { SYSTEM_PROPERTY_UUIDS, type SystemPropertyName } from "../seeds.js";
 
 /** The resolver-record subset the planner reads (the server's unified record). */
 export interface SourceFillRecord {

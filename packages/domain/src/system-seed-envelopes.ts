@@ -31,7 +31,7 @@ import {
 import {
   SYSTEM_SOURCE_CLASS_BINDINGS,
   sourceBindingPropertyOf,
-} from "./source-class-bindings.js";
+} from "./sources/source-class-bindings.js";
 
 /**
  * Stamp one seed envelope with the caller's identity metadata (workspaceId,

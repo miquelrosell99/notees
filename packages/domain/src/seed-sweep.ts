@@ -47,7 +47,7 @@ import {
   type SystemClassName,
   type SystemPropertyName,
 } from "./seeds.js";
-import { SYSTEM_SOURCE_CLASS_BINDINGS, sourceBindingPropertyOf } from "./source-class-bindings.js";
+import { SYSTEM_SOURCE_CLASS_BINDINGS, sourceBindingPropertyOf } from "./sources/source-class-bindings.js";
 import type { Envelope } from "@notees/protocol";
 
 import type { SeedStamp } from "./system-seed-envelopes.js";

@@ -31,7 +31,7 @@
 import {
   SYSTEM_PROPERTY_UUIDS,
   type SystemClassName,
-} from "./seeds.js";
+} from "../seeds.js";
 import {
   SYSTEM_SOURCE_CLASS_BINDINGS,
   sourceBindingPropertyOf,
