@@ -55,7 +55,7 @@ import { uuidv7 } from "uuidv7";
 
 import type { OpType } from "@notees/protocol";
 
-import { isPageRow } from "./appliers.js";
+import { isPageRow } from "./appliers/index.js";
 import { parseContentAst } from "./content.js";
 import { visiblePropertyValueRows, type VisiblePropertyValueRow } from "./property-values.js";
 import type { StoreDatabase } from "./types.js";

@@ -23,7 +23,7 @@
 import type { ContentAst, Envelope, OpPayload, TextEdit, TextSplice, WorkspaceFeature } from "@notees/protocol";
 import { isFamilyFeature, managedClassIds } from "@notees/domain";
 
-import { applyEnvelope, scrubTrashTombstones, validateEnvelope, type ChangeSummary } from "./appliers.js";
+import { applyEnvelope, scrubTrashTombstones, validateEnvelope, type ChangeSummary } from "./appliers/index.js";
 import {
   CanonicalSnapshotError,
   canonicalSnapshotManifest,
