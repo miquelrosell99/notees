@@ -1730,6 +1730,27 @@ describe("notees update", () => {
     return mock;
   }
 
+  it("resolveLatestTag picks the maximum version even when the API order is shuffled (the 4.7.9-before-4.7.10 incident)", async () => {
+    const h = harness;
+    const mock = vi.fn(async (...args: Parameters<typeof fetch>) => {
+      const [input] = args;
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.startsWith("https://api.github.com/repos/miquelrosell99/notees/releases")) {
+        return releaseJson([
+          { tag_name: "cli-v4.7.9" },
+          { tag_name: "flutter-v3.1.2" },
+          { tag_name: "cli-v4.7.10" },
+          { tag_name: "word-v0.1.2" },
+        ]);
+      }
+      return new Response("not found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", mock);
+    expect(await h.runCli("--json", "update", "--check")).toBe(EXIT.ok);
+    const machine = JSON.parse(h.io.stdoutText) as { tag: string };
+    expect(machine.tag).toBe("cli-v4.7.10");
+  });
+
   beforeEach(() => {
     installDir = mkdtempSync(join(tmpdir(), "notees-update-test-"));
     installPath = join(installDir, "notees");

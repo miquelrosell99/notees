@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-22
 
+- **fix(cli): 4.7.11 — `notees update`/install.sh resolve the newest release by VERSION, not API order.** GitHub's release-list ordering shuffled after the platform incident, leaving `cli-v4.7.9` sorted before `cli-v4.7.10`; the first-match resolution then offered 4.7.9 as "latest" forever (the agent-visible symptom: "4.7.10 is not published"). Both resolvers (the built-in `notees update` and `scripts/install.sh`) now parse every `cli-vX.Y.Z` tag and pick the maximum version. Pinned by a shuffled-list `--check` test. `CLI_VERSION` 4.7.11.
+
+## 2026-12-22
+
 - **fix(cli,sync): 4.7.10 — a non-canonical checkpoint no longer blocks its own supersede at an equal watermark.** The upload gate compared only seqs, so a pre-canonical checkpoint parked AT the head made `newerThanServer` false forever and no fresh client would ever re-publish a canonical image. A checkpoint that is not canonical now never counts as covering the head: any fresh device that replays the served window supersedes it in the same pull (owner-incident regression test: pruned log + pre-canonical checkpoint at head → tail-only replay + canonical republish at head, TS + Flutter lockstep). `CLI_VERSION` 4.7.10.
 
 ## 2026-12-22

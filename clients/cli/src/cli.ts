@@ -2864,7 +2864,7 @@ async function runWordServe(command: Command, options: { port?: string; restart?
 }
 
 /** CLI release version — aligned with the server release train. */
-export const CLI_VERSION = "4.7.10";
+export const CLI_VERSION = "4.7.11";
 
 /** "3.0.0-m1" → [3, 0] (major, minor) for the drift comparison. */
 function versionMajorMinor(version: string): [number, number] {
@@ -5322,13 +5322,35 @@ async function fetchReleaseList(ctx: CommandContext): Promise<Array<{ tag_name?:
   return body;
 }
 
-/** The newest `cli-v*` release tag (install.sh's resolution, shared shape). */
+/** Parse `cli-vX.Y.Z` into numeric parts (null for any other tag). */
+function cliVersionParts(tag: string): [number, number, number] | null {
+  const match = /^cli-v(\d+)\.(\d+)\.(\d+)$/.exec(tag);
+  return match === null ? null : [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+/** The newest `cli-v*` release tag by VERSION (install.sh's resolution, shared
+ *  shape). GitHub's release-list order is NOT guaranteed — observed shuffled
+ *  after platform incidents, with an older cli-v* sorted before a newer one —
+ *  so never take the first matching entry; pick the maximum version. */
 function resolveLatestTag(releases: ReadonlyArray<{ tag_name?: unknown }>): string | null {
+  let best: string | null = null;
+  let bestParts: [number, number, number] | null = null;
   for (const release of releases) {
     const tag = release.tag_name;
-    if (typeof tag === "string" && CLI_TAG_PATTERN.test(tag)) return tag;
+    if (typeof tag !== "string") continue;
+    const parts = cliVersionParts(tag);
+    if (parts === null) continue;
+    if (
+      bestParts === null ||
+      parts[0] > bestParts[0] ||
+      (parts[0] === bestParts[0] && parts[1] > bestParts[1]) ||
+      (parts[0] === bestParts[0] && parts[1] === bestParts[1] && parts[2] > bestParts[2])
+    ) {
+      best = tag;
+      bestParts = parts;
+    }
   }
-  return null;
+  return best;
 }
 
 async function fetchBytes(url: string, what: string): Promise<Buffer> {
