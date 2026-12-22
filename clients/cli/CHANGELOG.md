@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-22
 
+- **fix(cli): 4.7.8 — MCP stdio framing tolerance + startup beacon.** `notees mcp serve` hung silently for clients whose Content-Length headers end in LF instead of the spec's CRLF (the frame never completed, so no initialize response, no logs, no store). The frame parser now accepts LF-only header termination (CRLF still preferred), and the server writes a `stdio server ready` beacon to stderr at startup so a hung client can tell "server up, framing mismatch" from "server dead". Pinned by a child-process test driving LF-only frames end-to-end. `CLI_VERSION` 4.7.8.
+
+## 2026-12-22
+
 - **fix(cli): 4.7.7 — one-shot commands no longer brick on a pre-canonical relay checkpoint.** Any refusal from the checkpoint preflight (`storeSchemaVersion` missing/older/newer, incompatible image) now falls back to a full log replay whenever the relay log is complete for the covered range; only a pruned log keeps the loud refusal (the checkpoint may hold the only surviving pre-prune state). Fresh devices on such workspaces converge instead of dying at `checkpoint_unsupported_schema`. `CLI_VERSION` 4.7.7.
 
 ## 2026-12-21

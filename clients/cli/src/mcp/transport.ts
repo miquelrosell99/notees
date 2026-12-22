@@ -14,24 +14,36 @@ export interface JsonRpcMessage {
   error?: { code: number; message: string; data?: unknown };
 }
 
-/** Parse framed MCP stdio messages from a growing buffer; returns the rest. */
+/** Parse framed MCP stdio messages from a growing buffer; returns the rest.
+ *  The spec mandates CRLF (`Content-Length: N\r\n\r\n`), but custom clients
+ *  commonly send LF-only headers — accept both so a framing deviation never
+ *  presents as a silent hang. */
 export function extractFrames(
   buffer: Buffer,
 ): { messages: JsonRpcMessage[]; rest: Buffer } {
   const messages: JsonRpcMessage[] = [];
   let offset = 0;
   for (;;) {
-    const headerEnd = buffer.indexOf("\r\n\r\n", offset, "utf8");
-    if (headerEnd < 0) break;
+    const crlfEnd = buffer.indexOf("\r\n\r\n", offset, "utf8");
+    const lfEnd = buffer.indexOf("\n\n", offset, "utf8");
+    let headerEnd: number;
+    let bodyStart: number;
+    if (crlfEnd < 0 && lfEnd < 0) break;
+    if (crlfEnd >= 0 && (lfEnd < 0 || crlfEnd <= lfEnd)) {
+      headerEnd = crlfEnd;
+      bodyStart = crlfEnd + 4;
+    } else {
+      headerEnd = lfEnd;
+      bodyStart = lfEnd + 2;
+    }
     const header = buffer.toString("utf8", offset, headerEnd);
-    const match = /Content-Length: (\d+)/i.exec(header);
+    const match = /Content-Length:\s*(\d+)/i.exec(header);
     if (match === null) {
       // Not a frame start — skip a byte (defensive; never happens from real clients).
       offset += 1;
       continue;
     }
     const length = Number(match[1]);
-    const bodyStart = headerEnd + 4;
     if (buffer.length < bodyStart + length) break; // incomplete body — wait for more data
     const body = buffer.toString("utf8", bodyStart, bodyStart + length);
     offset = bodyStart + length;

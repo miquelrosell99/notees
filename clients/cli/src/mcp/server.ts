@@ -352,6 +352,10 @@ export async function runMcpServer(client: ApiClient, statePath: string): Promis
     answer({ jsonrpc: "2.0", error: { code: -32601, message: `method not found: ${method}` } });
   };
 
+  // Startup beacon: a hung client can now distinguish "server up, framing
+  // mismatch" (this line + silence) from "server never started".
+  process.stderr.write("notees mcp: stdio server ready (Content-Length framed JSON-RPC)\n");
+
   return await new Promise<number>((resolve) => {
     process.stdin.on("data", (chunk: Buffer) => {
       buffer = Buffer.concat([buffer, chunk]);

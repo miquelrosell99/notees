@@ -391,6 +391,33 @@ describe("MCP budget + write serialization", () => {
   });
 });
 
+describe("MCP framing robustness", () => {
+  it("LF-only framed headers get a response (custom-client tolerance) plus the startup beacon on stderr", async () => {
+    const bad = spawn(process.execPath, [join(__dirname, "..", "dist", "cli.js"), "mcp", "serve"], {
+      env: {
+        ...process.env,
+        NOTEES_SERVER: harness.baseUrl,
+        NOTEES_API_KEY: harness.cliKey,
+        NOTEES_WORKSPACE: defaultWorkspaceId(),
+        NOTEES_STATE_FILE: join(harness.dataDir, "mcp-lf-state.json"),
+        NOTEES_CONFIG_FILE: join(harness.dataDir, "mcp-lf-config.json"),
+      },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let out = "";
+    let err = "";
+    bad.stdout!.on("data", (c: Buffer) => { out += c.toString("utf8"); });
+    bad.stderr!.on("data", (c: Buffer) => { err += c.toString("utf8"); });
+    await new Promise((r) => setTimeout(r, 1500));
+    const body = JSON.stringify({ jsonrpc: "2.0", id: "lf", method: "initialize", params: {} });
+    bad.stdin!.write(`Content-Length: ${Buffer.byteLength(body)}\n\n${body}`);
+    await new Promise((r) => setTimeout(r, 2500));
+    bad.kill("SIGKILL");
+    expect(out).toContain('"protocolVersion"');
+    expect(err).toContain("stdio server ready");
+  });
+});
+
 describe("MCP stdout purity", () => {
   it("every stdout byte participates in valid JSON-RPC frames (zero garbage)", () => {
     // The afterAll hook moves the unparsed tail into stdoutGarbageBytes; any
