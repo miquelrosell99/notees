@@ -14,3 +14,9 @@ notes) so the root file stays lean. These are **internal**: the house rule
   rollback · database migrations · backups · monitoring · incident response ·
   maintenance). References the external `deployment-runbook` skill (GitHub
   link in the SKILL.md when not installed locally).
+- [skills/notees-cli-operations/](skills/notees-cli-operations/SKILL.md) —
+  project skill for cutting/packaging the CLI (`cli-v*` tags, the release
+  bundle, install.sh + `notees update`).
+- [skills/notees-flutter-operations/](skills/notees-flutter-operations/SKILL.md) —
+  project skill for cutting/packaging the Flutter client (`flutter-v*` tags,
+  the release APK pipeline, the Linux PKGBUILD).

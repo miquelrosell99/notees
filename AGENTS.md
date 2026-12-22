@@ -29,16 +29,21 @@ AGENTS.md
     │      ├── Flutter client        → references/flutter-client.md
     │      └── CLI client            → references/cli-client.md
     │
-    └── notees-operations    (project skill — .agents/skills/notees-operations/)
-           ├── deployment             → references/deployment.md
-           ├── health checks          → references/health-checks.md
-           ├── logs                   → references/logs.md
-           ├── rollback               → references/rollback.md
-           ├── database migrations    → references/database-migrations.md
-           ├── backups                → references/backups.md
-           ├── monitoring             → references/monitoring.md
-           ├── incident response      → references/incident-response.md
-           └── maintenance            → references/maintenance.md
+    ├── notees-operations    (project skill — .agents/skills/notees-operations/)
+    │      ├── deployment             → references/deployment.md
+    │      ├── health checks          → references/health-checks.md
+    │      ├── logs                   → references/logs.md
+    │      ├── rollback               → references/rollback.md
+    │      ├── database migrations    → references/database-migrations.md
+    │      ├── backups                → references/backups.md
+    │      ├── monitoring             → references/monitoring.md
+    │      ├── incident response      → references/incident-response.md
+    │      └── maintenance            → references/maintenance.md
+    │
+    ├── notees-cli-operations     (project skill — .agents/skills/notees-cli-operations/)
+    │      └── releases & packaging → references/releases.md
+    └── notees-flutter-operations (project skill — .agents/skills/notees-flutter-operations/)
+           └── releases & packaging → references/releases.md
 ```
 
 - **Any code, model, wire, applier, fixture, sync, web-client, or client-facing core change → invoke the `notees-development`

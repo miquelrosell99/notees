@@ -214,7 +214,7 @@ AGENTS.md
     │
     ├── notees-development   (root project skill — ../../.agents/skills/notees-development/)
     │      └── Flutter client workflow → references/flutter-client.md
-    └── notees-flutter-operations    (project skill — .agents/skills/notees-flutter-operations/)
+    └── notees-flutter-operations    (root project skill — ../../.agents/skills/notees-flutter-operations/)
            └── releases & packaging → references/releases.md
 ```
 

@@ -34,7 +34,7 @@ AGENTS.md
     │
     ├── notees-development        (root project skill — ../../.agents/skills/notees-development/)
     │      └── CLI client workflow → references/cli-client.md
-    └── notees-cli-operations     (project skill — .agents/skills/notees-cli-operations/)
+    └── notees-cli-operations     (root project skill — ../../.agents/skills/notees-cli-operations/)
            └── releases & packaging → references/releases.md
 ```
 
