@@ -4,11 +4,7 @@ import { uuidv7 } from "uuidv7";
 import type { SqlJsStatic } from "sql.js";
 import sqlWasmUrl from "sql.js/dist/sql-wasm.wasm?url";
 
-import {
-  createSharedSpaceMirrorState,
-  planSharedSpaceMirror,
-  type SharedSpaceMirrorConfig,
-} from "@notees/domain";
+import { createSharedSpaceMirrorState, planSharedSpaceMirror, type SharedSpaceMirrorConfig } from "@notees/sync";
 import {
   b64uDecode,
   b64uEncode,

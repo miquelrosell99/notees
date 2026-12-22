@@ -1,4 +1,4 @@
-import type { SharedSpaceMirrorSupportIds, SharedSpacePropertyValueType } from "@notees/domain";
+import type { SharedSpaceMirrorSupportIds, SharedSpacePropertyValueType } from "@notees/sync";
 import type { OpPayload } from "@notees/protocol";
 import type {
   SharedSpaceMirrorBootstrapNode,

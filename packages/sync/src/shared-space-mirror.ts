@@ -12,7 +12,7 @@ import {
   type TextElementId,
 } from "@notees/protocol";
 
-import { SEED_REPLICA_ID } from "./text-crdt.js";
+import { SEED_REPLICA_ID } from "@notees/domain";
 
 export type SharedSpaceMirrorDirection = "source-to-shared" | "shared-to-source";
 export type SharedSpaceReferenceKind = "node" | "class" | "propertySchema" | "collection" | "asset";

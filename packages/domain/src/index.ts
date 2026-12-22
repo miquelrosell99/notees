@@ -14,7 +14,6 @@ export * from "./sources/index.js";
 export * from "./display-template.js";
 export * from "./system-seed-envelopes.js";
 export * from "./seed-sweep.js";
-export * from "./shared-space-mirror.js";
 export * from "./text-crdt.js";
 export * from "./rich-text/ast.js";
 export * from "./rich-text/links.js";

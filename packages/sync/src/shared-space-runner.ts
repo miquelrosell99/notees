@@ -7,7 +7,7 @@ import {
   type SharedSpacePropertyValueType,
   type SharedSpaceMirrorState,
   type SharedSpaceMirrorSupportIds,
-} from "@notees/domain";
+} from "./shared-space-mirror.js";
 import type { Envelope } from "@notees/protocol";
 
 import {

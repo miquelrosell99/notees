@@ -8,7 +8,7 @@ import type {
   SharedSpaceMirrorMode,
   SharedSpaceMirrorScope,
 } from "@notees/sync";
-import type { SharedSpacePropertyValueType } from "@notees/domain";
+import type { SharedSpacePropertyValueType } from "@notees/sync";
 import type { Envelope, OpPayload } from "@notees/protocol";
 import type { NodeRow } from "@notees/store";
 

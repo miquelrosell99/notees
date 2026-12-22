@@ -907,7 +907,7 @@ describe("scripts/export-outbox-to-local-op-log.mjs downgrade bridge CLI", () =>
     ]);
     outboxDb.close();
 
-    const scriptPath = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "scripts", "export-outbox-to-local-op-log.mjs");
+    const scriptPath = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "scripts", "migrations", "export-outbox-to-local-op-log.mjs");
     const runScript = (args: string[]) =>
       spawnSync(process.execPath, [scriptPath, ...args], { encoding: "utf8", timeout: 30_000 });
 

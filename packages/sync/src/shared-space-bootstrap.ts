@@ -3,7 +3,7 @@ import {
   planSourceToSharedSpace,
   type SharedSpaceMirrorConfig,
   type SharedSpaceMirrorState,
-} from "@notees/domain";
+} from "./shared-space-mirror.js";
 import type { Envelope, OpPayload } from "@notees/protocol";
 
 export type SharedSpaceMirrorBootstrapNodeOperation =

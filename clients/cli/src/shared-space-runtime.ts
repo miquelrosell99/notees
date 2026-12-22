@@ -1,13 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import {
-  createSharedSpaceMirrorState,
-  planSharedSpaceMirror,
-  SharedSpaceMirrorError,
-  type SharedSpaceMirrorConfig,
-  type SharedSpaceMirrorDirection,
-} from "@notees/domain";
+import { createSharedSpaceMirrorState, planSharedSpaceMirror, SharedSpaceMirrorError, type SharedSpaceMirrorConfig, type SharedSpaceMirrorDirection } from "@notees/sync";
 import { b64uDecode, b64uEncode, generateWorkspaceKey, newEnvelope, wrapWorkspaceKey, type Envelope } from "@notees/protocol";
 import {
   SharedSpaceMirrorRunner,

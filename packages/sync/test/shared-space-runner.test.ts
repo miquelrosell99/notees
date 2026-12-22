@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { SharedSpaceMirrorConfig } from "@notees/domain";
+import type { SharedSpaceMirrorConfig } from "@notees/sync";
 import {
   importWorkspaceKey,
   newEnvelope,
