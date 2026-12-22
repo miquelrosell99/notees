@@ -1143,3 +1143,24 @@ overlay/widget behavior still needs an Android device pass.
   is clean and all 1,945 Flutter tests pass.
 - Batch/zip, PDF, and broader import/export remain open in the parity
   register.
+
+## PDF export continuation
+
+- PDF joins the Export sheet with Notes, Essay, and Academic two-column
+  layouts plus A4/Letter pages. Real multi-page output embeds Gentium and MDI
+  fonts, rich spans/icons, property rows and vector checkboxes, class pills,
+  nested inline content, numbered child-page outlines, and decrypted images
+  with placeholders for misses. The shared web font files ride a tracked
+  symlink rather than duplicated binaries.
+- Three real-render regressions exercise every theme and embedded assets; a
+  real-database service regression covers image resolution and file metadata.
+  Poppler confirms a Letter document with the expected title and body text.
+- `PdfDocumentPreview` rasterizes the actual PDF into visible page images with
+  loading/error/stale-update handling. The strict Xvfb walk selects Academic
+  and Letter, reviews exact 390x844, 768x1024, and 1440x900 captures, validates
+  shared `%PDF-` bytes and direct native rasterization, then repeats DOCX,
+  LaTeX, and JSON with `stepFailed=false`. Reviewed
+  `captures/after-pdf-final-preview/27-export-pdf{,-tablet,-wide}.png` show the
+  actual preview content without settled wide-mode bars. Share assertions wait
+  for real file events rather than fixed plugin-initialization delays.
+- Batch/zip and broader import/export remain open in the parity register.

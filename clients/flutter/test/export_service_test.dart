@@ -55,6 +55,7 @@ void main() {
   sqfliteFfiInit();
 
   late AppDatabase database;
+  late NodeCacheRepository cache;
   late ExportService service;
 
   setUp(() async {
@@ -64,7 +65,7 @@ void main() {
     );
     database = AppDatabase.fromDatabase(ffiDb);
     await database.initializeSchema();
-    final cache = NodeCacheRepository(database);
+    cache = NodeCacheRepository(database);
     service = ExportService(cache);
     await cache.upsert(node(classId, 'Research class', isClass: true));
     await cache.upsert(
@@ -242,6 +243,34 @@ void main() {
     expect(exported.text, contains('<h2>Pages</h2>'));
     expect(exported.text, isNot(contains('<p>Carrier body</p>')));
     expect(exported.text, isNot(contains('<a href="javascript:')));
+  });
+
+  test('exports a real PDF with resolved image assets', () async {
+    final requested = <String>[];
+    final pdfService = ExportService(
+      cache,
+      assetBytes: (id) async {
+        requested.add(id);
+        return base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        );
+      },
+    );
+    final exported = await pdfService.exportPdf(
+      rootId,
+      options: const ExportOptions(
+        includeEmbedded: true,
+        showTypeLabels: true,
+        layout: 'academic',
+        pageFormat: 'letter',
+      ),
+    );
+    expect(exported.filename, endsWith('.pdf'));
+    expect(exported.mimeType, 'application/pdf');
+    expect(exported.text, isEmpty);
+    expect(exported.bytes.sublist(0, 5), [0x25, 0x50, 0x44, 0x46, 0x2d]);
+    expect(exported.bytes.length, greaterThan(1000));
+    expect(requested, [assetId]);
   });
 
   test('exports the resolved document as a structural Word package', () async {

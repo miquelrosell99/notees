@@ -33,14 +33,16 @@ The workspace switcher's Export entry opens a small dialog: optional "Include as
 ## Flutter document and archive export
 
 The Flutter editor's page-options menu includes **Export**. A native sheet
-selects Markdown, HTML, Word (.docx), LaTeX, or JSON archive. Markdown, HTML,
-Word, and LaTeX expose child-page, embed, empty-property, and class-label
-options. Word and LaTeX also offer Notes, Essay, and Academic layouts; LaTeX's
-Academic layout uses two columns. The live text preview is the exact text
-copied or shared. **Copy** uses the clipboard; **Share file** sends the real
-document through the operating system's share sheet. Word is a binary OOXML
-package, so its sheet explains that text preview is unavailable and replaces
-the preview/copy controls with file-delivery guidance.
+selects Markdown, HTML, PDF, Word (.docx), LaTeX, or JSON archive. Markdown,
+HTML, PDF, Word, and LaTeX expose child-page, embed, empty-property, and
+class-label options. PDF, Word, and LaTeX also offer Notes, Essay, and Academic
+layouts; PDF and LaTeX use two columns for Academic. PDF adds A4/Letter page
+sizes. The live text preview is the exact text copied or shared. **Copy** uses
+the clipboard; **Share file** sends the real document through the operating
+system's share sheet. PDF previews rasterize the actual generated pages. Word
+is a binary OOXML package, so its sheet explains that text preview is
+unavailable and replaces the preview/copy controls with file-delivery
+guidance.
 
 Markdown and HTML use one resolved document projection over fresh local reads:
 inline blocks and child pages in structural order, effective properties and
@@ -50,6 +52,13 @@ blocks render in their property row instead of duplicating in the body.
 Markdown uses YAML frontmatter, nested bullets, child-page sections, escaping,
 and thematic breaks between subtrees. HTML is one standalone, print-friendly
 document with inlined styling and no external resources.
+
+PDF renders one real multi-page document with the bundled Gentium and MDI
+fonts, rich inline marks and icons, properties and class pills, nested inline
+blocks, child-page outlines, and decrypted images with bordered placeholders
+for misses. Notes uses the app's paper/bullet styling, Essay uses generous
+single-column serif typesetting, and Academic uses two body columns and
+numbered child-page headings. The preview and shared file use the same bytes.
 
 Word writes a structured OOXML package with native bold, italic, strike,
 highlight, and monospace runs; plain-text links; a borderless property table;
@@ -68,4 +77,4 @@ JSON archive writes one versioned `notees-json-archive` document with raw
 `contentAst`, class memberships, typed property values and metadata, ordered
 children, wire node fields, and mention/embed/class/typed-link/asset/property
 edges. Its subtree includes embedded blocks and every direct child id. Asset
-bytes and batch/zip delivery, PDF, and broader imports remain separate slices.
+bytes and batch/zip delivery and broader imports remain separate slices.

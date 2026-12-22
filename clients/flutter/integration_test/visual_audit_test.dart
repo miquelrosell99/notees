@@ -34,6 +34,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart' as share_plus;
 import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
@@ -1937,13 +1938,60 @@ Future<void> main() async {
             alignment: 0.15,
           );
           await tester.tap(find.byKey(const ValueKey('export-share')));
-          await tester.pump(const Duration(milliseconds: 500));
-          expect(sharePlatform.params, hasLength(1));
+          await waitUntil(
+            tester,
+            () => sharePlatform.params.length == 1,
+            waitingFor: 'the HTML native share',
+          );
           final shared = sharePlatform.params.single;
           expect(shared.fileNameOverrides?.single, endsWith('.html'));
           final bytes = await File(shared.files!.single.path).readAsString();
           expect(bytes, preview);
           expect(bytes, contains('<h1>Inbox</h1>'));
+          await Scrollable.ensureVisible(
+            tester.element(find.byKey(const ValueKey('export-format'))),
+            alignment: 0.1,
+          );
+          await tester.tap(find.byKey(const ValueKey('export-format')));
+          await tester.pump(const Duration(milliseconds: 250));
+          await tester.tap(find.text('PDF').last);
+          await tester.pump(const Duration(milliseconds: 450));
+          await tester.tap(find.byKey(const ValueKey('export-layout')));
+          await tester.pump(const Duration(milliseconds: 250));
+          await tester.tap(find.text('Academic (two columns)').last);
+          await tester.pump(const Duration(milliseconds: 450));
+          await tester.tap(find.byKey(const ValueKey('export-page-format')));
+          await tester.pump(const Duration(milliseconds: 250));
+          await tester.tap(find.text('Letter').last);
+          await tester.pump(const Duration(milliseconds: 2500));
+          await captureAt('27-export-pdf', '390x844');
+          await captureAt('27-export-pdf-tablet', '768x1024');
+          await captureAt('27-export-pdf-wide', '1440x900');
+          expect(find.byKey(const ValueKey('export-pdf-preview')), findsOneWidget);
+          expect(find.text('Copy'), findsNothing);
+          await Scrollable.ensureVisible(
+            tester.element(find.byKey(const ValueKey('export-share'))),
+            alignment: 0.15,
+          );
+          await tester.tap(find.byKey(const ValueKey('export-share')));
+          await waitUntil(
+            tester,
+            () => sharePlatform.params.length == 2,
+            waitingFor: 'the PDF native share',
+          );
+          final sharedPdf = sharePlatform.params.last;
+          expect(sharedPdf.fileNameOverrides?.single, endsWith('.pdf'));
+          final pdfBytes = await File(
+            sharedPdf.files!.single.path,
+          ).readAsBytes();
+          expect(utf8.decode(pdfBytes.sublist(0, 5)), '%PDF-');
+          expect(pdfBytes.length, greaterThan(1000));
+          final raster = await Printing.raster(pdfBytes).first;
+          final rasterPng = await raster.toPng();
+          expect(rasterPng.length, greaterThan(1000));
+          await File(
+            '/tmp/notees-pdf-native-raster.png',
+          ).writeAsBytes(rasterPng, flush: true);
           await Scrollable.ensureVisible(
             tester.element(find.byKey(const ValueKey('export-format'))),
             alignment: 0.1,
@@ -1967,8 +2015,11 @@ Future<void> main() async {
             alignment: 0.15,
           );
           await tester.tap(find.byKey(const ValueKey('export-share')));
-          await tester.pump(const Duration(milliseconds: 500));
-          expect(sharePlatform.params, hasLength(2));
+          await waitUntil(
+            tester,
+            () => sharePlatform.params.length == 3,
+            waitingFor: 'the DOCX native share',
+          );
           final sharedDocx = sharePlatform.params.last;
           expect(sharedDocx.fileNameOverrides?.single, endsWith('.docx'));
           final docxBytes = await File(
@@ -2011,8 +2062,11 @@ Future<void> main() async {
             alignment: 0.15,
           );
           await tester.tap(find.byKey(const ValueKey('export-share')));
-          await tester.pump(const Duration(milliseconds: 500));
-          expect(sharePlatform.params, hasLength(3));
+          await waitUntil(
+            tester,
+            () => sharePlatform.params.length == 4,
+            waitingFor: 'the LaTeX native share',
+          );
           final sharedLatex = sharePlatform.params.last;
           expect(sharedLatex.fileNameOverrides?.single, endsWith('.tex'));
           final latexBytes = await File(
@@ -2041,8 +2095,11 @@ Future<void> main() async {
             alignment: 0.15,
           );
           await tester.tap(find.byKey(const ValueKey('export-share')));
-          await tester.pump(const Duration(milliseconds: 500));
-          expect(sharePlatform.params, hasLength(4));
+          await waitUntil(
+            tester,
+            () => sharePlatform.params.length == 5,
+            waitingFor: 'the JSON native share',
+          );
           final sharedJson = sharePlatform.params.last;
           expect(sharedJson.fileNameOverrides?.single, endsWith('.json'));
           final archiveBytes = await File(

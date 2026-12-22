@@ -9,12 +9,14 @@ import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart' as share_plus;
 
+import '../../../data/repositories/asset_repository.dart';
 import '../../../data/repositories/node_cache_repository.dart';
 import '../../../domain/services/export_document.dart';
 import '../../../domain/services/export_service.dart';
 import '../../../shared/widgets/bottom_sheet_drag_handle.dart';
 import '../../../shared/widgets/fleet_card.dart';
 import '../../auth/providers/auth_provider.dart';
+import 'pdf_document_preview.dart';
 
 class ExportBottomSheet extends StatefulWidget {
   const ExportBottomSheet({
@@ -56,18 +58,26 @@ class ExportBottomSheet extends StatefulWidget {
 
 class _ExportBottomSheetState extends State<ExportBottomSheet> {
   final _previewController = TextEditingController();
-  late final ExportService _service =
-      widget.service ??
-      ExportService(
-        NodeCacheRepository(context.read<AuthProvider>().syncService!.database),
-      );
+  late final ExportService _service = widget.service ?? _createService();
+
+  ExportService _createService() {
+    final sync = context.read<AuthProvider>().syncService!;
+    final assets = AssetRepository(dio: sync.dio, syncService: sync);
+    return ExportService(
+      NodeCacheRepository(sync.database),
+      assetBytes: assets.downloadBytes,
+    );
+  }
+
   Timer? _previewTimer;
+  Uint8List? _previewBytes;
   var _format = 'markdown';
   var _includeChildPages = true;
   var _includeEmbedded = false;
   var _hideEmptyProperties = true;
   var _showTypeLabels = false;
   var _layout = 'notes';
+  var _pageFormat = 'a4';
   var _loading = true;
   var _exporting = false;
   String? _error;
@@ -90,9 +100,15 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
     hideEmptyProperties: _hideEmptyProperties,
     showTypeLabels: _showTypeLabels,
     layout: _layout,
+    pageFormat: _pageFormat,
   );
 
   Future<ExportedDocument> _exportSelected() => switch (_format) {
+    'pdf' => _service.exportPdf(
+      widget.nodeUuid,
+      options: _options,
+      includeChildPages: _includeChildPages,
+    ),
     'docx' => _service.exportDocx(
       widget.nodeUuid,
       options: _options,
@@ -126,11 +142,13 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
   }
 
   Future<void> _loadPreview() async {
+    final format = _format;
     try {
       final exported = await _exportSelected();
-      if (!mounted) return;
+      if (!mounted || format != _format) return;
       _previewController.text = exported.text;
       setState(() {
+        if (format == 'pdf') _previewBytes = exported.binaryBytes;
         _loading = false;
         _error = null;
       });
@@ -219,6 +237,7 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
               items: const [
                 DropdownMenuItem(value: 'markdown', child: Text('Markdown')),
                 DropdownMenuItem(value: 'html', child: Text('HTML')),
+                DropdownMenuItem(value: 'pdf', child: Text('PDF')),
                 DropdownMenuItem(value: 'docx', child: Text('Word (.docx)')),
                 DropdownMenuItem(value: 'latex', child: Text('LaTeX')),
                 DropdownMenuItem(value: 'json', child: Text('JSON archive')),
@@ -230,7 +249,9 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
                       _schedulePreview();
                     },
             ),
-            if (_format == 'latex' || _format == 'docx') ...[
+            if (_format == 'pdf' ||
+                _format == 'latex' ||
+                _format == 'docx') ...[
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 key: const ValueKey('export-layout'),
@@ -242,9 +263,7 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
                   DropdownMenuItem(
                     value: 'academic',
                     child: Text(
-                      _format == 'latex'
-                          ? 'Academic (two columns)'
-                          : 'Academic',
+                      _format == 'docx' ? 'Academic' : 'Academic (two columns)',
                     ),
                   ),
                 ],
@@ -252,6 +271,24 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
                     ? null
                     : (value) {
                         setState(() => _layout = value ?? 'notes');
+                        _schedulePreview();
+                      },
+              ),
+            ],
+            if (_format == 'pdf') ...[
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                key: const ValueKey('export-page-format'),
+                initialValue: _pageFormat,
+                decoration: const InputDecoration(labelText: 'Page size'),
+                items: const [
+                  DropdownMenuItem(value: 'a4', child: Text('A4')),
+                  DropdownMenuItem(value: 'letter', child: Text('Letter')),
+                ],
+                onChanged: _exporting
+                    ? null
+                    : (value) {
+                        setState(() => _pageFormat = value ?? 'a4');
                         _schedulePreview();
                       },
               ),
@@ -311,10 +348,11 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
             const SizedBox(height: 16),
             Row(
               children: [
-                Text(
-                  _format == 'docx' ? 'Word document' : 'Preview',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
+                Text(switch (_format) {
+                  'docx' => 'Word document',
+                  'pdf' => 'PDF preview',
+                  _ => 'Preview',
+                }, style: Theme.of(context).textTheme.titleSmall),
                 const Spacer(),
                 if (_loading)
                   const SizedBox(
@@ -331,6 +369,17 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
                   padding: EdgeInsets.all(16),
                   child: Text(
                     'Word documents are binary packages, so a text preview is not available. Share the file to open it in a compatible editor.',
+                  ),
+                ),
+              )
+            else if (_format == 'pdf')
+              SizedBox(
+                height: 420,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: PdfDocumentPreview(
+                    key: const ValueKey('export-pdf-preview'),
+                    bytes: _previewBytes,
                   ),
                 ),
               )
@@ -369,7 +418,7 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
             const SizedBox(height: 16),
             Row(
               children: [
-                if (_format != 'docx') ...[
+                if (_format != 'docx' && _format != 'pdf') ...[
                   Expanded(
                     child: OutlinedButton.icon(
                       onPressed: _previewController.text.isEmpty ? null : _copy,

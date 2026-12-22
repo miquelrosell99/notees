@@ -335,5 +335,5 @@ Uint8List renderExportDocumentToDocx(
   add('word/styles.xml', _styles(options));
   add('word/numbering.xml', _numbering());
   add('word/_rels/document.xml.rels', _documentRelationships);
-  return Uint8List.fromList(ZipEncoder().encode(archive));
+  return Uint8List.fromList(ZipEncoder().encode(archive)!);
 }

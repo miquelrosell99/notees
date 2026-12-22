@@ -11,6 +11,7 @@ import 'export_html.dart';
 import 'export_json_archive.dart';
 import 'export_latex.dart';
 import 'export_markdown.dart';
+import 'export_pdf.dart';
 
 class ExportedDocument {
   const ExportedDocument({
@@ -45,9 +46,10 @@ class ExportReadSurface {
 }
 
 class ExportService {
-  ExportService(this._cache);
+  ExportService(this._cache, {this.assetBytes});
 
   final NodeCacheRepository _cache;
+  final Future<Uint8List> Function(String id)? assetBytes;
 
   Future<ExportedDocument> exportMarkdown(
     String rootId, {
@@ -87,6 +89,44 @@ class ExportService {
       text: content,
       filename: _exportFilename(title, rootId, 'html'),
       mimeType: 'text/html',
+    );
+  }
+
+  Future<ExportedDocument> exportPdf(
+    String rootId, {
+    ExportOptions options = const ExportOptions(),
+    bool includeChildPages = true,
+  }) async {
+    final surface = await _gatherSurface([rootId], options.includeEmbedded);
+    final root = _toExportNode(surface, rootId);
+    if (root == null) throw StateError('exportPdf: node not found');
+    final document = buildExportDocument(
+      root,
+      _makeContext(surface, options, includeChildPages),
+      options,
+    );
+    final assets = <String, Uint8List>{};
+    final resolver = assetBytes;
+    if (resolver != null) {
+      for (final id in document.assetRefs) {
+        try {
+          assets[id] = await resolver(id);
+        } catch (_) {
+          // A missing image uses the PDF placeholder.
+        }
+      }
+    }
+    final content = await renderExportDocumentToPdf(
+      document,
+      options,
+      assetBytes: assets,
+    );
+    final title = root.name?.trim() ?? '';
+    return ExportedDocument(
+      text: '',
+      binaryBytes: content,
+      filename: _exportFilename(title, rootId, 'pdf'),
+      mimeType: 'application/pdf',
     );
   }
 
@@ -350,6 +390,8 @@ class ExportService {
         ];
       },
       nodeOf: (id) => _toExportNode(surface, id),
+      colorOf: (id) => surface.nodes[id]?.color,
+      iconOf: (id) => surface.nodes[id]?.icon,
     );
   }
 
