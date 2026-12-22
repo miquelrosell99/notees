@@ -83,3 +83,19 @@ jobs:
         run: node --test scripts/check-brand-assets.test.mjs
       - name: Brand asset drift
         run: node scripts/check-brand-assets.mjs
+
+  # Web module-boundary gate: features/* are grouped into bounded contexts
+  # (records/outliner/calendar/sources/sharing/shell); cross-context edges
+  # beyond the measured baseline fail (ratchet — new coupling needs a
+  # deliberate map amendment). Dependency-free; no pnpm install.
+  web-module-boundaries:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Gate self-tests
+        run: node --test scripts/check-web-module-boundaries.test.mjs
+      - name: Web module boundaries
+        run: node scripts/check-web-module-boundaries.mjs
