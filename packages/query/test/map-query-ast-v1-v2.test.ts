@@ -1,5 +1,5 @@
 /**
- * The pure v1→v2 query-AST mapping (`packages/protocol/src/map-query-ast-v1-v2.ts`).
+ * The pure v1→v2 query-AST mapping (`packages/query/src/map-query-ast-v1-v2.ts`).
  *
  * Table-driven over EVERY v1 condition variant (the former 64-type flat
  * union — 63 concrete members, `name` is the identity map): each must land
@@ -7,6 +7,11 @@
  * validate against the BUILT v2 `queryAstSchema` (protocol dist — dev-
  * condition exports law), `not` wrappers and nested query trees must be
  * preserved, and garbage must fail loud with the offending path.
+ *
+ * The mapper itself is exercised through THIS package's BUILT dist (same
+ * dev-condition exports law — the suite fails if the published surface
+ * drops or renames the symbols), while the v2 schema stays pinned to
+ * protocol's BUILT dist.
  */
 
 import { describe, expect, it } from "vitest";
@@ -14,9 +19,9 @@ import { describe, expect, it } from "vitest";
 import {
   isQueryAstV1,
   mapQueryAstV1ToV2,
-  queryAstSchema,
   QueryAstV1MapError,
 } from "../dist/index.js";
+import { queryAstSchema } from "../../protocol/dist/index.js";
 
 const ID_A = "11111111-1111-4111-8111-111111111111";
 const ID_B = "22222222-2222-4222-8222-222222222222";

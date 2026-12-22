@@ -18,6 +18,8 @@
  */
 
 import {
+  isQueryAstV1,
+  mapQueryAstV1ToV2,
   parseQueryLanguage,
   type Child,
   type Group,
@@ -27,10 +29,6 @@ import {
 
 import type { WorkerClient } from "@/core/worker-client.js";
 import type { WorkspaceClient } from "@/core/workspace-client/index.js";
-import {
-  isQueryAstV1,
-  mapQueryAstV1ToV2,
-} from "@notees/protocol";
 
 export interface GraphColorGroup {
   id: string;
