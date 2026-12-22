@@ -409,6 +409,50 @@ Future<void> main() async {
       await capture('01-home');
     });
 
+    if (env['NOTEES_AUDIT_CALENDAR_ONLY'] == '1') {
+      await step('occurrence calendar surfaces', () async {
+        Future<void> captureAt(String name, String size) async {
+          await pause('$name-resize', size: size);
+          await tester.pump(const Duration(milliseconds: 600));
+          await pause(name, size: size);
+          await capture(name);
+        }
+
+        GoRouter.of(shellContext(tester)).push(Routes.calendar);
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Month')),
+          waitingFor: 'the occurrence calendar',
+        );
+        await captureAt('32-calendar-month', '390x844');
+        await captureAt('32-calendar-month-tablet', '768x1024');
+        await captureAt('32-calendar-month-wide', '1440x900');
+        await tester.tap(find.text('Week'));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Weekly sync with Sam')),
+          waitingFor: 'the week occurrence view',
+        );
+        await captureAt('32-calendar-week', '390x844');
+        await tester.tap(find.text('Day'));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Weekly sync with Sam')),
+          waitingFor: 'the day occurrence view',
+        );
+        await captureAt('32-calendar-day', '390x844');
+        await tester.tap(find.text('Year'));
+        await tester.pump(const Duration(milliseconds: 500));
+        await captureAt('32-calendar-year', '390x844');
+      });
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the calendar walk must complete every step',
+      );
+      return;
+    }
+
     if (env['NOTEES_AUDIT_MARKDOWN_IMPORT_ONLY'] == '1') {
       await step('Markdown file import', () async {
         final previousPicker = FileSelectorPlatform.instance;
@@ -6620,13 +6664,12 @@ Future<void> _seedAuditData(AuthProvider auth) async {
       payload: OperationPayloads.propertySet(
         objectId: todayMeeting,
         propertySchemaId: SystemPropertyUuids.eventDate,
-        value: DateTime(
-          todayDate.year,
-          todayDate.month,
-          todayDate.day,
-          10,
-          30,
-        ).toIso8601String(),
+        value: {
+          'nodeId': dayUuidFromIsoDate(
+            DateFormat('yyyy-MM-dd').format(todayDate),
+          ),
+          'time': '10:30',
+        },
       ),
       affectedNodeIds: [todayMeeting],
     );

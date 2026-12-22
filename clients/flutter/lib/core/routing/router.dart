@@ -9,6 +9,7 @@ import '../../domain/models/search_filters.dart';
 import '../../domain/models/source_entry.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/cards/screens/cards_screen.dart';
+import '../../features/calendar/screens/occurrence_calendar_screen.dart';
 import '../../features/assets/screens/assets_screen.dart';
 import '../../features/cards/screens/review_session_screen.dart';
 import '../../features/contacts/screens/contacts_screen.dart';
@@ -47,6 +48,7 @@ abstract class Routes {
   static const assets = '/assets';
   static const cards = '/cards';
   static const cardsReview = '/cards/review';
+  static const calendar = '/calendar';
   static const contacts = '/contacts';
   static const editor = '/editor';
   static const graph = '/graph';
@@ -343,6 +345,14 @@ GoRouter createRouter({required AuthProvider authProvider}) {
             ),
           );
         },
+      ),
+      GoRoute(
+        path: Routes.calendar,
+        pageBuilder: (context, state) => _pushTransitionPage(
+          key: state.pageKey,
+          child: const OccurrenceCalendarScreen(),
+          contentWidth: 1200,
+        ),
       ),
       GoRoute(
         path: Routes.journals,

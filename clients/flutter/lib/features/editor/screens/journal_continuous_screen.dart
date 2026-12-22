@@ -34,7 +34,8 @@ class JournalContinuousScreen extends StatefulWidget {
   const JournalContinuousScreen({super.key});
 
   @override
-  State<JournalContinuousScreen> createState() => _JournalContinuousScreenState();
+  State<JournalContinuousScreen> createState() =>
+      _JournalContinuousScreenState();
 }
 
 class _JournalContinuousScreenState extends State<JournalContinuousScreen> {
@@ -55,7 +56,10 @@ class _JournalContinuousScreenState extends State<JournalContinuousScreen> {
 
     setState(() => _loading = true);
     try {
-      final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+      final repo = NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      );
       final journals = await repo.searchWithFilters(
         const SearchFilters(
           nodeType: SearchKind.journal,
@@ -86,7 +90,10 @@ class _JournalContinuousScreenState extends State<JournalContinuousScreen> {
 
     setState(() => _loading = true);
     try {
-      final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+      final repo = NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      );
       final journal = await repo.getOrCreateDailyJournal(DateTime.now());
       if (mounted) {
         context.push('${Routes.editor}/${journal.uuid}');
@@ -104,7 +111,10 @@ class _JournalContinuousScreenState extends State<JournalContinuousScreen> {
 
     setState(() => _loading = true);
     try {
-      final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+      final repo = NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      );
       final journal = await repo.getOrCreateDailyJournal(date);
       if (mounted) {
         context.push('${Routes.editor}/${journal.uuid}');
@@ -150,9 +160,8 @@ class _JournalContinuousScreenState extends State<JournalContinuousScreen> {
                     Expanded(
                       child: Text(
                         'Jump to journal',
-                        style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
+                        style: Theme.of(ctx).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
                       ),
                     ),
                     TextButton(
@@ -205,6 +214,11 @@ class _JournalContinuousScreenState extends State<JournalContinuousScreen> {
       appBar: AppBar(
         title: const Text('Journals'),
         actions: [
+          IconButton(
+            icon: Icon(MdiIcons.calendarMonth),
+            tooltip: 'Calendar',
+            onPressed: () => context.push(Routes.calendar),
+          ),
           IconButton(
             key: const ValueKey('journal-agenda'),
             icon: Icon(MdiIcons.viewAgendaOutline),
@@ -327,8 +341,9 @@ class _JournalDayCard extends StatelessWidget {
     // Revision-11 render cascade: the journal card body shows the inline
     // (present_as_main = 0) children; main children render as child pages
     // when the day page is zoomed, not in the card.
-    final children =
-        content.node.children.where((b) => b.isEmbedded != false).toList();
+    final children = content.node.children
+        .where((b) => b.isEmbedded != false)
+        .toList();
 
     return InkWell(
       onTap: () => onHeaderTap(content.node),
@@ -344,9 +359,8 @@ class _JournalDayCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     date,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+                    style: Theme.of(context).textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w600),
                   ),
                 ),
                 Icon(MdiIcons.chevronRight, color: colors.onSurfaceVariant),
@@ -358,9 +372,9 @@ class _JournalDayCard extends StatelessWidget {
                 child: Text(
                   'Nothing written yet.',
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: colors.onSurfaceVariant,
-                        fontStyle: FontStyle.italic,
-                      ),
+                    color: colors.onSurfaceVariant,
+                    fontStyle: FontStyle.italic,
+                  ),
                 ),
               )
             else
@@ -374,10 +388,10 @@ class _JournalDayCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(8),
                     child: AstRichText(
                       source: block.name,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                      onNodeLinkTap: (uuid) => context.push('${Routes.editor}/$uuid'),
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(color: colors.onSurfaceVariant),
+                      onNodeLinkTap: (uuid) =>
+                          context.push('${Routes.editor}/$uuid'),
                     ),
                   ),
                 );
@@ -388,4 +402,3 @@ class _JournalDayCard extends StatelessWidget {
     );
   }
 }
-

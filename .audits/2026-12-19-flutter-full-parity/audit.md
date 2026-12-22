@@ -130,7 +130,7 @@ overlay/widget behavior still needs an Android device pass.
 | Pivot/Gantt/local graph | Secondary collection modes | Workspace graph only | Open |
 | Sort/group/rank | Multi-sort/group-by/ranked board | Multi-level sorting, generic date-zoomed group-by, ranked board ordering/moves, synced column reorder, and non-blocking WIP limits shipped | Resolved in this branch |
 | Tasks | Buckets/projects/recurrence | Buckets/create/edit/reminders plus canonical RR5 Repeat editing, scoped occurrence moves/deletes, and occurrence-based reminders | Recurrence and day-context move/deletion shipped; advanced calendar remains |
-| Journal/calendar | Feed + day/week/month/year/agenda | Continuous journal + month picker + native 14-day occurrence Agenda | Agenda shipped; day/week/month/year surfaces open |
+| Journal/calendar | Feed + day/week/month/year/agenda | Continuous journal + month picker + native 14-day Agenda + deep-linked day/week/month/year occurrence calendar | Occurrence browsing shipped; hourly time-grid creation/drag interactions open |
 | Cards | Hub + review/session scheduling | Native hub + review | Shipped |
 | Sources | Full Zotero-style hub/resolver/settings | Native library + BibTeX/CSL-JSON import/export + shared identifier/PDF-link/PDF-file creation + duplicate merge + Literature Matrix + detail editing + settings + reading tracker | Hub, universal creation, merging, matrix, details, and settings shipped |
 | Contacts | Agent hub + inline channels + vCard | Native agent hub + create/channel editor + vCard import/export | Resolved in this branch |
@@ -1264,3 +1264,20 @@ overlay/widget behavior still needs an Android device pass.
   Reviewed `captures/after-shares-hub-final/31-shares-hub{,-tablet,-wide}.png`
   and `31-shares-activity.png` show all three kinds and the aggregated inbox
   without wide-mode bars.
+
+
+## Occurrence calendar continuation
+
+- `/calendar` and the Journal Calendar action now open native Day, Week,
+  Month, and Year surfaces over the existing RRULE/range projection. Today and
+  previous/next controls move the period. Day opens source events, Week groups
+  occurrence cards, Month drills into Day, and Year drills into Month.
+- Four regressions cover span navigation, month drill-down, error/retry,
+  completion, and point-time labels; the full 1,966-test Flutter suite is
+  green. The seeded fixture now uses the canonical day-node reference.
+  Compact phone titles and single point times avoid the truncation and
+  `10:30 – 10:30` duplication found in the first captures.
+- The strict real walk reviews 390x844, 768x1024, and 1440x900 month states,
+  then Week, Day, and Year with `stepFailed=false`. Reviewed
+  `captures/after-calendar-surfaces-polish/32-calendar-{month,week,day,year}.png`
+  show the real meeting without clipped chrome or occurrence duplication.

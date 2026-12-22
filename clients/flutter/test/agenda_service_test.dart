@@ -55,9 +55,7 @@ void main() {
       affectedNodeIds: [id],
     );
     final day = await repo.ensureDateChain(DateTime(2026));
-    final nextDay = await repo.ensureDateChain(
-      DateTime(2026, 1, 3),
-    );
+    final nextDay = await repo.ensureDateChain(DateTime(2026, 1, 3));
     await sync.setPropertyValue(
       objectId: id,
       propertySchemaId: SystemPropertyUuids.eventDate,
@@ -82,23 +80,30 @@ void main() {
     return id;
   }
 
-  test('RRULE occurrences expand on read with exclusions and completion', () async {
-    final id = await event(recurring: true);
-    final db = await database.database;
-    final before = (await db.query('relay_operations')).length;
-    final days = await service.load(
-      from: DateTime(2026),
-      to: DateTime(2026, 1, 3),
-    );
-    expect(days, hasLength(2));
-    expect(days[0].iso, '2026-01-01');
-    expect(days[0].occurrences.single.completed, isFalse);
-    expect(days[0].occurrences.single.time, '09:00');
-    expect(days[1].iso, '2026-01-02');
-    expect(days[1].occurrences.single.completed, isTrue);
-    expect(days.every((day) => day.occurrences.single.node.uuid == id), isTrue);
-    expect((await db.query('relay_operations')).length, before);
-  });
+  test(
+    'RRULE occurrences expand on read with exclusions and completion',
+    () async {
+      final id = await event(recurring: true);
+      final db = await database.database;
+      final before = (await db.query('relay_operations')).length;
+      final days = await service.load(
+        from: DateTime(2026),
+        to: DateTime(2026, 1, 3),
+      );
+      expect(days, hasLength(2));
+      expect(days[0].iso, '2026-01-01');
+      expect(days[0].occurrences.single.completed, isFalse);
+      expect(days[0].occurrences.single.time, '09:00');
+      expect(days[0].occurrences.single.endTime, isNull);
+      expect(days[1].iso, '2026-01-02');
+      expect(days[1].occurrences.single.completed, isTrue);
+      expect(
+        days.every((day) => day.occurrences.single.node.uuid == id),
+        isTrue,
+      );
+      expect((await db.query('relay_operations')).length, before);
+    },
+  );
 
   test('a timed range expands each covered day without recurrence', () async {
     await event(recurring: false, range: true);

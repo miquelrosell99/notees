@@ -86,7 +86,8 @@ class AgendaService {
         }
       } else {
         for (final iso in _plainDates(dateRow.value, fromIso, toIso)) {
-          final closed = node.isTask &&
+          final closed =
+              node.isTask &&
               node.properties[SystemPropertyUuids.taskStatus] is String &&
               TaskStatuses.closed.contains(
                 node.properties[SystemPropertyUuids.taskStatus],
@@ -139,9 +140,11 @@ class AgendaService {
     final last = endDate.isAfter(fromDate(toIso)) ? fromDate(toIso) : endDate;
     if (first.isAfter(last)) return const [];
     return [
-      for (var day = first;
-          !day.isAfter(last);
-          day = day.add(const Duration(days: 1)))
+      for (
+        var day = first;
+        !day.isAfter(last);
+        day = day.add(const Duration(days: 1))
+      )
         rr5.recurrenceIsoDate(day),
     ];
   }
@@ -154,7 +157,10 @@ class AgendaService {
         ? value['start'] as Map
         : !start && value['end'] is Map
         ? value['end'] as Map
-        : value;
+        : start
+        ? value
+        : null;
+    if (slot == null) return null;
     final time = slot['time'];
     return time is String && time.isNotEmpty ? time : null;
   }
