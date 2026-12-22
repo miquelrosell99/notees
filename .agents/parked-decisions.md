@@ -266,3 +266,4 @@ zero-knowledge) and client-side prevention is user-hostile.
 **Revival trigger:** only if mass-duplication incidents recur DESPITE the
 audit (i.e. junk accumulates faster than the owner audits) — and then the
 wire-signal design is the shape, not a window/actor heuristic.
+· **QueryAST ownership in `@notees/query` (protocol vNext)** — deferred from the ownership-boundaries restructure (2026-12-22): the v1→v2 mapper moved to `packages/query`, but the v2 AST itself stays canonical in `packages/protocol` because the content grammar's `query` token embeds `queryAstSchema`. Moving AST ownership to query requires extracting the `query` token from the grammar — a wire-visible, fixture-gated protocol vNext with the Flutter/CLI lockstep, scoped as its own proposal before cutting.
