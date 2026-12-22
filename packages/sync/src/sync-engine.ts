@@ -1194,8 +1194,9 @@ export class SyncEngine {
     this.pullInFlight = true;
     // A cursor-zero pull with no prior verified content is a full derived-store
     // rebuild even when no epoch reset requested it. Defer search/stats to the
-    // same bulk tail as explicit rebuilds; a snapshot restore abandons the
-    // window and keeps its established online tail behavior.
+    // same bulk tail as explicit rebuilds; when a snapshot restore adopts a new
+    // connection mid-window, pullInternal re-opens bulk on the new connection
+    // so the post-restore tail stays deferred too.
     const initialReplay = this.cursorSeq === 0 && this.verifiedSeq === 0 && !this.store.inBulk;
     if (initialReplay) this.store.beginBulk();
     try {
@@ -1300,6 +1301,7 @@ export class SyncEngine {
     // Snapshot shortcut: restore the sealed blob only when its upToSeq is
     // ahead of our seq cursor, then catch up from upToSeq (envelope-id dedupe
     // protects the overlap).
+    let reopenedBulkAfterRestore = false;
     const snapshotIsNewer =
       !ignoreSnapshot &&
       meta.hasSnapshot &&
@@ -1319,6 +1321,7 @@ export class SyncEngine {
       }
       if (bytes !== null) {
         const unpushedBefore = this.captureUnpushedIntent();
+        const bulkBeforeRestore = this.store.inBulk;
         this.restoreInProgress = true;
         let restored = true;
         try {
@@ -1351,6 +1354,14 @@ export class SyncEngine {
           // in maybeUploadSnapshot reads this.
           this.verifiedSeq = 0;
           this.persistState();
+          // adopt() swaps the SQLite connection and abandons any open bulk
+          // window. Re-open bulk on the new connection so a bulk rebuild's
+          // post-restore tail keeps deferred search/stats and whole-page
+          // transactions instead of falling back to online per-op indexing.
+          if (bulkBeforeRestore) {
+            this.store.beginBulk();
+            reopenedBulkAfterRestore = true;
+          }
         } else {
           this.reportPhase(
             "catching-up",
@@ -1555,7 +1566,10 @@ export class SyncEngine {
 
     // A checkpoint must never capture deferred search/stats tables or the
     // open-window marker. The outer pull's finally remains the error path.
-    if (options.endBulkBeforeSnapshotUpload === true) this.store.endBulk();
+    if (options.endBulkBeforeSnapshotUpload === true || reopenedBulkAfterRestore) {
+      this.store.endBulk();
+      reopenedBulkAfterRestore = false;
+    }
     this.callbacks.onPull?.(totalEnvelopes, changeInfo ?? { affectedNodeIds: [], structural: false });
     await this.maybeUploadSnapshot(meta, options.skipSnapshotUpload === true);
     const health = this.getProjectionHealth();
@@ -1655,13 +1669,13 @@ export class SyncEngine {
     // cost the server-side hydrate also pays): per-op node_stats/search
     // maintenance defers to one end-of-rebuild pass. The window survives
     // page-by-page applyMany calls (nesting is depth-counted); an internal
-    // snapshot restore abandons it (adopt clears the window) and the tail
-    // then applies online — correct either way.
+    // snapshot restore re-opens the window on its new connection and
+    // pullInternal closes it before snapshot upload.
     this.store.beginBulk();
     try {
       await this.pullInternal({ replayingHistory: true });
     } finally {
-      this.store.endBulk();
+      if (this.store.inBulk) this.store.endBulk();
     }
     const requeued = this.outbox.requeueParked();
     if (requeued > 0) this.callbacks.onParkedChanges?.(this.outbox.parkedCount());
@@ -2042,7 +2056,7 @@ export class SyncEngine {
     try {
       await this.pullInternal({ ignoreSnapshot: true });
     } finally {
-      this.store.endBulk();
+      if (this.store.inBulk) this.store.endBulk();
       this.pullInFlight = false;
     }
     if (this.verifiedSeq >= this.cursorSeq) {

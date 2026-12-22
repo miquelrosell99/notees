@@ -21,7 +21,7 @@
  */
 
 import type { ContentAst, Envelope, OpPayload, TextEdit, TextSplice, WorkspaceFeature } from "@notees/protocol";
-import { isFamilyFeature, managedClassIds } from "@notees/domain";
+import { isFamilyFeature, managedClassIds, SYSTEM_CLASS_UUIDS } from "@notees/domain";
 
 import { applyEnvelope, scrubTrashTombstones, validateEnvelope, type ChangeSummary } from "./appliers/index.js";
 import {
@@ -32,7 +32,7 @@ import {
   type CanonicalSnapshotManifest,
 } from "./canonical-snapshot.js";
 import { buildStoredTextMergeEdits, buildStoredTextSplice } from "./text-crdt-store.js";
-import type { SnapshotStreamSource, SqliteDB, StoreBackend } from "./db.js";
+import { inListChunks, type SnapshotStreamSource, type SqliteDB, type StoreBackend } from "./db.js";
 import { betterSqlite3Backend } from "./adapters/better-sqlite3.js";
 import { ALIAS_CHAIN_DEPTH_CAP } from "./edges.js";
 import { getEffectiveProperties, getPropertyRowShells, type EffectiveProperty } from "./effective.js";
@@ -73,6 +73,91 @@ import {
  * Store.open runs the total tail before serving reads.
  */
 const BULK_WINDOW_META_KEY = "notees:bulk_window_open";
+
+/**
+ * Primary-target NotFound miss: these appliers run requireNode(objectId) or
+ * getNodeRow(cardId) as their first database read and have no subtree-scope
+ * check when `keyId` is undefined. While that exact `node.id` is absent from
+ * `node`, re-running applyEnvelope is guaranteed to throw the identical
+ * NotFoundError before any other branch — so the drain may skip the retry
+ * without changing apply order, dispositions, or pending_dependency columns.
+ */
+interface ParkedDrainEntry {
+  envelopeId: string;
+  envelope: Envelope;
+  seq: number;
+  lastError: string | null;
+  missingTargetId: string | null;
+  targetNodeId: string | null;
+  skippedNow: boolean;
+  removed: boolean;
+}
+
+/**
+ * In-memory mirror of `pending_dependency` valid for ONE open transaction.
+ * Never escapes the transaction that created it: within a transaction every
+ * `pending_dependency` write goes through Store's park/drain statements, so
+ * the mirror is exact and avoids re-SELECTing and JSON.parsing every parked
+ * row after every cleanly applied envelope.
+ */
+interface DrainContext {
+  initialized: boolean;
+  entries: ParkedDrainEntry[];
+  byId: Map<string, ParkedDrainEntry>;
+  byTarget: Map<string, Set<ParkedDrainEntry>>;
+  absentTargetIds: Set<string>;
+  skippedCount: number;
+  needsCompact: boolean;
+  insertedCandidates: Set<string>;
+}
+
+function createDrainContext(): DrainContext {
+  return {
+    initialized: false,
+    entries: [],
+    byId: new Map(),
+    byTarget: new Map(),
+    absentTargetIds: new Set(),
+    skippedCount: 0,
+    needsCompact: false,
+    insertedCandidates: new Set(),
+  };
+}
+
+/**
+ * Every path that can INSERT a row into `node` (`object.create`'s objectId,
+ * `upsertClassNode`'s classId from class.create/class.update, and
+ * `ensureTaskFamilyRows`'s task class id from workspace.feature.set). Only
+ * present-turn changes of absent targets matter; deletes never invalidate
+ * an absence. Over-listing candidates is harmless — verification always
+ * re-reads `node` before unmarking an absent target.
+ */
+function noteNodeInsertCandidate(ctx: DrainContext, env: Envelope): void {
+  const p = env.payload as Record<string, unknown>;
+  if (env.opType === "object.create" && typeof p.objectId === "string") {
+    ctx.insertedCandidates.add(p.objectId);
+  } else if ((env.opType === "class.create" || env.opType === "class.update") && typeof p.classId === "string") {
+    ctx.insertedCandidates.add(p.classId);
+  } else if (env.opType === "workspace.feature.set") {
+    ctx.insertedCandidates.add(SYSTEM_CLASS_UUIDS.task);
+  }
+}
+
+function primaryTargetNodeIdOf(env: Envelope, missingTargetId: string | null): string | null {
+  if (env.keyId !== undefined || missingTargetId === null) return null;
+  const p = env.payload as Record<string, unknown>;
+  if (
+    env.opType === "object.update" ||
+    env.opType === "object.text.merge" ||
+    env.opType === "object.move"
+  ) {
+    return typeof p.objectId === "string" && p.objectId === missingTargetId ? p.objectId : null;
+  }
+  if (env.opType === "card.review") {
+    return typeof p.cardId === "string" && p.cardId === missingTargetId ? p.cardId : null;
+  }
+  return null;
+}
 
 export interface NodeRow {
   id: string;
@@ -1871,27 +1956,209 @@ export class Store {
       );
   }
 
-  /** Must run inside an open transaction. Returns applied (in apply order) and dispositions produced. */
+  private initDrainContext(ctx: DrainContext): void {
+    ctx.initialized = true;
+    ctx.insertedCandidates.clear();
+    const rows = this.db
+      .prepare(
+        "SELECT envelope_id, envelope_json, seq, missing_target_id, last_error FROM pending_dependency ORDER BY seq ASC, envelope_id ASC",
+      )
+      .all() as Array<{
+      envelope_id: string;
+      envelope_json: string;
+      seq: number;
+      missing_target_id: string | null;
+      last_error: string | null;
+    }>;
+    const candidateTargets = new Set<string>();
+    for (const row of rows) {
+      const env = JSON.parse(row.envelope_json) as Envelope;
+      const entry: ParkedDrainEntry = {
+        envelopeId: row.envelope_id,
+        envelope: env,
+        seq: row.seq,
+        lastError: row.last_error,
+        missingTargetId: row.missing_target_id,
+        targetNodeId: primaryTargetNodeIdOf(env, row.missing_target_id),
+        skippedNow: false,
+        removed: false,
+      };
+      this.addDrainEntry(ctx, entry);
+      if (entry.targetNodeId !== null) candidateTargets.add(entry.targetNodeId);
+    }
+    const present = new Set<string>();
+    const targets = [...candidateTargets];
+    for (const chunk of inListChunks(targets)) {
+      const ph = chunk.map(() => "?").join(",");
+      const found = this.db
+        .prepare(`SELECT id FROM node WHERE id IN (${ph})`)
+        .all(...chunk) as Array<{ id: string }>;
+      for (const r of found) present.add(r.id);
+    }
+    for (const target of targets) {
+      if (!present.has(target)) ctx.absentTargetIds.add(target);
+    }
+    for (const entry of ctx.entries) this.syncDrainEntrySkipped(ctx, entry);
+  }
+
+  private addDrainEntry(ctx: DrainContext, entry: ParkedDrainEntry): void {
+    ctx.byId.set(entry.envelopeId, entry);
+    ctx.entries.push(entry);
+    ctx.needsCompact = true;
+    if (entry.targetNodeId !== null) {
+      let set = ctx.byTarget.get(entry.targetNodeId);
+      if (set === undefined) {
+        set = new Set();
+        ctx.byTarget.set(entry.targetNodeId, set);
+      }
+      set.add(entry);
+    }
+  }
+
+  private removeDrainEntry(ctx: DrainContext, entry: ParkedDrainEntry): void {
+    if (entry.removed) return;
+    entry.removed = true;
+    ctx.byId.delete(entry.envelopeId);
+    ctx.needsCompact = true;
+    if (entry.skippedNow) {
+      entry.skippedNow = false;
+      ctx.skippedCount -= 1;
+    }
+    if (entry.targetNodeId !== null) {
+      const set = ctx.byTarget.get(entry.targetNodeId);
+      if (set !== undefined) {
+        set.delete(entry);
+        if (set.size === 0) ctx.byTarget.delete(entry.targetNodeId);
+      }
+    }
+  }
+
+  private syncDrainEntrySkipped(ctx: DrainContext, entry: ParkedDrainEntry): void {
+    const next =
+      !entry.removed && entry.targetNodeId !== null && ctx.absentTargetIds.has(entry.targetNodeId);
+    if (entry.skippedNow !== next) {
+      ctx.skippedCount += next ? 1 : -1;
+      entry.skippedNow = next;
+    }
+  }
+
+  private setDrainEntryTarget(ctx: DrainContext, entry: ParkedDrainEntry, targetNodeId: string | null): void {
+    if (entry.targetNodeId !== targetNodeId) {
+      if (entry.targetNodeId !== null) {
+        const set = ctx.byTarget.get(entry.targetNodeId);
+        if (set !== undefined) {
+          set.delete(entry);
+          if (set.size === 0) ctx.byTarget.delete(entry.targetNodeId);
+        }
+      }
+      entry.targetNodeId = targetNodeId;
+      if (targetNodeId !== null) {
+        let set = ctx.byTarget.get(targetNodeId);
+        if (set === undefined) {
+          set = new Set();
+          ctx.byTarget.set(targetNodeId, set);
+        }
+        set.add(entry);
+      }
+    }
+    this.syncDrainEntrySkipped(ctx, entry);
+  }
+
+  private refreshDrainTargetAbsence(ctx: DrainContext, targetNodeId: string): void {
+    const present =
+      this.db.prepare("SELECT 1 FROM node WHERE id = ?").get(targetNodeId) !== undefined;
+    if (present) ctx.absentTargetIds.delete(targetNodeId);
+    else ctx.absentTargetIds.add(targetNodeId);
+    ctx.insertedCandidates.delete(targetNodeId);
+    const affected = ctx.byTarget.get(targetNodeId);
+    if (affected !== undefined) {
+      for (const entry of affected) this.syncDrainEntrySkipped(ctx, entry);
+    }
+  }
+
+  private upsertParkedInDrainContext(
+    ctx: DrainContext,
+    env: Envelope,
+    seq: number,
+    lastError: string,
+    missingTargetId: string | null,
+  ): void {
+    let entry = ctx.byId.get(env.id);
+    if (entry === undefined) {
+      entry = {
+        envelopeId: env.id,
+        envelope: env,
+        seq,
+        lastError,
+        missingTargetId,
+        targetNodeId: null,
+        skippedNow: false,
+        removed: false,
+      };
+      this.addDrainEntry(ctx, entry);
+    } else {
+      entry.lastError = lastError;
+    }
+    entry.missingTargetId = missingTargetId;
+    this.setDrainEntryTarget(ctx, entry, primaryTargetNodeIdOf(env, missingTargetId));
+    if (entry.targetNodeId !== null) {
+      this.refreshDrainTargetAbsence(ctx, entry.targetNodeId);
+    }
+  }
+
+  private compactDrainEntries(ctx: DrainContext): void {
+    if (!ctx.needsCompact) return;
+    ctx.entries = ctx.entries.filter((entry) => !entry.removed);
+    ctx.entries.sort(
+      (a, b) => a.seq - b.seq || (a.envelopeId < b.envelopeId ? -1 : a.envelopeId > b.envelopeId ? 1 : 0),
+    );
+    ctx.needsCompact = false;
+  }
+
+  /**
+   * Must run inside an open transaction. Returns applied (in apply order) and
+   * dispositions produced. Retries every non-skipped parked row in `(seq,
+   * envelope_id)` order to fixpoint; primary-target misses whose `node` row is
+   * still absent are skipped without an apply attempt because their first
+   * `requireNode` check would throw the identical NotFoundError again.
+   */
   private runDrainFixpointInTx(
+    ctx: DrainContext,
     applied: RemoteApplyOutcome["applied"],
     dispositions: RemoteDispositionRecord[],
     recordCursor: (env: Envelope) => void,
   ): void {
-    const selectStmt = this.db.prepare(
-      "SELECT envelope_id, envelope_json, seq FROM pending_dependency ORDER BY seq ASC, envelope_id ASC",
-    );
+    if (!ctx.initialized) this.initDrainContext(ctx);
     const deleteStmt = this.db.prepare("DELETE FROM pending_dependency WHERE envelope_id = ?");
     const updateStmt = this.db.prepare(
       "UPDATE pending_dependency SET last_error = ?, missing_target_id = ? WHERE envelope_id = ?",
     );
     for (;;) {
-      const rows = selectStmt.all() as Array<{ envelope_id: string; envelope_json: string; seq: number }>;
-      if (rows.length === 0) return;
+      if (ctx.byId.size === 0) return;
+      if (ctx.skippedCount === ctx.byId.size) {
+        let pendingTargetInsert = false;
+        for (const id of ctx.insertedCandidates) {
+          if (ctx.absentTargetIds.has(id)) {
+            pendingTargetInsert = true;
+            break;
+          }
+        }
+        if (!pendingTargetInsert) return;
+      }
+      this.compactDrainEntries(ctx);
       let progress = false;
-      for (const row of rows) {
-        const env = JSON.parse(row.envelope_json) as Envelope;
+      for (const entry of ctx.entries) {
+        if (entry.removed) continue;
+        if (entry.skippedNow) {
+          if (ctx.insertedCandidates.has(entry.targetNodeId!)) {
+            this.refreshDrainTargetAbsence(ctx, entry.targetNodeId!);
+          }
+          if (entry.skippedNow) continue;
+        }
+        const env = entry.envelope;
         if (this.hasApplied(env.id)) {
           deleteStmt.run(env.id);
+          this.removeDrainEntry(ctx, entry);
           progress = true;
           continue;
         }
@@ -1899,23 +2166,35 @@ export class Store {
           const summary = this.withSavepoint(() => applyEnvelope(this.db, env));
           recordCursor(env);
           deleteStmt.run(env.id);
+          this.removeDrainEntry(ctx, entry);
           applied.push({ envelope: env, summary, fromDrain: true });
           progress = true;
         } catch (err) {
           if (isRemoteHaltError(err) || !(err instanceof StoreError)) throw err;
           if (err instanceof NotFoundError) {
-            updateStmt.run(err.message, extractMissingTargetId(err), env.id);
+            const msg = err.message;
+            const miss = extractMissingTargetId(err);
+            if (entry.lastError !== msg || entry.missingTargetId !== miss) {
+              updateStmt.run(msg, miss, env.id);
+              entry.lastError = msg;
+              entry.missingTargetId = miss;
+              this.setDrainEntryTarget(ctx, entry, primaryTargetNodeIdOf(env, miss));
+              if (entry.targetNodeId !== null) {
+                this.refreshDrainTargetAbsence(ctx, entry.targetNodeId);
+              }
+            }
             continue;
           }
           const cls = dispositionErrorClass(err);
           this.insertDispositionEnvelope(env, {
-            relaySeq: row.seq,
+            relaySeq: entry.seq,
             errorClass: cls,
             dispositionKind: cls,
             message: err.message,
           });
           recordCursor(env);
           deleteStmt.run(env.id);
+          this.removeDrainEntry(ctx, entry);
           dispositions.push({ envelope: env, errorClass: cls, dispositionKind: cls, message: err.message });
           progress = true;
         }
@@ -1960,8 +2239,10 @@ export class Store {
     const applied: RemoteApplyOutcome["applied"] = [];
     const dispositions: RemoteDispositionRecord[] = [];
     const cursorMax = new Map<string, number>();
+    const drainCtx = createDrainContext();
 
     const recordCursor = (env: Envelope): void => {
+      noteNodeInsertCandidate(drainCtx, env);
       this.recordEnvelope(env.id, env.timestamp);
       cursorMax.set(env.workspaceId, Math.max(cursorMax.get(env.workspaceId) ?? 0, this.appliedSeqCache ?? 0));
       if (this.bulkDepth > 0) this.bulkDidApply = true;
@@ -1992,19 +2273,23 @@ export class Store {
           recordCursor(env);
           results[item.index] = { envelope: env, summary, status: "applied" };
           applied.push({ envelope: env, summary, fromDrain: false });
-          this.runDrainFixpointInTx(applied, dispositions, recordCursor);
+          this.runDrainFixpointInTx(drainCtx, applied, dispositions, recordCursor);
         } catch (err) {
           if (isRemoteHaltError(err) || !(err instanceof StoreError)) throw err;
           if (err instanceof NotFoundError) {
+            const missingTargetId = extractMissingTargetId(err);
             upsertPendingStmt.run(
               env.id,
               env.workspaceId,
               JSON.stringify(env),
               seqNum,
-              extractMissingTargetId(err),
+              missingTargetId,
               err.message,
               generation,
             );
+            if (drainCtx.initialized) {
+              this.upsertParkedInDrainContext(drainCtx, env, seqNum, err.message, missingTargetId);
+            }
             results[item.index] = {
               envelope: env,
               summary: { opType: env.opType, affectedNodeIds: [], ignored: true, parked: true, error: err.message },
@@ -2047,13 +2332,15 @@ export class Store {
     const applied: RemoteApplyOutcome["applied"] = [];
     const dispositions: RemoteDispositionRecord[] = [];
     const cursorMax = new Map<string, number>();
+    const drainCtx = createDrainContext();
     const recordCursor = (env: Envelope): void => {
+      noteNodeInsertCandidate(drainCtx, env);
       this.recordEnvelope(env.id, env.timestamp);
       cursorMax.set(env.workspaceId, Math.max(cursorMax.get(env.workspaceId) ?? 0, this.appliedSeqCache ?? 0));
       if (this.bulkDepth > 0) this.bulkDidApply = true;
     };
     this.db.transaction(() => {
-      this.runDrainFixpointInTx(applied, dispositions, recordCursor);
+      this.runDrainFixpointInTx(drainCtx, applied, dispositions, recordCursor);
       for (const [workspaceId, seq] of cursorMax) this.advanceCursor(workspaceId, seq);
     })();
     return { applied, dispositions };
@@ -2072,13 +2359,15 @@ export class Store {
     const dispositions: RemoteDispositionRecord[] = [];
     let terminalizedCount = 0;
     const cursorMax = new Map<string, number>();
+    const drainCtx = createDrainContext();
     const recordCursor = (env: Envelope): void => {
+      noteNodeInsertCandidate(drainCtx, env);
       this.recordEnvelope(env.id, env.timestamp);
       cursorMax.set(env.workspaceId, Math.max(cursorMax.get(env.workspaceId) ?? 0, this.appliedSeqCache ?? 0));
       if (this.bulkDepth > 0) this.bulkDidApply = true;
     };
     this.db.transaction(() => {
-      this.runDrainFixpointInTx(applied, dispositions, recordCursor);
+      this.runDrainFixpointInTx(drainCtx, applied, dispositions, recordCursor);
       const remaining = this.db
         .prepare("SELECT envelope_id, envelope_json, seq, last_error FROM pending_dependency ORDER BY seq ASC, envelope_id ASC")
         .all() as Array<{ envelope_id: string; envelope_json: string; seq: number; last_error: string | null }>;

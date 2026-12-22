@@ -254,7 +254,13 @@ rebuild, and run even after a mid-window apply failure) clears it. A clean resta
 no marker and no new envelopes skips the tail entirely: an empty window only consumes
 the marker, so a busy server restarting over a converged store pays no full-table
 rebuild for zero new ops. `restore`/adopt clears a carried marker without healing —
-snapshot images are converged by contract. While a window is open the two tables read
+snapshot images are converged by contract. When a snapshot restore runs inside a
+bulk window, `adopt` swaps the SQLite connection and abandons that window, so
+`SyncEngine.pullInternal` re-opens `beginBulk()` on the new connection right after
+`restoreCanonicalAsync` and closes it before `maybeUploadSnapshot`: the post-restore
+tail catch-up keeps 10,000-envelope bulk pages and whole-page transactions with
+deferred search/stats maintenance instead of falling back to online 1,000-envelope
+pages and 100-envelope sub-batches. While a window is open the two tables read
 stale/empty: unobservable server-side (the window is synchronous start-to-finish), but
 the resync window spans network awaits, so a mid-resync worker read can observe the
 deferred state — accepted, since a full resync invalidates the UI wholesale. Measured
@@ -655,6 +661,22 @@ SAVEPOINT inside the slice transaction:
   disposition). State and clean apply order after applying prefix `1..s` are
   therefore pure prefix functions, invariant to `catchUpLimit`,
   `applySubBatchSize`, bulk window, or snapshot-vs-from-0 path.
+  **Drain cost is independent of unresolvable park count:** each batch
+  transaction mirrors `pending_dependency` in memory (`DrainContext`, parsed
+  once, kept in `(seq, envelope_id)` order; empty table returns without SQL),
+  and skips a retry attempt ONLY for an unscoped (`keyId` absent) primary-target
+  `NotFoundError` of `object.update` / `object.text.merge` / `object.move` /
+  `card.review` whose exact `objectId`/`cardId` is still absent from `node`.
+  Those appliers run `requireNode(objectId)`/`getNodeRow(cardId)` as their first
+  database read, so the retry is provably the same `NotFoundError` with the same
+  `last_error` and `missing_target_id` — skipping it changes neither apply
+  order, dispositions, nor stored columns (and therefore preserves the prefix
+  invariance above). The absent-target set refreshes lazily only for ids named
+  by node-inserting envelopes (`object.create`, `class.create`/`class.update`,
+  `workspace.feature.set`) since the last check; all other parked rows retry
+  every pass and only write `UPDATE pending_dependency` when `last_error` or
+  `missing_target_id` changed. This removes the O(batch × parked) retry storm
+  on tail-only replays over pruned logs.
 - **Generation-end finalization:** after the last catch-up page (`hasMore ===
   false`) and BEFORE buffered WS frames and BEFORE any checkpoint upload,
   `finalizeRemoteGeneration()` drains to fixpoint once more, then atomically

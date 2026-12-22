@@ -311,6 +311,58 @@ describe("cold catch-up maintenance", () => {
     restored.store.close();
     device.store.close();
   });
+
+  it("re-opens the bulk window on a restored checkpoint connection so the tail applies whole pages and closes before upload", async () => {
+    const relay = new MemoryRelay();
+    let nowMs = 100_000;
+    const a = makeDevice(relay, DEVICE_A, () => nowMs);
+    for (const envelope of baseEnvelopes(DEVICE_A)) a.engine.enqueue(envelope);
+    await a.engine.syncOnce();
+    expect(relay.getSnapshotMeta().hasSnapshot).toBe(true);
+    expect(relay.getSnapshotMeta().upToSeq).toBe(5);
+
+    const tailCount = 250;
+    const tailIds: string[] = [];
+    const tailOps: Envelope[] = [];
+    for (let i = 0; i < tailCount; i++) {
+      const id = `0192a000-0000-7000-8000-0000000${String(10000 + i)}`;
+      tailIds.push(id);
+      tailOps.push(
+        makeEnvelope(DEVICE_A, T0 + 1000 + i, "object.create", {
+          objectId: id,
+          parentId: PARENT,
+          contentAst: [{ type: "text", text: `PostRestoreTail ${i}` }],
+        }),
+      );
+    }
+    await relay.ingest(await sealAll(tailOps));
+
+    const b = makeDevice(relay, DEVICE_B, () => nowMs);
+    const beginSpy = vi.spyOn(b.store, "beginBulk");
+    const endSpy = vi.spyOn(b.store, "endBulk");
+    const applySpy = vi.spyOn(b.store, "applyRemoteDeterministic");
+    const catchUpSpy = vi.spyOn(b.transport, "catchUp");
+
+    await b.engine.pull({ skipSnapshotUpload: true });
+
+    expect(b.engine.getCursorSeq()).toBe(5 + tailCount);
+    expect(applySpy.mock.calls.map(([input]) => input.length)).toEqual([tailCount]);
+    expect(catchUpSpy.mock.calls[0]?.[1]).toBe(10_000);
+    expect(beginSpy).toHaveBeenCalledTimes(2);
+    expect(endSpy).toHaveBeenCalledTimes(1);
+    expect(b.store.inBulk).toBe(false);
+    expect(b.store.getNode(tailIds[tailCount - 1]!)).toBeDefined();
+    expect(b.store.search("PostRestoreTail", tailCount)).toHaveLength(tailCount);
+    const counts = b.store.database
+      .prepare("SELECT (SELECT COUNT(*) FROM node) AS nodes, (SELECT COUNT(*) FROM node_stats) AS stats")
+      .get() as { nodes: number; stats: number };
+    expect(counts.stats).toBe(counts.nodes);
+    expect(
+      b.store.database.prepare("SELECT 1 FROM app_meta WHERE key = ?").get("notees:bulk_window_open"),
+    ).toBeUndefined();
+    a.store.close();
+    b.store.close();
+  });
 });
 
 describe("retry and quarantine", () => {
@@ -598,9 +650,9 @@ describe("restoreEpoch change", () => {
     });
     for (const envelope of baseEnvelopes(DEVICE_A)) engine.enqueue(envelope);
     // No snapshot upload on the first sync: keeps the relay snapshot-less so
-    // the epoch resync replays the log IN the window (a snapshot restore
-    // mid-window abandons it by design — adopt clears the window and the
-    // tail applies online; correct, but not the shape this test asserts).
+    // the epoch resync replays the log in the single outer window (a snapshot
+    // restore mid-window swaps the connection and opens its own bulk window
+    // on it — not the single begin/end pair this test asserts).
     await engine.syncOnce({ skipSnapshotUpload: true });
     relay.bumpRestoreEpoch();
 

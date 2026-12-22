@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import initSqlJs from "sql.js";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { newEnvelope, type Envelope } from "@notees/protocol";
 import { Store, canonicalSemanticDigest, computeProjectionSemanticDigest } from "../src/index.js";
@@ -376,5 +376,192 @@ describe("deterministic remote apply, dependency parking, and dispositions", () 
     expect(reopenedAgain.remoteDispositions()).toHaveLength(1);
     expect(reopenedAgain.remoteDispositions()[0]!.legacyPartial).toBe(1);
     reopenedAgain.close();
+  });
+});
+
+describe("drain fixpoint retry-skipping equivalence", () => {
+  it("produces identical semantic digest, dispositions, and pending_dependency rows across batch chunkings", () => {
+    const schemaId = "44444444-4444-4444-8444-444444444471";
+    const cycA = "44444444-4444-4444-8444-4444444444a1";
+    const cycChild = "44444444-4444-4444-8444-4444444444b2";
+    const moveObj = "44444444-4444-4444-8444-4444444444c3";
+    const missingParent1 = "44444444-4444-4444-8444-4444444444d4";
+    const lateNode = "44444444-4444-4444-8444-4444444444e5";
+    const fillers = [0, 1, 2, 3].map((i) => `44444444-4444-4444-8444-44444444450${i}`);
+    const neverCreated = [0, 1, 2, 3, 4].map((i) => `44444444-4444-4444-8444-44444444460${i}`);
+
+    // HLC order follows construction order: lateCreate precedes lateUpdate so the
+    // update's LWW wins once the drain applies it after the create.
+    const lateCreate = env("object.create", { objectId: lateNode, contentAst: nodeText("base late"), isEmbedded: false });
+    const lateUpdate = env("object.update", { objectId: lateNode, contentAst: nodeText("parked then applied") }, { affectedNodeIds: [lateNode] });
+    const cycMove = env("object.move", { objectId: cycA, parentId: cycChild }, { affectedNodeIds: [cycA] });
+    const moveObjMissingParent = env("object.move", { objectId: moveObj, parentId: missingParent1 }, { affectedNodeIds: [moveObj] });
+
+    const specs: Array<{ seq: number; e: Envelope }> = [
+      { seq: 1, e: env("propertySchema.create", { propertySchemaId: schemaId, name: "count", type: "number" }) },
+      { seq: 5, e: cycMove },
+      { seq: 6, e: moveObjMissingParent },
+      { seq: 7, e: env("object.create", { objectId: moveObj, contentAst: nodeText("moveObj"), isEmbedded: false }) },
+      { seq: 20, e: env("object.create", { objectId: cycA, contentAst: nodeText("cycA"), isEmbedded: false }) },
+      {
+        seq: 21,
+        e: env("object.create", { objectId: cycChild, parentId: cycA, contentAst: nodeText("cycChild"), isEmbedded: false }),
+      },
+      { seq: 60, e: lateUpdate },
+      { seq: 61, e: lateCreate },
+      ...fillers.map((id, i) => ({
+        seq: 10 + i,
+        e: env("object.create", { objectId: id, contentAst: nodeText(`filler ${i}`), isEmbedded: false }),
+      })),
+      ...neverCreated.map((id, i) => ({
+        seq: 30 + i,
+        e: env("object.update", { objectId: id, contentAst: nodeText(`never ${i}`) }, { affectedNodeIds: [id] }),
+      })),
+      ...fillers.map((id, i) => ({
+        seq: 40 + i,
+        e: env("object.update", { objectId: id, contentAst: nodeText(`filler updated ${i}`) }, { affectedNodeIds: [id] }),
+      })),
+    ];
+    const ordered = [...specs].sort((a, b) => a.seq - b.seq);
+    const seqs: Record<string, number> = Object.fromEntries(ordered.map(({ seq, e }) => [e.id, seq]));
+
+    const runs: Array<{
+      digestBefore: string;
+      pendingBefore: unknown;
+      dispositionsBefore: unknown;
+      digestAfter: string;
+      dispositionsAfter: unknown;
+      lateContent: string;
+      moveObjPending: { missingTargetId: string | null; lastError: string | null } | undefined;
+    }> = [];
+
+    for (const chunkSize of [1, 2, 3, 5, ordered.length]) {
+      for (const reverseSlices of [false, true]) {
+        const store = Store.open(betterSqlite3Backend());
+        try {
+          for (let i = 0; i < ordered.length; i += chunkSize) {
+            const slice = ordered.slice(i, i + chunkSize).map((s) => s.e);
+            if (reverseSlices) slice.reverse();
+            store.applyRemoteDeterministic(slice, { seqs });
+          }
+          store.drainPendingDependencies();
+          const manifest = store.canonicalManifest();
+          const pendingBefore = store.pendingDependencies();
+          const moveObjRow = pendingBefore.find((r) => r.envelopeId === moveObjMissingParent.id);
+          runs.push({
+            digestBefore: computeProjectionSemanticDigest(store.database, manifest),
+            pendingBefore,
+            dispositionsBefore: store.remoteDispositions(),
+            digestAfter: "",
+            dispositionsAfter: undefined,
+            lateContent: store.getNode(lateNode)!.content,
+            moveObjPending: moveObjRow === undefined
+              ? undefined
+              : { missingTargetId: moveObjRow.missingTargetId, lastError: moveObjRow.lastError },
+          });
+          const fin = store.finalizeRemoteGeneration();
+          expect(fin.terminalizedCount).toBe(6);
+          runs[runs.length - 1]!.digestAfter = computeProjectionSemanticDigest(store.database, store.canonicalManifest());
+          runs[runs.length - 1]!.dispositionsAfter = store.remoteDispositions();
+          expect(store.pendingDependencyCount()).toBe(0);
+        } finally {
+          store.close();
+        }
+      }
+    }
+
+    const first = runs[0]!;
+    for (const run of runs) {
+      expect(run.digestBefore).toBe(first.digestBefore);
+      expect(run.pendingBefore).toEqual(first.pendingBefore);
+      expect(run.dispositionsBefore).toEqual(first.dispositionsBefore);
+      expect(run.digestAfter).toBe(first.digestAfter);
+      expect(run.dispositionsAfter).toEqual(first.dispositionsAfter);
+      expect(run.lateContent).toBe(first.lateContent);
+    }
+
+    expect(first.lateContent).toContain("parked then applied");
+    expect(first.dispositionsBefore).toEqual([
+      expect.objectContaining({ id: cycMove.id, relaySeq: 5, dispositionKind: "move_guard" }),
+    ]);
+    expect(first.moveObjPending?.missingTargetId).toBe(missingParent1);
+    expect(first.moveObjPending?.lastError).toContain(`parent ${missingParent1}`);
+    const afterFinal = first.dispositionsAfter as Array<{ dispositionKind: string; relaySeq: number | null }>;
+    expect(afterFinal.filter((r) => r.dispositionKind === "move_guard")).toHaveLength(1);
+    expect(afterFinal.filter((r) => r.dispositionKind === "not_found_unresolved")).toHaveLength(6);
+  });
+
+  it("retries skipped primary-target misses when their target arrives across sub-calls and applies before later input envelopes", () => {
+    const store = Store.open(betterSqlite3Backend());
+    try {
+      const existing = "55555555-5555-4555-8555-5555555555f1";
+      const late = "55555555-5555-4555-8555-5555555555f2";
+      const parkedUpdate = env("object.update", { objectId: late, contentAst: nodeText("applied via drain") }, { affectedNodeIds: [late] });
+      const createLate = env("object.create", { objectId: late, contentAst: nodeText("create late"), isEmbedded: false });
+      const afterCreate = env("object.update", { objectId: late, contentAst: nodeText("after create") }, { affectedNodeIds: [late] });
+      const seed = env("object.create", { objectId: existing, contentAst: nodeText("seed"), isEmbedded: false });
+
+      store.applyRemoteDeterministic([seed], { seqs: { [seed.id]: 1 } });
+      const p1 = store.applyRemoteDeterministic([parkedUpdate], { seqs: { [parkedUpdate.id]: 2 } });
+      expect(p1.results[0]!.status).toBe("parked");
+      expect(store.pendingDependencies()[0]!.missingTargetId).toBe(late);
+
+      const mid = store.applyRemoteDeterministic([env("object.update", { objectId: existing, contentAst: nodeText("unrelated") }, { affectedNodeIds: [existing] })], {
+        seqs: {},
+        fallbackStartSeq: 10,
+      });
+      expect(mid.applied.every((a) => !a.fromDrain)).toBe(true);
+      expect(store.pendingDependencyCount()).toBe(1);
+
+      const drainBatch = store.applyRemoteDeterministic([createLate, afterCreate], {
+        seqs: { [createLate.id]: 20, [afterCreate.id]: 21 },
+      });
+      expect(drainBatch.applied.map((a) => [a.envelope.id, a.fromDrain])).toEqual([
+        [createLate.id, false],
+        [parkedUpdate.id, true],
+        [afterCreate.id, false],
+      ]);
+      expect(store.getNode(late)!.content).toContain("after create");
+      expect(store.pendingDependencyCount()).toBe(0);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("does not re-run savepointed apply attempts for still-absent primary targets on every clean envelope", () => {
+    const store = Store.open(betterSqlite3Backend());
+    try {
+      const existing = "55555555-5555-4555-8555-55555555560a";
+      const seed = env("object.create", { objectId: existing, contentAst: nodeText("seed"), isEmbedded: false });
+      store.applyRemoteDeterministic([seed], { seqs: { [seed.id]: 1 } });
+
+      const parked = Array.from({ length: 50 }, (_, i) => {
+        const missing = `55555555-5555-4555-8555-555555557${String(i).padStart(3, "0")}`;
+        return env("object.update", { objectId: missing, contentAst: nodeText(`parked ${i}`) }, { affectedNodeIds: [missing] });
+      });
+      const parkOut = store.applyRemoteDeterministic(parked, {
+        seqs: Object.fromEntries(parked.map((e, i) => [e.id, 100 + i])),
+      });
+      expect(parkOut.results.every((r) => r.status === "parked")).toBe(true);
+
+      const cleanBatch = Array.from({ length: 200 }, (_, i) => {
+        const e = env("object.update", { objectId: existing, contentAst: nodeText(`clean ${i}`) }, { affectedNodeIds: [existing] });
+        return { e, seq: 1000 + i };
+      });
+      const execSpy = vi.spyOn(store.database, "exec");
+      try {
+        const out = store.applyRemoteDeterministic(cleanBatch.map((x) => x.e), {
+          seqs: Object.fromEntries(cleanBatch.map((x) => [x.e.id, x.seq])),
+        });
+        expect(out.applied).toHaveLength(200);
+      } finally {
+        const savepointExecs = execSpy.mock.calls.filter(([sql]) => sql.startsWith("SAVEPOINT")).length;
+        execSpy.mockRestore();
+        expect(savepointExecs).toBeLessThan(1_000);
+      }
+      expect(store.pendingDependencyCount()).toBe(50);
+    } finally {
+      store.close();
+    }
   });
 });
