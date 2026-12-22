@@ -1351,13 +1351,16 @@ export class SyncEngine {
         } else {
           this.reportPhase(
             "catching-up",
-            `Relay checkpoint up to seq ${upToSeq} refused (incompatible image) — the log is complete, rebuilding from the log instead.`,
+            `Relay checkpoint up to seq ${upToSeq} refused (incompatible image) — rebuilding from the log instead.`,
           );
         }
       } else {
+        const prunedNote = isServerLogComplete(meta)
+          ? "the log covers everything the checkpoint did"
+          : `the log is PRUNED below seq ${meta.oldestSeq ?? "unknown"} — the rebuild is TAIL-ONLY; pre-prune history is unrecoverable (the only checkpoint covering it was refused)`;
         this.reportPhase(
           "catching-up",
-          `Relay checkpoint up to seq ${upToSeq} is not canonical — the log is complete, rebuilding from the log instead.`,
+          `Relay checkpoint up to seq ${upToSeq} is not canonical — ${prunedNote}; rebuilding from the log instead.`,
         );
       }
     }
@@ -1562,14 +1565,17 @@ export class SyncEngine {
 
   /** Verify storeSchemaVersion, download/decrypt, and check canonical header/user_version — pure, zero local mutation. */
   /**
-   * A checkpoint refusal is survivable exactly when the relay log is
-   * complete for the range the checkpoint covered: the log is the only
-   * authority, the checkpoint a disposable shortcut, so a contiguous replay
-   * rebuilds everything. On a pruned log the checkpoint may hold the only
-   * surviving copy of pre-prune state — the refusal stays fatal.
+   * A checkpoint refusal always allows falling back to log replay: a refused
+   * checkpoint (pre-canonical, unsupported schema, incompatible or poisoned
+   * image) contributes nothing — dying preserves nothing, since pre-prune
+   * state behind a pruned log is unrecoverable either way when the only
+   * checkpoint that covered it cannot be read. The replay rebuilds whatever
+   * the log still serves; when the log is pruned the projection is honestly
+   * tail-only (meta prunedEnvelopeCount/oldestSeq say so, and the fallback
+   * diagnostic says it loudly).
    */
-  private checkpointRefusalAllowsLogReplay(meta: SnapshotMeta, error: unknown): boolean {
-    return error instanceof SnapshotCheckpointError && isServerLogComplete(meta);
+  private checkpointRefusalAllowsLogReplay(_meta: SnapshotMeta, error: unknown): boolean {
+    return error instanceof SnapshotCheckpointError;
   }
 
   private async preflightCanonicalSnapshot(meta: SnapshotMeta): Promise<Uint8Array> {

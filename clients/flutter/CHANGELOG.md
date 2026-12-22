@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-22
 
+- **fix(flutter): checkpoint-refusal fallback covers pruned logs (TS lockstep).** The fatal-on-pruned rule only made sense for readable checkpoints; a refused (pre-canonical/unsupported/image-rejected) checkpoint now downgrades to a contiguous replay of whatever the log serves on pruned logs too — honestly tail-only, with an explicit debugPrint naming the prune floor and the unrecoverable pre-prune history. Fresh installs replay the served window, verify through the head, and re-publish a canonical checkpoint in the same pull.
+
+## 2026-12-22
+
 - **fix(flutter): checkpoint refusals fall back to full log replay on complete logs (TS lockstep).** `storeSchemaVersion` refusals (pre-canonical/unsupported) and post-download image rejections were fatal with no fallback, bricking fresh devices (cursor zero) on workspaces whose relay checkpoint predates the canonical format while devices with a warm store sailed past. Sync-engine parity: on a complete log (`isServerLogComplete`) the refusal downgrades to a contiguous catch-up replay (the checkpoint is a disposable shortcut; the log is the authority); a pruned log keeps the loud refusal before any wipe. Reuses the existing `LatestSnapshotResponse.isServerLogComplete`; containment test rewritten to pin both arms (phantom checkpoint-only content stays excluded, local rows/outbox intact, no blob download on the meta-stage refusal).
 
 ## 2026-12-21

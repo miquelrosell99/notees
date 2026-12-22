@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-22
 
+- **fix(cli,sync): 4.7.9 — checkpoint refusals fall back to log replay on PRUNED logs too, and `sync status` reports the prune window.** The 4.7.7 fallback only fired on complete logs; a workspace with a *pruned* log below a pre-canonical checkpoint still refused every cursor-zero client (live incident: the owner's workspace, log pruned below the checkpoint's seq). The fatal-on-pruned premise only holds for READABLE checkpoints — a refused (pre-canonical/unsupported/poisoned) checkpoint contributes nothing, and pre-prune state is unrecoverable either way, so any refusal now downgrades to a contiguous replay of whatever the log still serves. When the log is pruned the rebuild is honestly TAIL-ONLY: the phase diagnostic says so loudly, and `notees sync`/`sync status --json` additively report `pruned` + `oldestSeq`. Fresh clients replay the served window from cursor 0, verify through the head, and re-publish a canonical checkpoint in the same pull — the relay heals on the first post-upgrade command. TS reference + Flutter lockstep; both stacks pin the tail-only semantics and local row/outbox survival. `CLI_VERSION` 4.7.9.
+
+## 2026-12-22
+
 - **fix(cli): 4.7.8 — MCP stdio framing tolerance + startup beacon.** `notees mcp serve` hung silently for clients whose Content-Length headers end in LF instead of the spec's CRLF (the frame never completed, so no initialize response, no logs, no store). The frame parser now accepts LF-only header termination (CRLF still preferred), and the server writes a `stdio server ready` beacon to stderr at startup so a hung client can tell "server up, framing mismatch" from "server dead". Pinned by a child-process test driving LF-only frames end-to-end. `CLI_VERSION` 4.7.8.
 
 ## 2026-12-22

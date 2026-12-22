@@ -2659,11 +2659,15 @@ async function syncStatus(ctx: CommandContext): Promise<void> {
       remoteQuarantined,
       remoteDeferred: session.remoteDeferredCount(),
       projectionHealth: session.projectionHealth(),
+      // Honesty surface: a pruned log means fresh devices rebuild TAIL-ONLY.
+      pruned: stats.pruned,
+      oldestSeq: stats.oldestSeq,
     };
     emit(
       ctx,
       `server ${machine.server}: ${machine.envelopeCount} envelopes, head seq ${machine.latestSeq} (restoreEpoch ${machine.restoreEpoch})\n` +
         `local cursor: seq ${machine.localCursorSeq} — ${machine.behind} behind, ${unpushed} unpushed` +
+        (stats.pruned > 0 ? `, log pruned (${stats.pruned} below seq ${stats.oldestSeq ?? "?"})` : "") +
         (remoteQuarantined > 0 ? `, ${remoteQuarantined} remote quarantined` : "") +
         (machine.projectionHealth !== "fresh" ? `, projection ${machine.projectionHealth}` : "") +
         `\n`,
@@ -2860,7 +2864,7 @@ async function runWordServe(command: Command, options: { port?: string; restart?
 }
 
 /** CLI release version — aligned with the server release train. */
-export const CLI_VERSION = "4.7.8";
+export const CLI_VERSION = "4.7.9";
 
 /** "3.0.0-m1" → [3, 0] (major, minor) for the drift comparison. */
 function versionMajorMinor(version: string): [number, number] {

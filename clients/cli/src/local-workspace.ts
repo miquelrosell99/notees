@@ -1250,7 +1250,15 @@ export class LocalWorkspace {
     return outcome;
   }
 
-  async serverStats(): Promise<{ envelopeCount: number; latestSeq: number; restoreEpoch: number }> {
+  async serverStats(): Promise<{
+    envelopeCount: number;
+    latestSeq: number;
+    restoreEpoch: number;
+    /** Envelopes pruned from this workspace's log (> 0 = fresh devices rebuild tail-only). */
+    pruned: number;
+    /** Oldest surviving envelope seq in the log (null when empty). */
+    oldestSeq: number | null;
+  }> {
     const response = await (this.options.fetchImpl ?? fetch)(
       `${this.options.server.replace(/\/+$/, "")}/api/relay/v2/stats?workspaceId=${encodeURIComponent(this.options.workspaceId)}`,
       { headers: { "x-api-key": this.options.apiKey } },
@@ -1258,8 +1266,20 @@ export class LocalWorkspace {
     if (!response.ok) {
       throw new CliError(EXIT.domain, `relay stats answered HTTP ${response.status}`);
     }
-    const body = (await response.json()) as { envelopeCount: number; latestSeq?: number; restoreEpoch: number };
-    return { ...body, latestSeq: body.latestSeq ?? body.envelopeCount };
+    const body = (await response.json()) as {
+      envelopeCount: number;
+      latestSeq?: number;
+      restoreEpoch: number;
+      prunedEnvelopeCount?: number;
+      oldestSeq?: number | null;
+    };
+    return {
+      envelopeCount: body.envelopeCount,
+      latestSeq: body.latestSeq ?? body.envelopeCount,
+      restoreEpoch: body.restoreEpoch,
+      pruned: body.prunedEnvelopeCount ?? 0,
+      oldestSeq: body.oldestSeq ?? null,
+    };
   }
 
   localCursor(): { cursorSeq: number; restoreEpoch: number } {

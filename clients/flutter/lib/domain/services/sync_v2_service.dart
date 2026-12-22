@@ -1085,15 +1085,20 @@ class SyncV2Service {
             : 'unsupported storeSchemaVersion ${snapshot.storeSchemaVersion} (supported: $canonicalSnapshotFormatVersion)';
       }
       if (checkpointRefusal != null) {
+        // sync-engine.ts parity: a refused checkpoint contributes nothing —
+        // even on a pruned log, pre-prune state is unrecoverable either way
+        // when the only checkpoint covering it cannot be read. Skip the
+        // restore and let the catch-up replay rebuild whatever the log still
+        // serves (tail-only when pruned; the meta + this diagnostic say so).
         if (!snapshot.isServerLogComplete) {
-          throw SyncV2Exception(
-            'relay snapshot up to seq ${snapshot.upToSeq} refused: '
-            '$checkpointRefusal — local store, cursor, and outbox left unchanged',
+          debugPrint(
+            'SyncV2Service: checkpoint refused ($checkpointRefusal) — the log is PRUNED; the rebuild will be TAIL-ONLY (pre-prune history unrecoverable)',
+          );
+        } else {
+          debugPrint(
+            'SyncV2Service: checkpoint refused ($checkpointRefusal) — rebuilding from the log instead',
           );
         }
-        debugPrint(
-          'SyncV2Service: checkpoint refused ($checkpointRefusal) — the log is complete, rebuilding from the log instead',
-        );
       }
       final tempDir = await getTemporaryDirectory();
       final stamp = DateTime.now().millisecondsSinceEpoch;
@@ -1156,14 +1161,9 @@ class SyncV2Service {
               plainPath,
               snapshot.storeSchemaVersion,
             );
-            if (rejection != null && !snapshot.isServerLogComplete) {
-              throw SyncV2Exception(
-                'relay snapshot up to seq ${snapshot.upToSeq} refused: $rejection — '
-                'local store, cursor, and outbox left unchanged',
-              );
-            } else if (rejection != null) {
+            if (rejection != null) {
               debugPrint(
-                'SyncV2Service: checkpoint refused ($rejection) — the log is complete, rebuilding from the log instead',
+                'SyncV2Service: checkpoint refused ($rejection) — rebuilding from the log instead',
               );
             } else {
               _restoreInProgress = true;
