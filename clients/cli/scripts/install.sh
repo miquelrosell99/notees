@@ -74,11 +74,27 @@ if [ "$VERSION" = "latest" ]; then
         process.stdin.on("data", (chunk) => { body += chunk; });
         process.stdin.on("end", () => {
           const releases = JSON.parse(body);
-          const cli = Array.isArray(releases)
-            ? releases.find((release) => /^cli-v[0-9]/.test(release.tag_name ?? ""))
-            : undefined;
-          if (cli === undefined) process.exit(1);
-          process.stdout.write(cli.tag_name);
+          // GitHub release-list order is NOT guaranteed (observed shuffled
+          // after platform incidents): never take the first cli-v* tag —
+          // pick the maximum version instead.
+          let best = null;
+          let bestParts = null;
+          for (const release of Array.isArray(releases) ? releases : []) {
+            const m = /^cli-v(\d+)\.(\d+)\.(\d+)$/.exec(release.tag_name ?? "");
+            if (m === null) continue;
+            const parts = [Number(m[1]), Number(m[2]), Number(m[3])];
+            if (
+              bestParts === null ||
+              parts[0] > bestParts[0] ||
+              (parts[0] === bestParts[0] && parts[1] > bestParts[1]) ||
+              (parts[0] === bestParts[0] && parts[1] === bestParts[1] && parts[2] > bestParts[2])
+            ) {
+              best = release.tag_name;
+              bestParts = parts;
+            }
+          }
+          if (best === null) process.exit(1);
+          process.stdout.write(best);
         });
         process.stdin.on("error", () => process.exit(1));
       '
