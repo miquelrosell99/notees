@@ -22,19 +22,17 @@
 # nightly-YYYYMMDD) in .env while :latest predates Envelope v4.
 #
 # Image channels (ghcr.io/miquelrosell99/…):
-#   :nightly          — example default while :latest predates Envelope v4: main's head,
-#                       published per main push by publish-docker.yml.
+#   :latest           — latest stable semver release tag (release-docker.yml `v*` push;
+#                       Envelope v4 since v4.9.0 — :latest moved to protocolVersion 4 at v4.9.0).
+#   :nightly          — main's head, published per main push by publish-docker.yml.
 #   :nightly-YYYYMMDD — scheduled fully-gated snapshot (nightly-docker.yml, 03:47 UTC),
 #                       an immutable, roll-back-able pin for .env.
-#   :latest           — latest stable semver tag (release-docker.yml `v*` push). The current
-#                       v4.8.0 tag still has protocolVersion 3 — move default back once a
-#                       post-v4 stable release publishes.
 # The edge image is a one-command local build:
 # docker build -t notees-edge:local -f deploy/Dockerfile.caddy deploy/
 
 services:
   notees-sync:
-    image: ${NOTEES_SYNC_IMAGE:-ghcr.io/miquelrosell99/notees-sync:nightly}
+    image: ${NOTEES_SYNC_IMAGE:-ghcr.io/miquelrosell99/notees-sync:latest}
     build:
       context: .
       dockerfile: apps/server/Dockerfile
@@ -69,7 +67,7 @@ services:
     restart: unless-stopped
 
   notees-web:
-    image: ${NOTEES_WEB_IMAGE:-ghcr.io/miquelrosell99/notees-web:nightly}
+    image: ${NOTEES_WEB_IMAGE:-ghcr.io/miquelrosell99/notees-web:latest}
     # Re-merged 2026-11-12 (ADR-001): both images build from this repo
     # (docker build -f apps/web/Dockerfile .). Server-only stacks skip the
     # web client entirely — the service sits behind the `web` profile

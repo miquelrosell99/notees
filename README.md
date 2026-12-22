@@ -45,7 +45,7 @@ flowchart LR
 
 ## Quick start (Docker)
 
-Requires Docker with the Compose plugin. `compose.example.yaml` defaults to the **`:nightly`** channel (Envelope v4), because the current `:latest` stable tag (`v4.8.0`) still serves `protocolVersion: 3` until a post-v4 stable release ships. Details: [deployment runbook](docs/developers/deployment.md).
+Requires Docker with the Compose plugin. `compose.example.yaml` defaults to the **`:latest`** stable channel (Envelope v4 since `v4.9.0`). Details: [deployment runbook](docs/developers/deployment.md).
 
 ```bash
 git clone --recurse-submodules https://github.com/miquelrosell99/notees.git
@@ -56,7 +56,7 @@ docker compose --profile web up -d
 curl -s http://localhost:8377/api/version    # must report "protocolVersion":4
 ```
 
-By default data binds to `./config/notees/sync` — for a durable install set `NOTEES_DATA_DIR` in a gitignored `.env` file next to `compose.yaml`. To pin an immutable rollback build instead of moving `:nightly`, set both `NOTEES_SYNC_IMAGE` and `NOTEES_WEB_IMAGE` in `.env` to the `nightly-YYYYMMDD` tag.
+By default data binds to `./config/notees/sync` — for a durable install set `NOTEES_DATA_DIR` in a gitignored `.env` file next to `compose.yaml`. To track main's head between stable tags, set both `NOTEES_SYNC_IMAGE` and `NOTEES_WEB_IMAGE` in `.env` to `ghcr.io/miquelrosell99/…:nightly` (or `…:nightly-YYYYMMDD` to pin an immutable rollback build).
 
 1. Open **http://localhost:8378**. The web container serves the UI and proxies `/api/*` to the relay, so server URL is `http://localhost:8378` (same origin).
 2. On **Initial setup**, create the admin account (name, email, password).
