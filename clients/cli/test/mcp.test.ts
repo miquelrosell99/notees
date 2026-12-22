@@ -276,10 +276,18 @@ describe("MCP find_or_create + delete contracts", () => {
 });
 
 describe("MCP merge fingerprint flow", () => {
-  it("apply with a stale preview fingerprint refuses without a partial merge", async () => {
+  it("apply with a stale preview fingerprint refuses without a partial merge", { timeout: 90_000 }, async () => {
     const source = await harness.seedObject("Merge Stale Source", []);
     const target = await harness.seedObject("Merge Stale Target", []);
-    const preview = await callTool("merge", { source, target });
+    // The seeds land server-side asynchronously; the preview races them on
+    // slow runners — poll until the merge plan resolves instead of assuming
+    // immediate visibility.
+    let preview: Record<string, unknown> = {};
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      preview = await callTool("merge", { source, target });
+      if (preview.dry_run === true) break;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
     expect(preview.dry_run).toBe(true);
     const fingerprint = preview.fingerprint as string;
     expect(typeof fingerprint).toBe("string");
