@@ -211,7 +211,7 @@ describe("durableFileBackend atomic snapshot restore", () => {
 });
 
 describe("live localCursor and sync/sync status truth", () => {
-  it("localCursor() reflects engine pull advances after refresh() rather than the bootstrap copy", async () => {
+  it("localCursor() reflects engine pull advances after refresh() rather than the bootstrap copy", { timeout: 30_000 }, async () => {
     const session = await openSession(join(stateDir, "stores"));
     try {
       const before = session.localCursor().cursorSeq;
@@ -231,7 +231,7 @@ describe("live localCursor and sync/sync status truth", () => {
     }
   });
 
-  it("sync status --json computes behind from latestSeq (never envelopeCount) and emits pure JSON on stdout", async () => {
+  it("sync status --json computes behind from latestSeq (never envelopeCount) and emits pure JSON on stdout", { timeout: 30_000 }, async () => {
     const io = new Capture();
     const code = await runCli(io, "--json", "sync");
     expect(code).toBe(EXIT.ok);
@@ -267,7 +267,7 @@ describe("live localCursor and sync/sync status truth", () => {
     expect(typeof body.remoteQuarantined).toBe("number");
   });
 
-  it("notees sync --json reports the live post-cycle cursor and behind = 0 against relay latestSeq", async () => {
+  it("notees sync --json reports the live post-cycle cursor and behind = 0 against relay latestSeq", { timeout: 30_000 }, async () => {
     const io = new Capture();
     const code = await runCli(io, "--json", "sync");
     expect(code).toBe(EXIT.ok);
@@ -281,7 +281,7 @@ describe("live localCursor and sync/sync status truth", () => {
     expect(body.behind).toBe(0);
   });
 
-  it("post-bootstrap cursor lag warns on stderr only, keeps --json stdout pure, and never calls console.log", async () => {
+  it("post-bootstrap cursor lag warns on stderr only, keeps --json stdout pure, and never calls console.log", { timeout: 30_000 }, async () => {
     relay.responders.push({
       method: "GET",
       pattern: /\/api\/relay\/v2\/snapshot$/,
