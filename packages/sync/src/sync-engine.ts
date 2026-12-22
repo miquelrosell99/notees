@@ -1749,7 +1749,16 @@ export class SyncEngine {
       this.maybeScheduleVerifiedRebuild(meta);
       return;
     }
-    const newerThanServer = !meta.hasSnapshot || this.cursorSeq > (meta.upToSeq ?? 0);
+    // A non-canonical checkpoint never counts as covering the head: a fresh
+    // canonical image at the SAME watermark strictly supersedes it (the
+    // owner-incident shape — a pre-canonical checkpoint parked at the head
+    // would otherwise block its own replacement forever).
+    const serverCheckpointUsable =
+      meta.hasSnapshot &&
+      meta.storeSchemaVersion !== undefined &&
+      meta.storeSchemaVersion !== null &&
+      meta.storeSchemaVersion === CANONICAL_SNAPSHOT_FORMAT_VERSION;
+    const newerThanServer = !serverCheckpointUsable || this.cursorSeq > (meta.upToSeq ?? 0);
     const newerThanUploaded =
       this.uploadedSnapshotSeq === null || this.cursorSeq > this.uploadedSnapshotSeq;
     if (!newerThanServer || !newerThanUploaded) return;

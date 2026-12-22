@@ -541,6 +541,43 @@ describe("snapshot image header preflight and epoch wipe guards", () => {
     }
   });
 
+  it("owner incident: pruned log + pre-canonical checkpoint — a fresh device replays tail-only AND re-publishes a canonical checkpoint at head in the same pull", async () => {
+    const relay = new MemoryRelay();
+    relay.ingest(await seal(baseLogEnvs()));
+    // The live-incident shape: the log is pruned below the only checkpoint,
+    // and that checkpoint predates the canonical format.
+    relay.pruneUpToSeq(1);
+    relay.putSnapshot(
+      await testCrypto().encryptSnapshot(new Store().snapshot()),
+      2,
+      0,
+      null, // pre-canonical: no storeSchemaVersion
+    );
+
+    const transport = new MemoryTransport(relay);
+    const uploadSpy = vi.spyOn(transport, "uploadSnapshot");
+    const store = new Store();
+    const engine = makeEngine(store, transport);
+
+    // No refusal: tail-only replay (seq 1 is pruned; the refused checkpoint
+    // was the only thing covering it).
+    await engine.pull();
+    expect(engine.getCursorSeq()).toBe(2);
+    expect(store.getNode(BASE_NODE)).toBeUndefined();
+    expect(titleOf(store, BASE_NODE_2)).toBe("Second base");
+
+    // The fresh device verified the whole served window from cursor 0, so the
+    // upload gate opens and the SAME pull supersedes the pre-canonical
+    // checkpoint with a canonical one at head — the relay heals for every
+    // future device.
+    expect(uploadSpy).toHaveBeenCalledTimes(1);
+    const meta = relay.getSnapshotMeta();
+    expect(meta.storeSchemaVersion).toBe(1);
+    expect(meta.upToSeq).toBe(2);
+    expect(meta.hasSnapshot).toBe(true);
+    store.close();
+  });
+
   it("preflight rejects user_version above supported SCHEMA_VERSION explicitly", () => {
     const s = new Store();
     s.database.pragma("user_version = 999");

@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-22
 
+- **fix(flutter): non-canonical checkpoints no longer block their own supersede at an equal watermark (TS lockstep).** The upload gate compared only seqs; a pre-canonical checkpoint at the head made the watermark comparison false forever. Not-canonical = not covering — a fresh replay supersedes it in the same pull.
+
+## 2026-12-22
+
 - **fix(flutter): checkpoint-refusal fallback covers pruned logs (TS lockstep).** The fatal-on-pruned rule only made sense for readable checkpoints; a refused (pre-canonical/unsupported/image-rejected) checkpoint now downgrades to a contiguous replay of whatever the log serves on pruned logs too — honestly tail-only, with an explicit debugPrint naming the prune floor and the unrecoverable pre-prune history. Fresh installs replay the served window, verify through the head, and re-publish a canonical checkpoint in the same pull.
 
 ## 2026-12-22
