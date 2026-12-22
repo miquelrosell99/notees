@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "generatedAt": "2026-12-22T12:04:42Z",
+  "components": {
+    "cli": {
+      "stable": {
+        "version": "4.7.12",
+        "tag": "cli-v4.7.12",
+        "sha256": "a0922302d6267fac73a77a33375fced4071d8e0410d04225a5c20da8007c5c50",
+        "signature": "untrusted comment: notees release signature\nRUR2PylD1b0UPYGXEoGt7d9zqnQodp8NFuXB+SX06ByRwh0HNXzi10O8Rw+MpNbPyYbU2kmyW1AKqN8WIWLfFD0/bNnyTwJHBAo=\ntrusted comment: timestamp:1797941078\nRUR2PylD1b0UPRDVNCvlXfslNhwJR1too0Ic7NgX/4NMzk2TL0glKzSw26FrO2XVbO4YWONF1Bl8p7C4T68E/MTHC1LOrnXidA0=",
+        "minNode": 22,
+        "url": "https://github.com/miquelrosell99/notees/releases/download/cli-v4.7.12/cli.mjs"
+      },
+      "nightly": null
+    }
+  }
+}
