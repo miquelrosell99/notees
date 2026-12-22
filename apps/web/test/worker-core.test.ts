@@ -10,7 +10,10 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
 
-import { createSharedSpaceMirrorState, deriveDisplayName } from "@notees/domain";
+import {
+  deriveDisplayName,
+} from "@notees/domain";
+import { createSharedSpaceMirrorState } from "@notees/sync";
 import { newEnvelope } from "@notees/protocol";
 import { MemoryRelay, MemoryTransport, type SharedSpaceMirrorPersistedState } from "@notees/sync";
 

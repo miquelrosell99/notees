@@ -59,7 +59,7 @@ import { RelayStorage } from "../src/relay-storage.js";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const TSX = join(REPO_ROOT, "apps", "server", "node_modules", ".bin", "tsx");
-const SCRIPT = "../../scripts/sweep-reference-ghosts-keyed.mts";
+const SCRIPT = "../../scripts/migrations/sweep-reference-ghosts-keyed.mts";
 
 const EMAIL = "sweep-keyed@example.com";
 const PASSWORD = "sweep-keyed-password-1";
