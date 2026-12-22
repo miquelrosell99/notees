@@ -41,7 +41,7 @@ import { makeTestServer, ingest, pagePayload, closeTestServer, type TestServer }
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const TSX = join(REPO_ROOT, "apps", "server", "node_modules", ".bin", "tsx");
-const SCRIPT = "../../scripts/verify-e2ee-wire.mts";
+const SCRIPT = "../../scripts/gates/verify-e2ee-wire.mts";
 
 const EMAIL = "verify@example.com";
 const PASSWORD = "wire-verify-password-1";
