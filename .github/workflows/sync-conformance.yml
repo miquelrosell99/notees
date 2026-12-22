@@ -18,7 +18,7 @@ on:
       - 'clients/flutter/lib/**'
       - 'clients/flutter/test/sync_conformance_test.dart'
       - 'clients/flutter/pubspec.lock'
-      - 'scripts/check-sync-conformance-manifest.mjs'
+      - 'scripts/gates/check-sync-conformance-manifest.mjs'
       - '.github/workflows/sync-conformance.yml'
   pull_request:
     paths:
@@ -29,7 +29,7 @@ on:
       - 'clients/flutter/lib/**'
       - 'clients/flutter/test/sync_conformance_test.dart'
       - 'clients/flutter/pubspec.lock'
-      - 'scripts/check-sync-conformance-manifest.mjs'
+      - 'scripts/gates/check-sync-conformance-manifest.mjs'
       - '.github/workflows/sync-conformance.yml'
   workflow_dispatch:
 
@@ -53,7 +53,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Manifest sha256 gate
-        run: node scripts/check-sync-conformance-manifest.mjs
+        run: node scripts/gates/check-sync-conformance-manifest.mjs
 
       - name: Build packages (dev-condition dists for typecheck)
         run: pnpm -r --workspace-concurrency=1 --filter "./packages/*" build
@@ -91,7 +91,7 @@ jobs:
           python3 scripts/patch_mdi_icons.py
 
       - name: Manifest sha256 gate
-        run: node scripts/check-sync-conformance-manifest.mjs
+        run: node scripts/gates/check-sync-conformance-manifest.mjs
 
       - name: Run Dart conformance vectors (identical files in place)
         working-directory: clients/flutter

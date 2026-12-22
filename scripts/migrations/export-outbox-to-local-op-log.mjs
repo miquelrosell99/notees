@@ -21,12 +21,12 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { Store } from "../packages/store/dist/index.js";
-import { betterSqlite3Backend } from "../packages/store/dist/adapters/better-sqlite3.js";
+import { Store } from "../../packages/store/dist/index.js";
+import { betterSqlite3Backend } from "../../packages/store/dist/adapters/better-sqlite3.js";
 import {
   SqliteOutboxPersistence,
   exportOutboxToLocalOpLog,
-} from "../packages/sync/dist/index.js";
+} from "../../packages/sync/dist/index.js";
 
 function usage(message) {
   process.stderr.write(`notees export-outbox-to-local-op-log: ${message}\n`);

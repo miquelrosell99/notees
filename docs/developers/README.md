@@ -18,7 +18,7 @@ change it describes.
 4. **[migrations.md](migrations.md)** — changing data the live relay log
    already carries: the append-only vs in-place-rewrite decision, the
    snapshot/restore-epoch/restart sequence, and the catalog of every
-   `scripts/migrate-*.mts`.
+   `scripts/migrations/migrate-*.mts`.
 5. **[workflows.md](workflows.md)** — the server-side workflow-rules engine
    (issue #13): "when X on nodes matching Y, do Z" as coordination state,
    the evaluation point, the depth-1 loop policy, and the run audit.

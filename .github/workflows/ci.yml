@@ -63,9 +63,9 @@ jobs:
         with:
           node-version: 22
       - name: Gate self-tests
-        run: node --test scripts/check-css-tokens.test.mjs
+        run: node --test scripts/gates/check-css-tokens.test.mjs
       - name: CSS token drift
-        run: node scripts/check-css-tokens.mjs
+        run: node scripts/gates/check-css-tokens.mjs
 
   # Brand snapshot drift gate: tracked logo snapshots stay byte-identical
   # to the brand submodule source (law: brand/README.md). Needs the
@@ -80,9 +80,9 @@ jobs:
         with:
           node-version: 22
       - name: Gate self-tests
-        run: node --test scripts/check-brand-assets.test.mjs
+        run: node --test scripts/gates/check-brand-assets.test.mjs
       - name: Brand asset drift
-        run: node scripts/check-brand-assets.mjs
+        run: node scripts/gates/check-brand-assets.mjs
 
   # Web module-boundary gate: features/* are grouped into bounded contexts
   # (records/outliner/calendar/sources/sharing/shell); cross-context edges
@@ -96,6 +96,25 @@ jobs:
         with:
           node-version: 22
       - name: Gate self-tests
-        run: node --test scripts/check-web-module-boundaries.test.mjs
+        run: node --test scripts/gates/check-web-module-boundaries.test.mjs
       - name: Web module boundaries
-        run: node scripts/check-web-module-boundaries.mjs
+        run: node scripts/gates/check-web-module-boundaries.mjs
+
+  # Gate self-test sweep: every durable gate in scripts/gates/ carries a
+  # co-located self-test, and this job is the single place that runs them
+  # all (the .mts suites import package TS source — they run under tsx).
+  gates-selftests:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Enable pnpm
+        run: corepack enable && corepack prepare pnpm@9.0.0 --activate
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Gate self-tests (pure node)
+        run: node --test scripts/gates/*.test.mjs
+      - name: Gate self-tests (TS source suites)
+        run: node --import tsx --test scripts/gates/*.test.mts

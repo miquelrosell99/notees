@@ -11,7 +11,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const dir = join(root, "packages/protocol/conformance/sync");
 const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
 

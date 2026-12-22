@@ -79,13 +79,13 @@ server:
 
 | Script | What it does |
 |---|---|
-| `scripts/verify-e2ee-wire.mts` | Read-only proof of the seal against a running server: logs in, derives the master key from the account password, unwraps each workspace key, pages the relay log, and decrypts + strict-schema-validates every envelope (`VERIFY-E2EE-PASS` / `VERIFY-E2EE-FAIL` naming any plaintext or undecryptable seq) |
-| `scripts/migrate-inbox-title-keyed.mts` | Keyed Path A rename of the bare legacy lowercase `"inbox"` seed literal to `"Inbox"` (`SYSTEM_PAGE_DISPLAY_NAMES`); exact-content match only — a user-authored title is reported as drift, never touched. Dry-run first |
-| `scripts/migrate-rich-text-marks-keyed.mts` | Keyed Path A conversion of explicit `[label](href)` spans and legacy `typed_link` tokens into semantic `link`/`verb` marks on text runs (`migrateAstToRichTextMarks`). Never linkifies bare URLs on existing nodes; idempotent and dry-run first |
-| `scripts/repair-quarantined-node-refs.mts` | Keyed Path A repair for quarantined envelopes with dangling node references: reads the synced local quarantine table (plaintext after engine decrypt) and authors the repair ops through the keyed session |
-| `scripts/sweep-reference-ghosts-keyed.mts` | Keyed Path B ghost-envelope sweep on an **offline replica** (`--data-dir` required, no env default): opens the replica's sealed log via the CLI's custody (`resolveKeyedCrypto`), deletes reference-ghost rows (`scripts/lib/log-refs.ts`), bumps `restore_epoch`, and verifies zero ghosts on re-scan. Live swap is a stopped-container file copy |
+| `scripts/gates/verify-e2ee-wire.mts | Read-only proof of the seal against a running server: logs in, derives the master key from the account password, unwraps each workspace key, pages the relay log, and decrypts + strict-schema-validates every envelope (`VERIFY-E2EE-PASS` / `VERIFY-E2EE-FAIL` naming any plaintext or undecryptable seq) |
+| `scripts/migrations/migrate-inbox-title-keyed.mts | Keyed Path A rename of the bare legacy lowercase `"inbox"` seed literal to `"Inbox"` (`SYSTEM_PAGE_DISPLAY_NAMES`); exact-content match only — a user-authored title is reported as drift, never touched. Dry-run first |
+| `scripts/migrations/migrate-rich-text-marks-keyed.mts | Keyed Path A conversion of explicit `[label](href)` spans and legacy `typed_link` tokens into semantic `link`/`verb` marks on text runs (`migrateAstToRichTextMarks`). Never linkifies bare URLs on existing nodes; idempotent and dry-run first |
+| `scripts/migrations/repair-quarantined-node-refs.mts | Keyed Path A repair for quarantined envelopes with dangling node references: reads the synced local quarantine table (plaintext after engine decrypt) and authors the repair ops through the keyed session |
+| `scripts/migrations/sweep-reference-ghosts-keyed.mts | Keyed Path B ghost-envelope sweep on an **offline replica** (`--data-dir` required, no env default): opens the replica's sealed log via the CLI's custody (`resolveKeyedCrypto`), deletes reference-ghost rows (`scripts/lib/log-refs.ts`), bumps `restore_epoch`, and verifies zero ghosts on re-scan. Live swap is a stopped-container file copy |
 | `scripts/reset-test-workspace.mjs` | Disposable test-workspace lifecycle for probes/smokes: default ensures the fixed test workspace exists (minting a fresh wrapped key when absent); `--force` deletes + re-mints it; `--dry-run` prints the plan |
-| `scripts/migrate-relay-to-v4.mts` | Manual offline pre-v4 → v4 `relay.db` upgrade on a **stopped** stack (`--data-dir` required, no env default; dry-run by default, `--apply` writes). Same engine `RelayStorage` runs **automatically at boot** (`NOTEES_RELAY_AUTO_MIGRATE=true` default): backs up `relay.db` + rewritten blobs, preserves all coordination tables + wrapped keys + valid sealed checkpoints + the `seq` high-water mark, and moves pre-v4 envelopes into `legacy_envelope_v3`. Any member client (old or new, no ordering requirement) decrypts them locally via `POST /legacy-catch-up` and publishes a v4 checkpoint that clears the archive (`deployment.md` §7) |
+| `scripts/migrations/migrate-relay-to-v4.mts | Manual offline pre-v4 → v4 `relay.db` upgrade on a **stopped** stack (`--data-dir` required, no env default; dry-run by default, `--apply` writes). Same engine `RelayStorage` runs **automatically at boot** (`NOTEES_RELAY_AUTO_MIGRATE=true` default): backs up `relay.db` + rewritten blobs, preserves all coordination tables + wrapped keys + valid sealed checkpoints + the `seq` high-water mark, and moves pre-v4 envelopes into `legacy_envelope_v3`. Any member client (old or new, no ordering requirement) decrypts them locally via `POST /legacy-catch-up` and publishes a v4 checkpoint that clears the archive (`deployment.md` §7) |
 
 Run TS scripts from the repo root with `pnpm --filter @notees/server exec tsx ../../scripts/<name>.mts …`
 (or the CLI's tsx). Content judgments never run on the server.
@@ -142,9 +142,9 @@ directory first, then export every unacknowledged outbox row (including quaranti
 back to `local_op_log` with verified id-set equality:
 
 ```bash
-node scripts/export-outbox-to-local-op-log.mjs --state-dir <state-dir> [--workspace <uuid>]
+node scripts/migrations/export-outbox-to-local-op-log.mjs --state-dir <state-dir> [--workspace <uuid>]
 # or explicit pair:
-node scripts/export-outbox-to-local-op-log.mjs --store <store.db> --outbox <outbox.db>
+node scripts/migrations/export-outbox-to-local-op-log.mjs --store <store.db> --outbox <outbox.db>
 ```
 
 The export is non-destructive to the outbox DB and idempotent (`ON CONFLICT` update +

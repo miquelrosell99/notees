@@ -67,7 +67,7 @@ import {
   wireEnvelopeSchema,
   type KdfRecord,
   type WireEnvelope,
-} from "../packages/protocol/src/index.ts";
+} from "../../packages/protocol/src/index.ts";
 
 // WebCrypto's CryptoKey is ambient in the DOM lib but not under @types/node
 // (the server package compiles without DOM) — derive it, as migrate-e2ee does.

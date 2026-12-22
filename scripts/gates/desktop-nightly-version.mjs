@@ -25,7 +25,7 @@ export function nightlyVersion(baseVersion, date, runNumber) {
   return `${nextPatch(baseVersion)}-nightly.${yyyymmdd}.${runNumber}`;
 }
 
-export function run(root = join(dirname(fileURLToPath(import.meta.url)), '..'), runNumber = process.env.GITHUB_RUN_NUMBER) {
+export function run(root = join(dirname(fileURLToPath(import.meta.url)), '../..'), runNumber = process.env.GITHUB_RUN_NUMBER) {
   if (runNumber === undefined || runNumber === '') {
     throw new Error('run number required (arg 2 or GITHUB_RUN_NUMBER)');
   }

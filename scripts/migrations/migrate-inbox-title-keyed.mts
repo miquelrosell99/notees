@@ -29,14 +29,14 @@
  *     [--state-path <cli state.json>] [--profile <name>]
  */
 
-import { defaultStatePath, serverState } from "../clients/cli/src/state.ts";
-import { openLocalWorkspace } from "../clients/cli/src/local-workspace.ts";
+import { defaultStatePath, serverState } from "../../clients/cli/src/state.ts";
+import { openLocalWorkspace } from "../../clients/cli/src/local-workspace.ts";
 
 import {
   buildOps,
   planInboxTitle,
   type InboxTitlePlan,
-} from "./lib/migrations/inbox-title.ts";
+} from "../lib/migrations/inbox-title.ts";
 
 interface CliOptions {
   server: string;

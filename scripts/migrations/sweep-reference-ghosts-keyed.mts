@@ -67,12 +67,12 @@ import { execSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import type { Envelope } from "../packages/protocol/src/index.ts";
-import { RelayStorage, storedToEnvelope } from "../apps/server/src/relay-storage.ts";
-import { defaultStatePath, serverState } from "../clients/cli/src/state.ts";
-import { openLocalWorkspace, resolveKeyedCrypto } from "../clients/cli/src/local-workspace.ts";
+import type { Envelope } from "../../packages/protocol/src/index.ts";
+import { RelayStorage, storedToEnvelope } from "../../apps/server/src/relay-storage.ts";
+import { defaultStatePath, serverState } from "../../clients/cli/src/state.ts";
+import { openLocalWorkspace, resolveKeyedCrypto } from "../../clients/cli/src/local-workspace.ts";
 
-import { LOG_CREATE_ID_FIELDS, referencedNodeIds } from "./lib/log-refs.ts";
+import { LOG_CREATE_ID_FIELDS, referencedNodeIds } from "../lib/log-refs.ts";
 
 interface CliOptions {
   dataDir: string;
@@ -160,7 +160,7 @@ async function scanLog(
   const db = (relay as unknown as { db: import("better-sqlite3").Database }).db;
   const stored = db
     .prepare("SELECT * FROM envelope WHERE workspace_id = ? ORDER BY seq ASC")
-    .all(workspaceId) as import("../apps/server/src/relay-storage.ts").StoredEnvelope[];
+    .all(workspaceId) as import("../../apps/server/src/relay-storage.ts").StoredEnvelope[];
   const opened: Envelope[] = [];
   for (let i = 0; i < stored.length; i += 500) {
     opened.push(...(await Promise.all(stored.slice(i, i + 500).map((row) => decrypt(storedToEnvelope(row))))));

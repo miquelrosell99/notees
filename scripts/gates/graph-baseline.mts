@@ -42,17 +42,17 @@ import { performance } from "node:perf_hooks";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import type { GraphEdge, GraphEdgeKind, GraphTopology } from "../packages/store/src/index.ts";
+import type { GraphEdge, GraphEdgeKind, GraphTopology } from "../../packages/store/src/index.ts";
 import {
   DEFAULT_GRAPH_SETTINGS,
   applyGraphSettings,
-} from "../apps/web/src/features/collection/graph/filter.ts";
+} from "../../apps/web/src/features/collection/graph/filter.ts";
 import {
   GraphEngine,
   buildGraphEngineConfig,
   type GraphEngineEdge,
   type GraphEngineNode,
-} from "../apps/web/src/features/collection/graph/engine/index.ts";
+} from "../../apps/web/src/features/collection/graph/engine/index.ts";
 
 // --- deterministic PRNG (mulberry32 — same idiom as bench-replay) -------------
 

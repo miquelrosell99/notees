@@ -254,7 +254,7 @@ whenever `relay.db` hygiene matters.
   - **Opt out / run offline:** set `NOTEES_RELAY_AUTO_MIGRATE=false` to make boot
     fail loud on a pre-v4 file instead. To inspect or migrate by hand with the
     stack stopped (`docker compose stop notees-sync`), run
-    `pnpm --filter @notees/server exec tsx ../../scripts/migrate-relay-to-v4.mts
+    `pnpm --filter @notees/server exec tsx ../../scripts/migrations/migrate-relay-to-v4.mts
     --data-dir <data-dir>` (dry run) and append `--apply`.
   - **Rollback note:** a pre-v4 binary cannot open a v4-migrated `relay.db`.
     Rolling back past the v4 cutover means restoring
@@ -319,7 +319,7 @@ quick version.
    (`/classes`, `/objects…`, `/properties/:id/values`, `/search`) answers 404, and no
    route returns envelope payloads except the relay catch-up — where every payload is
    the `{"$e": {iv, ct}}` slot, never plaintext.
-2. **The wire is sealed.** Run `scripts/verify-e2ee-wire.mts` against the stack (see
+2. **The wire is sealed.** Run `scripts/gates/verify-e2ee-wire.mts` against the stack (see
    `docs/features/e2ee.md`): it logs in, unwraps each workspace key from your password,
    pages the whole log, and decrypts + schema-validates every envelope, failing on any
    plaintext or undecryptable payload. Also confirm `POST /api/relay/v2/batch` rejects

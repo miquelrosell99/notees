@@ -29,7 +29,7 @@ on:
       - "packages/**"
       - "src-tauri/**"
       - "pnpm-lock.yaml"
-      - "scripts/desktop-nightly-version.mjs"
+      - "scripts/gates/desktop-nightly-version.mjs"
       - ".github/workflows/desktop-nightly.yml"
   workflow_dispatch:
 
@@ -63,8 +63,8 @@ jobs:
       - name: Compute the nightly version (tested script)
         shell: bash
         run: |
-          node --test scripts/desktop-nightly-version.test.mjs
-          VERSION=$(node scripts/desktop-nightly-version.mjs "${{ github.run_number }}" | sed 's/nightly version: //')
+          node --test scripts/gates/desktop-nightly-version.test.mjs
+          VERSION=$(node scripts/gates/desktop-nightly-version.mjs "${{ github.run_number }}" | sed 's/nightly version: //')
           echo "Nightly version: $VERSION"
           echo "NIGHTLY_VERSION=$VERSION" >> "$GITHUB_ENV"
       - name: Clear the way for latest.json (name collision only)

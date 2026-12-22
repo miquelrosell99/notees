@@ -17,7 +17,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+const rootDir = join(dirname(fileURLToPath(import.meta.url)), '../..');
 
 /** Byte-identical snapshot pairs: [brand source, tracked copy]. */
 export const PAIRS = [

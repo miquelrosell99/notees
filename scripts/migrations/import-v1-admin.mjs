@@ -25,7 +25,7 @@
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 
-import { AuthStorage, hashPassword } from "../apps/server/src/auth.ts";
+import { AuthStorage, hashPassword } from "../../apps/server/src/auth.ts";
 
 const args = parseArgs({
   options: {

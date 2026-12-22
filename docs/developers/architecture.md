@@ -505,7 +505,7 @@ mixed-version legacy binaries writing `local_op_log` are also picked up on the n
 Unified rehydration then re-applies missing local echoes from the outbox into the projection
 (non-bricking `local_guard` retry scheduling on guard failure). Downgrade to a legacy binary that reads `local_op_log`:
 stop client processes on that state dir and run
-`node scripts/export-outbox-to-local-op-log.mjs --state-dir <dir> [--workspace <uuid>]`
+`node scripts/migrations/export-outbox-to-local-op-log.mjs --state-dir <dir> [--workspace <uuid>]`
 (or `--store <db> --outbox <db>`), which calls `exportOutboxToLocalOpLog` to write all
 unacknowledged outbox rows (including quarantined ones) back to `local_op_log` with
 `pushed_at = NULL` and verifies exact id-set equality. The `local_op_log` table remains in
@@ -889,7 +889,7 @@ Runners: `packages/sync/test/conformance.test.ts` (TS `SyncEngine` + real store)
 and `clients/flutter/test/sync_conformance_test.dart` (Flutter `SyncV2Service` +
 sqflite ffi file DBs) both verify manifest sha256, execute every vector file,
 and assert identical fields. CI workflow `.github/workflows/sync-conformance.yml`
-runs `node scripts/check-sync-conformance-manifest.mjs` plus both runners.
+runs `node scripts/gates/check-sync-conformance-manifest.mjs` plus both runners.
 Building the corpus caught and fixed real Flutter applier bugs: missing
 `rebuildEdges` on `property.set`/`property.unset`/`property.empty` and divergent
 property-edge `created_at`/ref-range/date-ancestor rules (now 1:1 with TS

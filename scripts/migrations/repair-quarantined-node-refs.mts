@@ -32,10 +32,10 @@
  *     [--state-path <cli state.json>] [--profile <name>]
  */
 
-import { dateNodeId, dateNodeLabel, parseDateNodeId } from "../packages/domain/src/dates.ts";
-import { SYSTEM_CLASS_UUIDS } from "../packages/domain/src/seeds.ts";
-import { defaultStatePath } from "../clients/cli/src/state.ts";
-import { openLocalWorkspace } from "../clients/cli/src/local-workspace.ts";
+import { dateNodeId, dateNodeLabel, parseDateNodeId } from "../../packages/domain/src/dates.ts";
+import { SYSTEM_CLASS_UUIDS } from "../../packages/domain/src/seeds.ts";
+import { defaultStatePath } from "../../clients/cli/src/state.ts";
+import { openLocalWorkspace } from "../../clients/cli/src/local-workspace.ts";
 
 interface CliOptions {
   server: string;

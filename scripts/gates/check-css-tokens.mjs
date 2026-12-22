@@ -167,7 +167,7 @@ function* walk(dir) {
   }
 }
 
-export function run(root = join(dirname(fileURLToPath(import.meta.url)), '..')) {
+export function run(root = join(dirname(fileURLToPath(import.meta.url)), '../..')) {
   const srcRoot = join(root, 'apps', 'web', 'src');
   const skips = new Set(TOKEN_SOURCES.map((p) => join(root, p)));
   const all = [];

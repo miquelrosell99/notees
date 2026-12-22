@@ -55,7 +55,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { performance } from "node:perf_hooks";
 
-import { newEnvelope, type Envelope } from "../packages/protocol/src/index.ts";
+import { newEnvelope, type Envelope } from "../../packages/protocol/src/index.ts";
 import {
   Store,
   StoreError,
@@ -63,8 +63,8 @@ import {
   type SqliteDB,
   type SqliteStatement,
   type StoreBackend,
-} from "../packages/store/src/index.ts";
-import { betterSqlite3Backend } from "../packages/store/src/adapters/better-sqlite3.ts";
+} from "../../packages/store/src/index.ts";
+import { betterSqlite3Backend } from "../../packages/store/src/adapters/better-sqlite3.ts";
 
 // --- args (read inside main; the module is importable for the tests) --------
 

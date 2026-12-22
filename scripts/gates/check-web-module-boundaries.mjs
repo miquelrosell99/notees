@@ -28,7 +28,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const rootDir = join(dirname(fileURLToPath(import.meta.url)), "..");
+const rootDir = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
 export const MODULES = {
   records: ["collection", "classview", "metadata", "cards", "record", "query-dsl"],

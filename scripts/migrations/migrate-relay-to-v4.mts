@@ -25,7 +25,7 @@ import {
   applyRelayV4Upgrade,
   formatRelayV4UpgradePlan,
   inspectRelayV4Upgrade,
-} from "../apps/server/src/relay-v4-upgrade.ts";
+} from "../../apps/server/src/relay-v4-upgrade.ts";
 
 function parseArgs(argv: string[]): { dataDir: string; apply: boolean } {
   const index = argv.indexOf("--data-dir");

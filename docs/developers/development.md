@@ -37,9 +37,9 @@ Run from the repo root:
 | `pnpm --filter @notees/server dev` | `tsx watch src/server.ts` — dev server with reload |
 | `pnpm --filter @notees/web dev` | vite dev server (browser client against a running server) |
 | the CLI | in-tree at `clients/cli` (a root workspace project) — `pnpm --filter @notees/cli dev -- <args>` runs it from source via tsx |
-| `node scripts/check-css-tokens.mjs` | the CSS token-drift gate — app CSS must reference `var(--*)` tokens; law-owned literals (colors, motion, spacing, z-index) fail CI. Dependency-free; self-tests at `node --test scripts/check-css-tokens.test.mjs` |
-| `node scripts/check-brand-assets.mjs` | the brand snapshot drift gate — `brand/` (the identity submodule) is the single source of truth (`brand/README.md`) and the tracked byte-copies of its logo assets (`apps/web/public/`, `clients/flutter/web/`) must stay sha256-identical to it; resize/re-encode derivatives (tauri icon variants, `pwa-*.png`, maskable icons, `.ico`/`.icns`) are tooling-regenerated and out of scope. Needs the submodule initialized; dependency-free; self-tests at `node --test scripts/check-brand-assets.test.mjs` |
-| `node scripts/check-web-module-boundaries.mjs` | the web module-boundary gate — `apps/web/src/features/*` dirs are grouped into bounded contexts (records: collection/classview/metadata/cards/record/query-dsl · outliner: block-editor/page-sections · calendar: calendar/date-pickers · sources · sharing · shell: modals/pickers/node-menu/settings/workspaces/command-palette/sidebar/trash/icon-picker/find-in-page/import/export/console/palette-batch/templates/archived/research-lint/connector/search-filters/search/contacts/workflows); imports within a module and INTO shell are free, any other cross-context edge must be in the gate's measured-baseline list — a NEW edge fails until the map is amended deliberately (ratchet). Platform areas (`src/core`, `src/ui`, `src/editor`, `src/worker`, `src/components`, `src/utils`) may import any module. Dependency-free; self-tests at `node --test scripts/check-web-module-boundaries.test.mjs` |
+| `node scripts/gates/check-css-tokens.mjs` | the CSS token-drift gate — app CSS must reference `var(--*)` tokens; law-owned literals (colors, motion, spacing, z-index) fail CI. Dependency-free; self-tests at `node --test scripts/gates/check-css-tokens.test.mjs` |
+| `node scripts/gates/check-brand-assets.mjs` | the brand snapshot drift gate — `brand/` (the identity submodule) is the single source of truth (`brand/README.md`) and the tracked byte-copies of its logo assets (`apps/web/public/`, `clients/flutter/web/`) must stay sha256-identical to it; resize/re-encode derivatives (tauri icon variants, `pwa-*.png`, maskable icons, `.ico`/`.icns`) are tooling-regenerated and out of scope. Needs the submodule initialized; dependency-free; self-tests at `node --test scripts/gates/check-brand-assets.test.mjs` |
+| `node scripts/gates/check-web-module-boundaries.mjs` | the web module-boundary gate — `apps/web/src/features/*` dirs are grouped into bounded contexts (records: collection/classview/metadata/cards/record/query-dsl · outliner: block-editor/page-sections · calendar: calendar/date-pickers · sources · sharing · shell: modals/pickers/node-menu/settings/workspaces/command-palette/sidebar/trash/icon-picker/find-in-page/import/export/console/palette-batch/templates/archived/research-lint/connector/search-filters/search/contacts/workflows); imports within a module and INTO shell are free, any other cross-context edge must be in the gate's measured-baseline list — a NEW edge fails until the map is amended deliberately (ratchet). Platform areas (`src/core`, `src/ui`, `src/editor`, `src/worker`, `src/components`, `src/utils`) may import any module. Dependency-free; self-tests at `node --test scripts/gates/check-web-module-boundaries.test.mjs` |
 
 Per-package scripts (`packages/*`): `test` (vitest run), `typecheck` (tsc --noEmit). Apps
 add `dev`/`build`/`start` (`apps/server`: `start` = `node dist/server.js`).
@@ -284,7 +284,7 @@ bytes) — the root `fixture-drift` workflow sha256-compares
 sha256-pinned by `manifest.json`, spec in its `README.md`) pins deterministic
 remote apply, dependency parking/drain, full-envelope dispositions,
 `ProjectionHealth`, and checkpoint-upload purity across TypeScript and Flutter.
-`manifest.json` is gated by `node scripts/check-sync-conformance-manifest.mjs`
+`manifest.json` is gated by `node scripts/gates/check-sync-conformance-manifest.mjs`
 and re-checked in-process by both runners; `packages/sync/test/conformance.test.ts`
 and `clients/flutter/test/sync_conformance_test.dart` read the same files in
 place, assert sibling groups share byte-identical `expected` blocks, and never
@@ -325,7 +325,7 @@ clients receive purely through the log (e.g. a binding-row move — ordinary
 but the slice's changelog records that the check ran and no client carries the
 touched slice, never a silent "follow-up". Live-workspace convergence for a seed
 change is a Path A migration script (one appended envelope per drifted
-workspace, dry-run first — `scripts/migrate-*.mts`, `migrations.md`) or an
+workspace, dry-run first — `scripts/migrations/migrate-*.mts`, `migrations.md`) or an
 idempotent client ensure; the sync server does not back-fill existing
 workspaces (seeds shape new workspaces only — SCHEMA.md "System seed manifest").
 

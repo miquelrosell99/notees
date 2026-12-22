@@ -19,9 +19,9 @@
  *     [--state-path <cli state.json>] [--profile <name>]
  */
 
-import { defaultStatePath, serverState } from "../clients/cli/src/state.ts";
-import { openLocalWorkspace } from "../clients/cli/src/local-workspace.ts";
-import { buildOps, planRichTextMarkMigration } from "./lib/migrations/rich-text-marks.ts";
+import { defaultStatePath, serverState } from "../../clients/cli/src/state.ts";
+import { openLocalWorkspace } from "../../clients/cli/src/local-workspace.ts";
+import { buildOps, planRichTextMarkMigration } from "../lib/migrations/rich-text-marks.ts";
 
 interface CliOptions {
   server: string;

@@ -13,13 +13,15 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "release": "pnpm -r --filter \"./packages/*\" build && pnpm -r --filter \"./packages/*\" publish",
-    "test-workspace:reset": "node scripts/reset-test-workspace.mjs"
+    "test-workspace:reset": "node scripts/reset-test-workspace.mjs",
+    "gates": "node --test scripts/gates/*.test.mjs && node --import tsx --test scripts/gates/*.test.mts"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.12.4",
     "tsup": "^8.3.0",
     "typescript": "^5.6.0",
-    "vitest": "^2.1.0"
+    "vitest": "^2.1.0",
+    "tsx": "^4.19.0"
   },
   "pnpm": {
     "overrides": {
