@@ -4,13 +4,15 @@
  * `notees shell` `export(ids)` helper — one implementation, both surfaces.
  */
 
+import { deriveDisplayName } from "@notees/domain";
 import {
   bundleMarkdown,
-  deriveDisplayName,
   type ExportBundle,
+} from "@notees/export/bundle";
+import {
   type ExportContext,
   type ExportNode,
-} from "@notees/export";
+} from "@notees/export/document";
 
 import type { ApiClient } from "./client.js";
 import { CliError, EXIT } from "./exit-codes.js";

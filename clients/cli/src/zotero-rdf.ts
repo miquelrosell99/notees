@@ -47,7 +47,7 @@ import {
   type CslName,
   type CslType,
   type SourceClassName,
-} from "@notees/export";
+} from "@notees/export/csl";
 
 /** The parse output: a CSL item plus the Zotero-specific fields the CLI fills. */
 export interface ZoteroItem extends CslItem {

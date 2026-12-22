@@ -33,9 +33,14 @@ import type {
   ExportDocument,
   ExportDocumentChild,
   ExportSpan,
-  ResolvedExportOptions,
-} from "@notees/export";
-import { isEmptyPropertyValue, qualifierTail, withoutLeadingTitle, withoutLeadingTitleBlocks } from "@notees/export";
+} from "@notees/export/document";
+import type { ResolvedExportOptions } from "@notees/export/options";
+import {
+  isEmptyPropertyValue,
+  qualifierTail,
+  withoutLeadingTitle,
+  withoutLeadingTitleBlocks,
+} from "@notees/export/document";
 
 import { resolveMdiIconName } from "../Icon.js";
 

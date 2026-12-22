@@ -61,7 +61,7 @@
  * each other).
  */
 import { useState, useCallback, useEffect, useMemo } from "react";
-import type { ExportOptions } from "@notees/export";
+import type { ExportOptions } from "@notees/export/options";
 
 import { useCopiedState } from "../modals/useCopiedState.js";
 import { Modal } from "../../components/ui/kit/Modal.js";

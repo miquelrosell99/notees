@@ -21,7 +21,7 @@ import repl from "node:repl";
 import { format } from "node:util";
 import vm from "node:vm";
 
-import { concatBundleMarkdown } from "@notees/export";
+import { concatBundleMarkdown } from "@notees/export/bundle";
 import { describeOp, OP_CATALOG, type Envelope } from "@notees/protocol";
 
 import type { ApiClient } from "./client.js";

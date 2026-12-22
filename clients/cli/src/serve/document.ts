@@ -1,4 +1,4 @@
-import type { CslItem } from "@notees/export";
+import type { CslItem } from "@notees/export/csl";
 
 import type { CiteRenderer } from "./cite.js";
 import { cslItemFor } from "./csl-items.js";

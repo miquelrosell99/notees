@@ -10,12 +10,12 @@
  */
 
 import { SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
+import { VCARD_REF_PREFIX } from "@notees/export/vcard";
 import {
-  VCARD_REF_PREFIX,
   serializeVCard,
   type VCardExportContact,
   type VCardExportResult,
-} from "@notees/export";
+} from "@notees/export/vcard";
 
 import type { AnyClient } from "../collection/types.js";
 import { titleOf } from "../../ui/dateDisplay.js";

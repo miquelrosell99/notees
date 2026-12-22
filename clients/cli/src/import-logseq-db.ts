@@ -43,12 +43,14 @@ import {
   parseIsoDate,
 } from "@notees/domain";
 import {
-  buildLogseqDbModel,
   decodeKvs,
   type KvsRow,
+} from "@notees/export/import/logseq-db/decode";
+import {
+  buildLogseqDbModel,
   type LqNode,
   type LogseqDbModel,
-} from "@notees/export";
+} from "@notees/export/import/logseq-db/model";
 
 import type { ApiClient } from "./client.js";
 import type { LocalWorkspace } from "./local-workspace.js";

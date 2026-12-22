@@ -17,12 +17,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import initSqlJs from "sql.js";
 import sqlWasmUrl from "sql.js/dist/sql-wasm.wasm?url";
 
+import { decodeKvs } from "@notees/export/import/logseq-db/decode";
 import {
   buildLogseqDbModel,
-  countMdBlocks,
-  decodeKvs,
   type LogseqDbModel,
-} from "@notees/export";
+} from "@notees/export/import/logseq-db/model";
+import { countMdBlocks } from "@notees/export/import/logseq-markdown";
 
 import { Modal } from "../../components/ui/kit/Modal.js";
 import { Button } from "../../components/ui/kit/Button.js";

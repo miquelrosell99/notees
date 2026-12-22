@@ -14,10 +14,10 @@
  */
 
 import {
-  markdownBlockAst,
   normalizeMetadata,
   parseFrontmatter,
-} from "@notees/export";
+} from "@notees/export/import/frontmatter";
+import { markdownBlockAst } from "@notees/export/import/markdown-ast";
 import { uuidv7 } from "uuidv7";
 
 import type { AnyClient } from "../../collection/types.js";

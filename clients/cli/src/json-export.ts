@@ -7,11 +7,11 @@
  * selectors.
  */
 
+import { type ExportContext } from "@notees/export/document";
 import {
   buildJsonArchive,
-  type ExportContext,
   type JsonArchive,
-} from "@notees/export";
+} from "@notees/export/json-archive";
 
 import { CliError, EXIT } from "./exit-codes.js";
 import type { LocalWorkspace } from "./local-workspace.js";

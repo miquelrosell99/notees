@@ -30,7 +30,7 @@ import type {
   LqPropValue,
   LogseqDbModel,
   LogseqDbSkipped,
-} from "@notees/export";
+} from "@notees/export/import/logseq-db/model";
 
 import type { AnyClient } from "../../collection/types.js";
 import type {

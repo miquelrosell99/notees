@@ -22,7 +22,7 @@ import {
   JSON_ARCHIVE_FORMAT,
   type JsonArchive,
   type JsonArchiveNode,
-} from "@notees/export";
+} from "@notees/export/json-archive";
 import type { Envelope } from "@notees/protocol";
 import { newEnvelope } from "@notees/protocol";
 import { Store } from "@notees/store";

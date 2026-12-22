@@ -36,7 +36,7 @@ import {
   sourceVenueFor,
   type SystemClassName,
 } from "@notees/domain";
-import { renderCsv } from "@notees/export";
+import { renderCsv } from "@notees/export/csv";
 import type { CompileOptions, QueryAst } from "@notees/query";
 
 import { titleOf } from "../../ui/dateDisplay.js";

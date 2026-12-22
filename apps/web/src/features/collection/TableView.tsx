@@ -112,7 +112,11 @@
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { isRangeDatetimeValue, isReadonlyProperty, isValidTimeOfDay, parseDateNodeId, plainTextExcerpt, SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
-import { renderCsv, renderXlsx, type XlsxCell } from "@notees/export";
+import { renderCsv } from "@notees/export/csv";
+import {
+  renderXlsx,
+  type XlsxCell,
+} from "@notees/export/xlsx";
 
 import { BooleanToggle, Button, ButtonWithPanel, Checkbox, ContextMenu, AddPill } from "../../components/ui/kit/index.js";
 import { Icon } from "../../ui/Icon.js";

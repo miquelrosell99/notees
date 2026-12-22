@@ -25,13 +25,15 @@
 
 import {
   EXPORT_FORMATS,
-  optionSpecsFor,
   type ExportFormatAvailability,
   type ExportFormatDefinition,
+} from "@notees/export/formats";
+import {
+  optionSpecsFor,
   type ExportFormatId,
   type ExportOptionChoice,
   type ExportOptions,
-} from "@notees/export";
+} from "@notees/export/options";
 
 /**
  * The modal's own subtree option: which child pages join the export. It is

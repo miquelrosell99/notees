@@ -40,7 +40,7 @@ import {
   parseDateNodeId,
   stringifyContentAst,
 } from "@notees/domain";
-import { renderContent } from "@notees/export";
+import { renderContent } from "@notees/export/markdown";
 import {
   Clock,
   b64uDecode,

@@ -10,9 +10,11 @@
 import {
   bundleMarkdown,
   concatBundleMarkdown,
+} from "@notees/export/bundle";
+import {
   type ExportContext,
   type ExportNode,
-} from "@notees/export";
+} from "@notees/export/document";
 import { rendersAsInlineBlock } from "@notees/domain";
 
 import { titleOf } from "./dateDisplay.js";

@@ -15,15 +15,15 @@
 import { uuidv7 } from "uuidv7";
 
 import { SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
+import { VCARD_REF_PREFIX } from "@notees/export/vcard";
+import { parseVCard } from "@notees/export/vcard";
 import {
-  VCARD_REF_PREFIX,
-  parseVCard,
   planVCardImport,
   type VCardExistingContact,
   type VCardImportContext,
   type VCardImportPlan,
   type VCardPlanOp,
-} from "@notees/export";
+} from "@notees/export/vcard";
 
 import type { ClientWriteOp } from "@/core/workspace-client/index.js";
 

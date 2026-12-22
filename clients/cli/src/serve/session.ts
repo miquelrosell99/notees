@@ -2,7 +2,11 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
-import { SOURCE_CLASS_IDS, sourceClassOf, yearFromDate } from "@notees/export";
+import {
+  SOURCE_CLASS_IDS,
+  sourceClassOf,
+  yearFromDate,
+} from "@notees/export/csl";
 
 import { openLocalWorkspace, type LocalWorkspace } from "../local-workspace.js";
 import { acquireStoreLock, releaseStoreLock } from "../store-lock.js";

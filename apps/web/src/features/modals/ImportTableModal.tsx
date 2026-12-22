@@ -27,7 +27,11 @@
 
 import { useMemo, useState } from "react";
 import { uuidv7 } from "uuidv7";
-import { parseCsvTable, parseXlsxTable, type TableMatrix } from "@notees/export";
+import {
+  parseCsvTable,
+  parseXlsxTable,
+  type TableMatrix,
+} from "@notees/export/table-import";
 
 import { Modal } from "../../components/ui/kit/Modal.js";
 import { Button } from "../../components/ui/kit/Button.js";

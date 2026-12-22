@@ -22,7 +22,8 @@
 import { pdf } from "@react-pdf/renderer";
 import { zipSync } from "fflate";
 
-import { exportFileName, type ResolvedExportOptions } from "@notees/export";
+import { exportFileName } from "@notees/export/bundle";
+import { type ResolvedExportOptions } from "@notees/export/options";
 
 import { titleOfNode } from "../dateDisplay.js";
 import { blobBytes } from "../../core/workspace-client/asset-transport.js";

@@ -41,32 +41,42 @@
 
 import { zipSync } from "fflate";
 
+import { serializeBibtex } from "@notees/export/bibtex";
 import {
-  buildExportDocument,
-  buildJsonArchive,
   bundleMarkdown,
   concatBundleMarkdown,
-  cslToBib,
   exportFileName,
-  nodeToCsl,
-  nodeToMarkdown,
-  renderContent,
-  renderExportDocumentToDocx,
-  renderExportDocumentToHtml,
-  renderExportDocumentToLatex,
-  renderJsonArchive,
-  resolveExportOptions,
-  serializeBibtex,
   type ExportBundle,
+  type ExportFile,
+} from "@notees/export/bundle";
+import {
+  cslToBib,
+  nodeToCsl,
+} from "@notees/export/csl";
+import {
+  buildExportDocument,
   type ExportContext,
   type ExportDocument,
-  type ExportFile,
-  type ExportFormatId,
   type ExportNode,
-  type ExportOptions,
   type ExportPropertyValue,
+} from "@notees/export/document";
+import { renderExportDocumentToDocx } from "@notees/export/docx";
+import { renderExportDocumentToHtml } from "@notees/export/html";
+import {
+  buildJsonArchive,
+  renderJsonArchive,
+} from "@notees/export/json-archive";
+import { renderExportDocumentToLatex } from "@notees/export/latex";
+import {
+  nodeToMarkdown,
+  renderContent,
+} from "@notees/export/markdown";
+import {
+  resolveExportOptions,
+  type ExportFormatId,
+  type ExportOptions,
   type ResolvedExportOptions,
-} from "@notees/export";
+} from "@notees/export/options";
 import { rendersAsInlineBlock, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
 
 import { titleOfNode, titleOf } from "../../ui/dateDisplay.js";

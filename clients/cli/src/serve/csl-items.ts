@@ -1,5 +1,9 @@
 import { SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS, deriveDisplayName } from "@notees/domain";
-import { nodeToCsl, sourceClassOf, type CslItem } from "@notees/export";
+import {
+  nodeToCsl,
+  sourceClassOf,
+  type CslItem,
+} from "@notees/export/csl";
 
 import type { LocalWorkspace } from "../local-workspace.js";
 

@@ -22,7 +22,7 @@ import {
   parseLogseqMd,
   type LogseqMdBlock,
   type LogseqMdPage,
-} from "@notees/export";
+} from "@notees/export/import/logseq-markdown";
 import { uuidv7 } from "uuidv7";
 
 import type { AnyClient } from "../../collection/types.js";

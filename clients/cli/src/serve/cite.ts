@@ -1,4 +1,4 @@
-import type { CslItem } from "@notees/export";
+import type { CslItem } from "@notees/export/csl";
 
 import { serveError, type ServeErrorBody } from "./protocol.js";
 import { localeXml, resolveStyleXml } from "./styles.js";

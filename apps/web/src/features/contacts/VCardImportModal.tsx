@@ -11,7 +11,7 @@
 
 import { useState } from "react";
 
-import type { VCardImportPlan } from "@notees/export";
+import type { VCardImportPlan } from "@notees/export/vcard";
 
 import { Button } from "../../components/ui/kit/Button.js";
 import { Checkbox } from "../../components/ui/kit/Checkbox.js";

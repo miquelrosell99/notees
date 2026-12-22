@@ -10,6 +10,106 @@
       "types": "./dist/index.d.ts",
       "development": "./src/index.ts",
       "default": "./dist/index.js"
+    },
+    "./options": {
+      "types": "./dist/options.d.ts",
+      "development": "./src/options.ts",
+      "default": "./dist/options.js"
+    },
+    "./document": {
+      "types": "./dist/document.d.ts",
+      "development": "./src/document.ts",
+      "default": "./dist/document.js"
+    },
+    "./markdown": {
+      "types": "./dist/markdown.d.ts",
+      "development": "./src/markdown.ts",
+      "default": "./dist/markdown.js"
+    },
+    "./html": {
+      "types": "./dist/html.d.ts",
+      "development": "./src/html.ts",
+      "default": "./dist/html.js"
+    },
+    "./docx": {
+      "types": "./dist/docx.d.ts",
+      "development": "./src/docx.ts",
+      "default": "./dist/docx.js"
+    },
+    "./latex": {
+      "types": "./dist/latex.d.ts",
+      "development": "./src/latex.ts",
+      "default": "./dist/latex.js"
+    },
+    "./bundle": {
+      "types": "./dist/bundle.d.ts",
+      "development": "./src/bundle.ts",
+      "default": "./dist/bundle.js"
+    },
+    "./formats": {
+      "types": "./dist/formats.d.ts",
+      "development": "./src/formats.ts",
+      "default": "./dist/formats.js"
+    },
+    "./csv": {
+      "types": "./dist/csv.d.ts",
+      "development": "./src/csv.ts",
+      "default": "./dist/csv.js"
+    },
+    "./xlsx": {
+      "types": "./dist/xlsx.d.ts",
+      "development": "./src/xlsx.ts",
+      "default": "./dist/xlsx.js"
+    },
+    "./table-import": {
+      "types": "./dist/table-import.d.ts",
+      "development": "./src/table-import.ts",
+      "default": "./dist/table-import.js"
+    },
+    "./json-archive": {
+      "types": "./dist/json-archive.d.ts",
+      "development": "./src/json-archive.ts",
+      "default": "./dist/json-archive.js"
+    },
+    "./bibtex": {
+      "types": "./dist/bibtex.d.ts",
+      "development": "./src/bibtex.ts",
+      "default": "./dist/bibtex.js"
+    },
+    "./csl": {
+      "types": "./dist/csl.d.ts",
+      "development": "./src/csl.ts",
+      "default": "./dist/csl.js"
+    },
+    "./vcard": {
+      "types": "./dist/vcard.d.ts",
+      "development": "./src/vcard/index.ts",
+      "default": "./dist/vcard.js"
+    },
+    "./import/frontmatter": {
+      "types": "./dist/import/frontmatter.d.ts",
+      "development": "./src/import/frontmatter.ts",
+      "default": "./dist/import/frontmatter.js"
+    },
+    "./import/logseq-markdown": {
+      "types": "./dist/import/logseq-markdown.d.ts",
+      "development": "./src/import/logseq-markdown.ts",
+      "default": "./dist/import/logseq-markdown.js"
+    },
+    "./import/markdown-ast": {
+      "types": "./dist/import/markdown-ast.d.ts",
+      "development": "./src/import/markdown-ast.ts",
+      "default": "./dist/import/markdown-ast.js"
+    },
+    "./import/logseq-db/decode": {
+      "types": "./dist/import/logseq-db/decode.d.ts",
+      "development": "./src/import/logseq-db/decode.ts",
+      "default": "./dist/import/logseq-db/decode.js"
+    },
+    "./import/logseq-db/model": {
+      "types": "./dist/import/logseq-db/model.d.ts",
+      "development": "./src/import/logseq-db/model.ts",
+      "default": "./dist/import/logseq-db/model.js"
     }
   },
   "files": [

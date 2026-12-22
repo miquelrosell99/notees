@@ -12,7 +12,10 @@
  */
 
 import sqlWasmUrl from "sql.js/dist/sql-wasm.wasm?url";
-import { parseLogseqMd, type LogseqMdBlock } from "@notees/export";
+import {
+  parseLogseqMd,
+  type LogseqMdBlock,
+} from "@notees/export/import/logseq-markdown";
 
 import { createWorkspace } from "@/core/auth-api.js";
 import { currentMasterKey, ensureWorkspaceKey, keyBundleForCreate } from "@/core/crypto-custody.js";

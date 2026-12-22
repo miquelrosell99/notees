@@ -8,7 +8,10 @@
  * usable items the caller's domain error (exit 1) — same contract as bibtex.
  */
 
-import { type CslItem, type CslName } from "@notees/export";
+import {
+  type CslItem,
+  type CslName,
+} from "@notees/export/csl";
 
 import { isRecord } from "./markdown-export.js";
 
