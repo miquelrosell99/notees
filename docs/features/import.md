@@ -115,3 +115,21 @@ The reconcile is by uuid, and **Notees wins**:
 
 The report lists Created / Filled / Skipped / Failed plus the unmapped
 classes and properties, the unresolved references, and every failure.
+
+
+## Flutter Markdown file import
+
+The Flutter command palette's **Import Markdown file…** action imports one `.md`
+file into the current workspace through a native bottom sheet. It supports the
+same frontmatter grammar as the web flow: `title`/`name`, `uuid` with conflict
+refusal, `classes`, `tags` (unknown names become stub pages), `is_page`, `icon`,
+`color`, and typed `properties`. The title falls back to the first `# ` heading
+or "Untitled". The body becomes one rich child block with headings, inline
+marks, and hard breaks; external Markdown links stay literal text.
+
+Apply writes the page, tag stubs, fields, property values/carriers, and body in
+one undoable batch. Unknown classes and UUID conflicts fail before any import
+write. Unknown properties and values that cannot be coerced are reported as
+warnings instead of aborting valid content. The report opens the imported page.
+Notees dump/workspace, Markdown-workspace, and Logseq imports remain separate
+slices.

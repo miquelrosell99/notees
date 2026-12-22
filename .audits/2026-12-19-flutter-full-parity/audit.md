@@ -141,7 +141,7 @@ overlay/widget behavior still needs an Android device pass.
 | Shared spaces | Isolated mirror | Reader/Editor creation in independently keyed targets, complete authored bootstrap and re-encrypted assets, durable leader/resume, rejected-input status, Open target, and Revoke with target retention | Shipped in this branch |
 | Ephemeral presence | Memory-only peer carets | Inline block chips, app-bar count, selection/caret publishing, stale expiry, and blur/dispose cleanup | Shipped in this branch |
 | Shares hub/inbox | All kinds + audit + incoming | Per-node static-link sheet only | Open |
-| Import | JSON/Markdown/Logseq/vCard/table | Dry-run typed CSV/XLSX table import, BibTeX/CSL-JSON, and vCard | Broader workspace/Logseq imports open |
+| Import | JSON/Markdown/Logseq/vCard/table | Current-workspace Markdown file, typed CSV/XLSX table, BibTeX/CSL-JSON, and vCard | Broader workspace/Logseq imports open |
 | Export | Rich multi-format/batch/workspace | Rich Markdown/HTML, Markdown ZIP, PDF, DOCX, LaTeX, JSON archive, and CSV/XLSX with native sharing and live preview where applicable | Shipped in this branch |
 | Workspace admin | Members/roles/key rotation/security | Sharing sheet + server/workspace management | Partial |
 | Plugins/workflows/console | Shipped web administration surfaces | No native equivalents | Open |
@@ -1223,3 +1223,24 @@ overlay/widget behavior still needs an Android device pass.
   and `29-table-xlsx-import-report.png` cover 390x844, 768x1024, and 1440x900.
   The duplicate import-sheet drag handle found in the first capture was removed
   and the final captures show one handle with no wide-mode bars.
+
+
+## Markdown file import continuation
+
+- The command palette now opens a native current-workspace Markdown import
+  sheet. Frontmatter preserves title precedence, UUID conflict behavior,
+  classes, existing/new tag resolution, page/block role, icon/color, and typed
+  properties; unknown classes and blocked UUIDs fail before any import write.
+  Unknown or uncoercible property values become report warnings.
+- One undoable batch creates tag stubs, the page, fields, property carriers,
+  and a rich body child with headings, marks, and hard breaks. Five parser and
+  real-database regressions cover the full contract and both UUID modes; the
+  full 1,947-test Flutter suite is green.
+- The strict real command-palette walk picks `audit.md`, reviews 390x844,
+  768x1024, and 1440x900 captures, applies the import, reports one skipped
+  property, and opens the imported page with `stepFailed=false`.
+- Opening first exposed a 32px shelve overflow from an unbounded literal icon.
+  `NodeIcon` now constrains literal symbols to the glyph box, with a dedicated
+  shelve regression. The final walk passes and
+  `captures/after-markdown-import-final/30-markdown-import{,-tablet,-wide}.png`
+  plus `30-markdown-import-report.png` show clean responsive sheets.

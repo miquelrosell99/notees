@@ -409,6 +409,91 @@ Future<void> main() async {
       await capture('01-home');
     });
 
+    if (env['NOTEES_AUDIT_MARKDOWN_IMPORT_ONLY'] == '1') {
+      await step('Markdown file import', () async {
+        final previousPicker = FileSelectorPlatform.instance;
+        final importDir = await Directory.systemTemp.createTemp(
+          'notees-markdown-import',
+        );
+        addTearDown(() {
+          FileSelectorPlatform.instance = previousPicker;
+          importDir.deleteSync(recursive: true);
+        });
+        const importedId = '01a29e00-0000-7000-8000-0000000000aa';
+        final importFile = await File(
+          '${importDir.path}/audit.md',
+        ).writeAsString(
+          '---\n'
+          'title: Markdown import audit\n'
+          'uuid: $importedId\n'
+          'tags: [Markdown audit tag]\n'
+          'icon: mdiFileDocument\n'
+          'color: "#aabbcc"\n'
+          'properties:\n'
+          '  Audit note: Imported from Markdown\n'
+          '  Missing property: skipped\n'
+          '---\n'
+          '# Imported heading\n'
+          'Body with **bold** text.\n',
+          flush: true,
+        );
+        FileSelectorPlatform.instance = _AuditFileSelectorPlatform([
+          importFile.path,
+        ]);
+        Future<void> captureAt(String name, String size) async {
+          await pause('$name-resize', size: size);
+          await tester.pump(const Duration(milliseconds: 600));
+          await pause(name, size: size);
+          await capture(name);
+        }
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.enterText(find.byType(TextField), 'Import Markdown');
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.tap(find.text('Import Markdown file…'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.byKey(const ValueKey('markdown-import-pick')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('audit.md')),
+          waitingFor: 'the picked Markdown file',
+        );
+        await captureAt('30-markdown-import', '390x844');
+        await captureAt('30-markdown-import-tablet', '768x1024');
+        await captureAt('30-markdown-import-wide', '1440x900');
+        await tester.tap(find.byKey(const ValueKey('markdown-import-apply')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.byKey(const ValueKey('markdown-import-report'))),
+          waitingFor: 'the Markdown import report',
+        );
+        expect(find.textContaining('1 values were skipped'), findsOneWidget);
+        await captureAt('30-markdown-import-report', '390x844');
+        await tester.tap(find.byKey(const ValueKey('markdown-import-open')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.byType(NodeEditorScreen)),
+          waitingFor: 'the imported page editor',
+        );
+        final imported = await auth.syncService!.cache.getByUuid(importedId);
+        expect(imported?.displayName, 'Markdown import audit');
+        expect(imported?.icon, 'mdiFileDocument');
+        expect(imported?.color, '#aabbcc');
+        expect(imported?.tagsUuid, hasLength(1));
+        final children = await auth.syncService!.cache.getChildren(importedId);
+        expect(children.any((child) => child.name.contains('bold')), isTrue);
+      });
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the Markdown import flow must complete every step',
+      );
+      return;
+    }
+
     if (env['NOTEES_AUDIT_TABLE_IMPORT_ONLY'] == '1') {
       await step('table CSV and XLSX export and import round trips', () async {
         final previousSharePlatform = SharePlatform.instance;

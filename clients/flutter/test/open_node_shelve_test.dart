@@ -15,8 +15,8 @@ void main() {
   OpenNodeEntry entry(String id) => OpenNodeEntry(uuid: id, title: 'Page $id');
 
   Finder semantic(String label) => find.byWidgetPredicate(
-        (widget) => widget is Semantics && widget.properties.label == label,
-      );
+    (widget) => widget is Semantics && widget.properties.label == label,
+  );
 
   Future<void> pump(WidgetTester tester) async {
     router = GoRouter(
@@ -88,6 +88,23 @@ void main() {
     await tester.tap(semantic('Expand shelve'));
     await tester.pumpAndSettle();
     expect(find.text('Page a'), findsOneWidget);
+  });
+
+  testWidgets('a long literal icon stays inside its shelve glyph box', (
+    tester,
+  ) async {
+    provider.recordOpen(
+      const OpenNodeEntry(
+        uuid: 'long-icon',
+        title: 'Long icon page',
+        icon: 'not-an-mdi-icon-name',
+      ),
+      workspaceId: 'w1',
+    );
+    await pump(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('not-an-mdi-icon-name'), findsOneWidget);
   });
 
   testWidgets('close all clears the panel and leaves the editor', (

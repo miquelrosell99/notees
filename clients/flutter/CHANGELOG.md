@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-22
 
+- **feat(editor): add current-workspace Markdown file import.** The command palette opens a native picker/report flow for one `.md` file. Frontmatter preserves title precedence, UUID conflict behavior, classes, tags, page/block role, icon/color, and typed properties; one undo batch creates tag stubs, the page, property carriers, and a rich body child. Unknown classes and UUID conflicts fail before writing, while skipped values surface as warnings. Literal icons are also constrained to their glyph box after the imported page exposed a shelve overflow.
+  - Verification: `flutter analyze` clean; full `flutter test` green (1,947 tests); strict real command-palette pick/import/open walk with reviewed 390x844, 768x1024, and 1440x900 captures, one reported skipped property, and `stepFailed=false`.
+  - Files: `lib/domain/services/{markdown_ast,markdown_import}.dart`, `lib/features/import/widgets/markdown_import_sheet.dart`, `lib/features/{home,search}/`, `lib/core/utils/node_icon.dart`, `test/{markdown_import,open_node_shelve}_test.dart`, `integration_test/visual_audit_test.dart`, `{pubspec.yaml,pubspec.lock,README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/import.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **fix(flutter): non-canonical checkpoints no longer block their own supersede at an equal watermark (TS lockstep).** The upload gate compared only seqs; a pre-canonical checkpoint at the head made the watermark comparison false forever. Not-canonical = not covering — a fresh replay supersedes it in the same pull.
 
 ## 2026-12-22

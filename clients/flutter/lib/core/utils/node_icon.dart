@@ -78,7 +78,16 @@ class NodeIcon extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
 
     if (parsed.emoji != null) {
-      return Text(parsed.emoji!, style: TextStyle(fontSize: size * 0.9, height: 1.1));
+      return SizedBox(
+        width: size,
+        child: Text(
+          parsed.emoji!,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: size * 0.9, height: 1.1),
+        ),
+      );
     }
 
     return Icon(

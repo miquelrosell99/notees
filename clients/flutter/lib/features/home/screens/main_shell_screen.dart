@@ -11,6 +11,7 @@ import '../providers/open_nodes_provider.dart';
 import '../../search/widgets/command_palette.dart';
 import '../../capture/widgets/quick_capture_sheet.dart';
 import '../../home/widgets/sync_badges.dart';
+import '../../import/widgets/markdown_import_sheet.dart';
 import './home_screen.dart';
 import '../../editor/screens/journal_continuous_screen.dart';
 import '../../library/screens/library_screen.dart';
@@ -36,11 +37,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
   late int _currentIndex =
       widget.initialIndex >= 0 && widget.initialIndex < _tabCount
-          ? widget.initialIndex
-          : 0;
+      ? widget.initialIndex
+      : 0;
   final _homeKey = GlobalKey<HomeScreenState>();
-  final _scrollControllers =
-      List.generate(_tabCount, (_) => ScrollController());
+  final _scrollControllers = List.generate(
+    _tabCount,
+    (_) => ScrollController(),
+  );
 
   final _destinations = <_NavDestination>[
     _NavDestination(
@@ -172,6 +175,11 @@ class _MainShellScreenState extends State<MainShellScreen> {
         context.push(Routes.graph);
       case StaticCommand(action: CommandPaletteAction.settings):
         context.push(Routes.settings);
+      case StaticCommand(action: CommandPaletteAction.importMarkdown):
+        final imported = await showMarkdownImportSheet(context);
+        if (imported != null && mounted) {
+          context.push('${Routes.editor}/${imported.id}');
+        }
       case NodeCommand(node: final node):
         context.push('${Routes.editor}/${node.uuid}');
     }
@@ -247,8 +255,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 child: Icon(MdiIcons.plus),
               ),
             ),
-      floatingActionButtonLocation:
-          useRail ? null : FloatingActionButtonLocation.endFloat,
+      floatingActionButtonLocation: useRail
+          ? null
+          : FloatingActionButtonLocation.endFloat,
       bottomNavigationBar: useRail
           ? null
           : ColoredBox(
@@ -413,9 +422,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
   Widget _buildBody() {
     final child = switch (_currentIndex) {
       0 => HomeScreen(
-          key: _homeKey,
-          onOpenTasks: () => setState(() => _currentIndex = 1),
-        ),
+        key: _homeKey,
+        onOpenTasks: () => setState(() => _currentIndex = 1),
+      ),
       1 => const TasksScreen(),
       2 => const JournalContinuousScreen(),
       3 => const LibraryScreen(),
@@ -427,7 +436,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
     );
   }
 }
-
 
 class _NavDestination {
   const _NavDestination({

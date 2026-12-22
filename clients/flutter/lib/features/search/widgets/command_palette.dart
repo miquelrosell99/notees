@@ -17,6 +17,7 @@ enum CommandPaletteAction {
   journalToday,
   graph,
   settings,
+  importMarkdown,
 }
 
 /// Base class for items returned from the command palette.
@@ -169,6 +170,12 @@ class _CommandPaletteState extends State<CommandPalette> {
         icon: MdiIcons.cogOutline,
         label: 'Go to settings',
         item: StaticCommand(CommandPaletteAction.settings),
+      ),
+      _CommandEntry(
+        icon: MdiIcons.fileImportOutline,
+        label: 'Import Markdown file…',
+        subtitle: 'Into this workspace',
+        item: StaticCommand(CommandPaletteAction.importMarkdown),
       ),
       ..._recents.map(
         (node) => _CommandEntry(
