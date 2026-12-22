@@ -9,22 +9,24 @@ import 'bottom_sheet_drag_handle.dart';
 import 'fleet_card.dart';
 
 class TableImportSheet extends StatefulWidget {
-  const TableImportSheet({super.key, required this.text, this.service});
+  const TableImportSheet({super.key, required this.matrix, this.service});
 
-  final String text;
+  final List<List<String>> matrix;
   final TableImportService? service;
 
-  static Future<void> show(BuildContext context, {required String text}) {
+  static Future<void> show(
+    BuildContext context, {
+    required List<List<String>> matrix,
+  }) {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      showDragHandle: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (_) => ChangeNotifierProvider<AuthProvider>.value(
         value: context.read<AuthProvider>(),
-        child: TableImportSheet(text: text),
+        child: TableImportSheet(matrix: matrix),
       ),
     );
   }
@@ -53,7 +55,7 @@ class _TableImportSheetState extends State<TableImportSheet> {
 
   Future<void> _plan() async {
     try {
-      final preview = await _service.planImport(widget.text);
+      final preview = await _service.planImport(widget.matrix);
       if (mounted) {
         setState(() {
           _preview = preview;

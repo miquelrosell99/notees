@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -10,7 +11,9 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../core/utils/node_icon.dart';
 import '../../data/models/node.dart';
+import '../../data/models/property.dart';
 import '../../domain/services/table_csv.dart';
+import '../../domain/services/table_xlsx.dart';
 import './_view_helpers.dart';
 import '../widgets/table_import_sheet.dart';
 import '../widgets/templated_node_title.dart';
@@ -26,6 +29,7 @@ class NodeTableView extends StatefulWidget {
     this.favoriteUuids,
     this.onFavoriteToggle,
     this.dateFormat,
+    this.propertySchemas = const {},
     this.shrinkWrap = false,
   });
 
@@ -36,6 +40,7 @@ class NodeTableView extends StatefulWidget {
 
   /// Optional user date-format preference; used to format journal dates.
   final String? dateFormat;
+  final Map<String, Property> propertySchemas;
   final bool shrinkWrap;
 
   @override
@@ -106,32 +111,24 @@ class _NodeTableViewState extends State<NodeTableView> {
     }
   }
 
-  Future<void> _exportCsv() async {
-    final columns = _selectedColumns.toList();
-    final content = renderCsv(
-      ['Name', ...columns.map(propertyDisplayName)],
-      [
-        for (final node in widget.nodes)
-          [
-            node.displayName,
-            for (final key in columns)
-              formatPropertyValue(node.properties[key]),
-          ],
-      ],
-    );
+  Future<void> _shareTable({
+    required String extension,
+    required List<int> bytes,
+    required String mimeType,
+  }) async {
     try {
       final directory = await getTemporaryDirectory();
       final stamp = DateTime.now()
           .toIso8601String()
           .replaceAll(RegExp(r'[-:]'), '')
           .substring(0, 13);
-      final filename = 'table-$stamp.csv';
+      final filename = 'table-$stamp.$extension';
       final file = await File(
         p.join(directory.path, filename),
-      ).writeAsString(content, flush: true);
+      ).writeAsBytes(bytes, flush: true);
       await SharePlus.instance.share(
         ShareParams(
-          files: [XFile(file.path, mimeType: 'text/csv')],
+          files: [XFile(file.path, mimeType: mimeType)],
           subject: 'Notees table',
           fileNameOverrides: [filename],
         ),
@@ -145,16 +142,76 @@ class _NodeTableViewState extends State<NodeTableView> {
     }
   }
 
-  Future<void> _importCsv() async {
+  Future<void> _exportCsv() async {
+    final columns = _selectedColumns.toList();
+    final content = renderCsv(
+      ['Name', ...columns.map(propertyDisplayName)],
+      [
+        for (final node in widget.nodes)
+          [
+            node.displayName,
+            for (final key in columns)
+              formatPropertyValue(node.properties[key]),
+          ],
+      ],
+    );
+    await _shareTable(
+      extension: 'csv',
+      bytes: utf8.encode(content),
+      mimeType: 'text/csv',
+    );
+  }
+
+  Object? _excelCell(Node node, String key) {
+    final text = formatPropertyValue(node.properties[key]);
+    final schema = widget.propertySchemas[key];
+    if (schema?.type != 'number' && schema?.type != 'integer') return text;
+    if (text.trim().isEmpty) return null;
+    return num.tryParse(text.trim()) ?? text;
+  }
+
+  Future<void> _exportExcel() async {
+    final columns = _selectedColumns.toList();
+    final bytes = renderXlsx(
+      ['uuid', 'Name', ...columns.map(propertyDisplayName)],
+      [
+        for (final node in widget.nodes)
+          [
+            node.uuid,
+            node.displayName,
+            for (final key in columns) _excelCell(node, key),
+          ],
+      ],
+    );
+    await _shareTable(
+      extension: 'xlsx',
+      bytes: bytes,
+      mimeType:
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+  }
+
+  Future<void> _importTable() async {
     final file = await openFile(
       acceptedTypeGroups: const [
-        XTypeGroup(label: 'CSV', extensions: ['csv']),
+        XTypeGroup(label: 'Tables', extensions: ['csv', 'xlsx']),
       ],
     );
     if (file == null || !mounted) return;
-    final text = await file.readAsString();
-    if (!mounted) return;
-    await TableImportSheet.show(context, text: text);
+    try {
+      final bytes = await file.readAsBytes();
+      final matrix = file.name.toLowerCase().endsWith('.xlsx')
+          ? parseXlsxTable(bytes)
+          : parseCsvTable(utf8.decode(bytes));
+      if (!mounted) return;
+      await TableImportSheet.show(context, matrix: matrix);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Import failed: $error')));
+      }
+    }
   }
 
   @override
@@ -249,12 +306,17 @@ class _NodeTableViewState extends State<NodeTableView> {
               IconButton(
                 icon: Icon(MdiIcons.fileImportOutline),
                 tooltip: 'Import table',
-                onPressed: _importCsv,
+                onPressed: _importTable,
               ),
               IconButton(
                 icon: Icon(MdiIcons.fileExportOutline),
                 tooltip: 'Export CSV',
                 onPressed: _exportCsv,
+              ),
+              IconButton(
+                icon: Icon(MdiIcons.microsoftExcel),
+                tooltip: 'Export Excel',
+                onPressed: _exportExcel,
               ),
               IconButton(
                 icon: Icon(MdiIcons.viewColumnOutline),

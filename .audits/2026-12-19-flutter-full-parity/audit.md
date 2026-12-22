@@ -141,8 +141,8 @@ overlay/widget behavior still needs an Android device pass.
 | Shared spaces | Isolated mirror | Reader/Editor creation in independently keyed targets, complete authored bootstrap and re-encrypted assets, durable leader/resume, rejected-input status, Open target, and Revoke with target retention | Shipped in this branch |
 | Ephemeral presence | Memory-only peer carets | Inline block chips, app-bar count, selection/caret publishing, stale expiry, and blur/dispose cleanup | Shipped in this branch |
 | Shares hub/inbox | All kinds + audit + incoming | Per-node static-link sheet only | Open |
-| Import | JSON/Markdown/Logseq/vCard/table | Source resolver only | Large gap |
-| Export | Rich multi-format/batch/workspace | Rich Markdown/HTML with live preview, native sharing, full subtree/property/outline projection; batch/zip, PDF, DOCX, LaTeX, JSON archive open | Shipped slice in this branch |
+| Import | JSON/Markdown/Logseq/vCard/table | Dry-run typed CSV/XLSX table import, BibTeX/CSL-JSON, and vCard | Broader workspace/Logseq imports open |
+| Export | Rich multi-format/batch/workspace | Rich Markdown/HTML, Markdown ZIP, PDF, DOCX, LaTeX, JSON archive, and CSV/XLSX with native sharing and live preview where applicable | Shipped in this branch |
 | Workspace admin | Members/roles/key rotation/security | Sharing sheet + server/workspace management | Partial |
 | Plugins/workflows/console | Shipped web administration surfaces | No native equivalents | Open |
 | Offline/sync | Derived store + WS + status/activity | Local-first + WS + native status | Strong parity |
@@ -1203,3 +1203,23 @@ overlay/widget behavior still needs an Android device pass.
   `captures/after-table-csv-layout/28-table-import{,-tablet,-wide}.png` and
   `28-table-import-report.png` show the preview and successful report without
   settled wide-mode bars.
+
+
+## Table XLSX round-trip continuation
+
+- Editable node tables now export a real SpreadsheetML `.xlsx` beside CSV. The
+  workbook starts with `uuid`, keeps the visible labels, and emits typed numeric
+  cells for number/integer schemas; native sharing delivers the actual bytes.
+- The shared table importer accepts CSV and XLSX through one dry-run planner.
+  Its reader follows workbook relationships and handles inline/shared strings,
+  sparse references, booleans, numbers, empty cells, and Unicode before the
+  existing one-batch typed write and per-cell failure reporting.
+- Six codec/package regressions plus the CSV real-database suite pass, with
+  clean analysis and the full 1,958-test Flutter suite green. The strict real
+  Search-table walk shares and
+  re-imports CSV and XLSX, proves UUID updates with zero failures and no new
+  duplicate, and finishes with `stepFailed=false`.
+- Reviewed `captures/after-xlsx-final/29-table-xlsx-import{,-tablet,-wide}.png`
+  and `29-table-xlsx-import-report.png` cover 390x844, 768x1024, and 1440x900.
+  The duplicate import-sheet drag handle found in the first capture was removed
+  and the final captures show one handle with no wide-mode bars.

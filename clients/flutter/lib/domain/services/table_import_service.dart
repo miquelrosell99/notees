@@ -4,7 +4,6 @@ import '../../data/repositories/node_cache_repository.dart';
 import '../../data/repositories/node_repository.dart';
 import '../models/relay/operation_payloads.dart';
 import 'sync_v2_service.dart';
-import 'table_csv.dart';
 import 'undo_journal.dart';
 
 class TableColumnMapping {
@@ -78,8 +77,7 @@ class TableImportService {
   final SyncV2Service _sync;
   final NodeCacheRepository _cache;
 
-  Future<TableImportPreview> planImport(String text) async {
-    final matrix = parseCsvTable(text);
+  Future<TableImportPreview> planImport(List<List<String>> matrix) async {
     if (matrix.isEmpty) {
       throw ArgumentError('the file has no rows — a header row is required');
     }

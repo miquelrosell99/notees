@@ -119,7 +119,7 @@ void main() {
         final before = await (await database.database).query(
           'relay_operations',
         );
-        final preview = await service.planImport(csv);
+        final preview = await service.planImport(parseCsvTable(csv));
         expect(preview.updateCount, 1);
         expect(preview.createCount, 1);
         expect(preview.skipCount, 1);

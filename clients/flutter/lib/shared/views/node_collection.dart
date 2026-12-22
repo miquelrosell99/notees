@@ -181,6 +181,7 @@ class _NodeCollectionState extends State<NodeCollection> {
       onFavoriteToggle: widget.onFavoriteToggle,
       classIndex: widget.classIndex,
       dateFormat: widget.dateFormat,
+      propertySchemas: widget.propertySchemas,
     );
   }
 
@@ -208,6 +209,7 @@ class _NodeCollectionState extends State<NodeCollection> {
         favoriteUuids: widget.favoriteUuids,
         onFavoriteToggle: widget.onFavoriteToggle,
         dateFormat: widget.dateFormat,
+        propertySchemas: widget.propertySchemas,
       ),
       NodeViewMode.kanban => NodeKanbanView(
         nodes: nodes,

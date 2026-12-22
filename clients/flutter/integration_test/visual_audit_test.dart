@@ -69,6 +69,7 @@ import 'package:notees/domain/services/keyring_crypto.dart';
 import 'package:notees/domain/services/source_resolver_service.dart';
 import 'package:notees/domain/services/shared_space_runtime_registry.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
+import 'package:notees/domain/services/table_xlsx.dart';
 import 'package:notees/domain/services/workflow_service.dart';
 import 'package:notees/features/auth/providers/auth_provider.dart';
 import 'package:notees/features/assets/screens/assets_screen.dart';
@@ -409,7 +410,7 @@ Future<void> main() async {
     });
 
     if (env['NOTEES_AUDIT_TABLE_IMPORT_ONLY'] == '1') {
-      await step('table CSV export and import round trip', () async {
+      await step('table CSV and XLSX export and import round trips', () async {
         final previousSharePlatform = SharePlatform.instance;
         final previousPicker = FileSelectorPlatform.instance;
         final sharePlatform = _AuditSharePlatform();
@@ -490,11 +491,58 @@ Future<void> main() async {
           await auth.syncService!.cache.searchNodes('Buy oat milk'),
           hasLength(2),
         );
+
+        await tester.tap(find.text('Done'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.byTooltip('Export Excel'));
+        await waitUntil(
+          tester,
+          () => sharePlatform.params.length == 2,
+          waitingFor: 'the XLSX native share',
+        );
+        final sharedExcel = sharePlatform.params[1];
+        expect(sharedExcel.fileNameOverrides?.single, endsWith('.xlsx'));
+        final xlsx = await File(
+          sharedExcel.files!.single.path,
+        ).readAsBytes();
+        final matrix = parseXlsxTable(xlsx);
+        expect(matrix.first.first, 'uuid');
+        expect(matrix.first, contains('Name'));
+        expect(matrix.length, greaterThan(1));
+        expect(matrix[1].first, isNotEmpty);
+        final importExcelFile = await File(
+          '${importDir.path}/roundtrip.xlsx',
+        ).writeAsBytes(xlsx, flush: true);
+        FileSelectorPlatform.instance = _AuditFileSelectorPlatform([
+          importExcelFile.path,
+        ]);
+        await tester.tap(find.byTooltip('Import table'));
+        await waitUntil(
+          tester,
+          () => tester.any(find.byKey(const ValueKey('table-import-preview'))),
+          waitingFor: 'the XLSX import preview',
+        );
+        expect(find.textContaining('will update existing nodes'), findsOneWidget);
+        await captureAt('29-table-xlsx-import', '390x844');
+        await captureAt('29-table-xlsx-import-tablet', '768x1024');
+        await captureAt('29-table-xlsx-import-wide', '1440x900');
+        await tester.tap(find.byKey(const ValueKey('table-import-apply')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.byKey(const ValueKey('table-import-report'))),
+          waitingFor: 'the XLSX import report',
+        );
+        expect(find.textContaining('0 cell failures'), findsOneWidget);
+        await captureAt('29-table-xlsx-import-report', '390x844');
+        expect(
+          await auth.syncService!.cache.searchNodes('Buy oat milk'),
+          hasLength(2),
+        );
       });
       expect(
         stepFailed,
         isFalse,
-        reason: 'the table CSV round trip must complete every step',
+        reason: 'the table CSV and XLSX round trips must complete every step',
       );
       return;
     }

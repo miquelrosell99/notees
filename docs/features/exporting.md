@@ -85,15 +85,18 @@ children, wire node fields, and mention/embed/class/typed-link/asset/property
 edges. Its subtree includes embedded blocks and every direct child id. Broader
 imports remain separate slices.
 
-## Flutter table CSV round trip
+## Flutter table CSV and Excel round trips
 
-Editable node tables expose **Export CSV** beside column selection. The current
-visible columns and full result rows export with RFC-4180 quoting, CRLF record
-separators, a UTF-8 BOM, and native file sharing.
+Editable node tables expose **Export CSV** and **Export Excel** beside column
+selection. CSV carries the current visible columns and full result rows with
+RFC-4180 quoting, CRLF record separators, and a UTF-8 BOM. Excel writes a real
+SpreadsheetML `.xlsx` with a leading `uuid` column, visible column labels, and
+typed numeric cells for number/integer schemas. Both use native file sharing.
 
-**Import table** accepts a `.csv` and opens a dry-run preview with create/update
-counts, header mappings, and sample rows. A `uuid` column updates existing
-nodes; `name`/`title` names new nodes; `class` assigns classes by name; every
-other header matches a property schema by name. Apply emits one undoable batch
-with typed select/number/date/text values and per-cell failure reporting.
-XLSX and other import formats remain open.
+**Import table** accepts `.csv` and `.xlsx`, including inline/shared strings,
+sparse cells, booleans, and numeric cells, and opens a dry-run preview with
+create/update counts, header mappings, and sample rows. A `uuid` column updates
+existing nodes; `name`/`title` names new nodes; `class` assigns classes by name;
+every other header matches a property schema by name. Apply emits one undoable
+batch with typed select/number/date/text values and per-cell failure reporting.
+Broader workspace import formats remain separate slices.

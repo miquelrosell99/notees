@@ -3,6 +3,7 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/node.dart';
+import '../../data/models/property.dart';
 import '../../domain/services/collection_group.dart';
 import 'node_card_view.dart';
 import 'node_list_view.dart';
@@ -19,6 +20,7 @@ class CollectionGroupedView extends StatefulWidget {
     this.onFavoriteToggle,
     this.classIndex,
     this.dateFormat,
+    this.propertySchemas = const {},
   });
 
   final NodeViewMode mode;
@@ -28,6 +30,7 @@ class CollectionGroupedView extends StatefulWidget {
   final ValueChanged<Node>? onFavoriteToggle;
   final Map<String, Node>? classIndex;
   final String? dateFormat;
+  final Map<String, Property> propertySchemas;
 
   @override
   State<CollectionGroupedView> createState() => _CollectionGroupedViewState();
@@ -130,6 +133,7 @@ class _CollectionGroupedViewState extends State<CollectionGroupedView> {
         favoriteUuids: widget.favoriteUuids,
         onFavoriteToggle: widget.onFavoriteToggle,
         dateFormat: widget.dateFormat,
+        propertySchemas: widget.propertySchemas,
       ),
       _ => throw StateError('Grouped ${widget.mode.name} is not supported'),
     };
