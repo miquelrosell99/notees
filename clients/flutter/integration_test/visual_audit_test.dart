@@ -638,7 +638,8 @@ Future<void> main() async {
         env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] != '1' &&
         env['NOTEES_AUDIT_LIVE_ONLY'] != '1' &&
         env['NOTEES_AUDIT_SHARED_SPACE_ONLY'] != '1' &&
-        env['NOTEES_AUDIT_EXPORT_ONLY'] != '1') {
+        env['NOTEES_AUDIT_EXPORT_ONLY'] != '1' &&
+        env['NOTEES_AUDIT_SHARES_HUB_ONLY'] != '1') {
       await step('Contacts hub', () async {
       if (serverMode) return;
       final repo = NodeRepository(
@@ -816,7 +817,8 @@ Future<void> main() async {
         env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] != '1' &&
         env['NOTEES_AUDIT_LIVE_ONLY'] != '1' &&
         env['NOTEES_AUDIT_SHARED_SPACE_ONLY'] != '1' &&
-        env['NOTEES_AUDIT_EXPORT_ONLY'] != '1') {
+        env['NOTEES_AUDIT_EXPORT_ONLY'] != '1' &&
+        env['NOTEES_AUDIT_SHARES_HUB_ONLY'] != '1') {
       await step('vCard import', () async {
       if (serverMode) return;
       final repo = NodeRepository(
@@ -1009,7 +1011,8 @@ Future<void> main() async {
           env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1' ||
           env['NOTEES_AUDIT_LIVE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_SHARED_SPACE_ONLY'] == '1' ||
-          env['NOTEES_AUDIT_EXPORT_ONLY'] == '1') {
+          env['NOTEES_AUDIT_EXPORT_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_SHARES_HUB_ONLY'] == '1') {
         return;
       }
       final repo = NodeRepository(
@@ -1875,7 +1878,8 @@ Future<void> main() async {
           env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1' ||
           env['NOTEES_AUDIT_LIVE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_SHARED_SPACE_ONLY'] == '1' ||
-          env['NOTEES_AUDIT_EXPORT_ONLY'] == '1') {
+          env['NOTEES_AUDIT_EXPORT_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_SHARES_HUB_ONLY'] == '1') {
         return;
       }
       final repo = NodeRepository(
@@ -2878,6 +2882,150 @@ Future<void> main() async {
       return;
     }
 
+    if (env['NOTEES_AUDIT_SHARES_HUB_ONLY'] == '1') {
+      await step('unified shares hub', () async {
+        var revoked = false;
+        var auditRequests = 0;
+        final interceptor = InterceptorsWrapper(
+          onRequest: (options, handler) {
+            if (options.path == '/sharing/audit') auditRequests++;
+            if (options.path == '/sharing/shares/link-1' &&
+                options.method == 'DELETE') {
+              revoked = true;
+            }
+            Object? data = <String, dynamic>{};
+            if (options.path == '/sharing/shares') {
+              data = {
+                'shares': revoked
+                    ? const []
+                    : [
+                        {
+                          'id': 'link-1',
+                          'kind': 'link',
+                          'nodeId': SystemPageUuids.inbox,
+                          'workspaceId': 'workspace-1',
+                          'capability': 'read',
+                          'createdAt': 1000,
+                          'hasArtifact': true,
+                          'sealedAt': 900,
+                          'sourceRevision': 42,
+                          'mode': 'snapshot',
+                        },
+                        {
+                          'id': 'grant-1',
+                          'kind': 'grant',
+                          'nodeId': 'node-2',
+                          'workspaceId': 'workspace-1',
+                          'capability': 'edit',
+                          'subjectEmail': 'editor@example.com',
+                          'createdAt': 1001,
+                        },
+                        {
+                          'id': 'sealed-1',
+                          'kind': 'sealed',
+                          'nodeId': 'node-3',
+                          'workspaceId': 'workspace-1',
+                          'capability': 'read',
+                          'displayName': 'Private page',
+                          'createdAt': 1003,
+                        },
+                      ],
+              };
+            } else if (options.path == '/sharing/inbox') {
+              data = {
+                'grants': [
+                  {
+                    'id': 'incoming-1',
+                    'nodeId': SystemPageUuids.inbox,
+                    'workspaceId': 'workspace-2',
+                    'role': 'edit',
+                    'createdBy': 'owner-1',
+                    'createdAt': 1004,
+                    'grantedByEmail': 'owner@example.com',
+                    'workspaceRole': 'member',
+                  },
+                ],
+                'confidential': [
+                  {
+                    'id': 'confidential-1',
+                    'nodeId': 'node-5',
+                    'workspaceId': 'workspace-2',
+                    'displayName': 'Incoming private',
+                    'grantedByEmail': 'owner@example.com',
+                    'createdAt': 1005,
+                  },
+                ],
+              };
+            } else if (options.path == '/sharing/audit') {
+              data = {
+                'events': [
+                  {
+                    'id': 'event-1',
+                    'shareId': 'link-1',
+                    'kind': 'link',
+                    'event': 'view',
+                    'actorId': null,
+                    'at': 1006,
+                    'outcome': 'ok',
+                  },
+                ],
+              };
+            }
+            handler.resolve(Response(requestOptions: options, data: data));
+          },
+        );
+        auth.dio!.interceptors.add(interceptor);
+        addTearDown(() => auth.dio!.interceptors.remove(interceptor));
+        Future<void> captureAt(String name, String size) async {
+          await pause('$name-resize', size: size);
+          await tester.pump(const Duration(milliseconds: 600));
+          await pause(name, size: size);
+          await capture(name);
+        }
+
+        GoRouter.of(shellContext(tester)).push(Routes.shares);
+        await waitUntil(
+          tester,
+          () => tester.any(find.byKey(const ValueKey('unified-share-link-1'))),
+          waitingFor: 'the unified outgoing shares',
+        );
+        expect(find.text('Private page'), findsOneWidget);
+        expect(find.text('Incoming private'), findsOneWidget);
+        expect(auditRequests, 0);
+        await captureAt('31-shares-hub', '390x844');
+        await captureAt('31-shares-hub-tablet', '768x1024');
+        await captureAt('31-shares-hub-wide', '1440x900');
+        await tester.tap(find.text('Activity'));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('view · ok')),
+          waitingFor: 'the share audit trail',
+        );
+        expect(auditRequests, 1);
+        await captureAt('31-shares-activity', '390x844');
+        await tester.tap(find.text('Shares 3'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.byKey(const ValueKey('revoke-share-link-1')));
+        await tester.pump(const Duration(milliseconds: 300));
+        await Scrollable.ensureVisible(
+          tester.element(find.byKey(const ValueKey('share-confirm-action'))),
+        );
+        await tester.tap(find.byKey(const ValueKey('share-confirm-action')));
+        await waitUntil(
+          tester,
+          () => revoked,
+          waitingFor: 'the revoked share',
+        );
+        expect(find.byKey(const ValueKey('unified-share-link-1')), findsNothing);
+      });
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the unified shares hub walk must complete every step',
+      );
+      return;
+    }
+
     if (env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1') {
       await step('confidential sharing', () async {
         Map<String, dynamic>? minted;
@@ -3252,7 +3400,8 @@ Future<void> main() async {
           env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1' ||
           env['NOTEES_AUDIT_LIVE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_SHARED_SPACE_ONLY'] == '1' ||
-          env['NOTEES_AUDIT_EXPORT_ONLY'] == '1') {
+          env['NOTEES_AUDIT_EXPORT_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_SHARES_HUB_ONLY'] == '1') {
         return;
       }
       final repo = NodeRepository(

@@ -18,12 +18,13 @@ Record boundaries:
 
 ## Months
 
-- [2026-12](2026-12.md) — 345 entries across 15 days
+- [2026-12](2026-12.md) — 346 entries across 15 days
 - [2026-11](2026-11.md) — 217 entries across 19 days
 - [2026-10](2026-10.md) — 689 entries across 22 days
 
 ## Latest 15 entries
 
+- 2026-12-22 — [feat(flutter): add the unified Shares hub and audit trail.](entries/2026-12/2026-12-22-0026-feat-flutter-unified-shares-hub.md)
 - 2026-12-22 — [feat(flutter): add current-workspace Markdown file import.](entries/2026-12/2026-12-22-0025-feat-flutter-markdown-file-import.md)
 - 2026-12-22 — [fix(store,sync,cli): tail-only and post-checkpoint replays no longer re-attempt unresolvable parked dependenc…](entries/2026-12/2026-12-22-0024-fix-store-sync-replay-tail-drain-and-post-checkpoint-bulk.md)
 - 2026-12-22 — [feat(flutter): add table XLSX export and dry-run import.](entries/2026-12/2026-12-22-0023-feat-flutter-table-xlsx-export-import.md)
@@ -38,4 +39,3 @@ Record boundaries:
 - 2026-12-22 — [fix(cli): release resolution picks the maximum version, not API order (4.7.11).](entries/2026-12/2026-12-22-0014-fix-cli-release-resolution-picks-the-maximum-version-not-api.md)
 - 2026-12-22 — [fix(sync,cli,flutter): non-canonical checkpoints no longer block their own supersede at an equal watermark (4…](entries/2026-12/2026-12-22-0013-fix-sync-cli-flutter-non-canonical-checkpoints-no-longer-blo.md)
 - 2026-12-22 — [fix(sync,web): pruned-log rebuild refusals and checkpoint size-cap skips never surface as sync errors.](entries/2026-12/2026-12-22-0012-fix-sync-web-pruned-log-rebuild-refusals-and-checkpoint-size.md)
-- 2026-12-22 — [fix(cli): MCP mutating tools pass the freshness barrier before planning (4.7.9).](entries/2026-12/2026-12-22-0011-fix-cli-mcp-mutating-tools-pass-the-freshness-barrier-before.md)

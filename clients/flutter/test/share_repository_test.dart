@@ -181,4 +181,116 @@ void main() {
 
     expect(path, '/sharing/shares/share-1');
   });
+
+  test(
+    'unified hub reads all kinds, the aggregated inbox, audit, and purge',
+    () async {
+      final paths = <String>[];
+      final dio = Dio(BaseOptions(baseUrl: 'https://notees.example.com/api'));
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            paths.add(options.path);
+            handler.resolve(
+              Response(
+                requestOptions: options,
+                data: switch ((options.method, options.path)) {
+                  ('GET', '/sharing/shares') => {
+                    'shares': [
+                      {
+                        'id': 'link-1',
+                        'kind': 'link',
+                        'nodeId': 'node-1',
+                        'workspaceId': 'workspace-1',
+                        'capability': 'read',
+                        'createdAt': 1000,
+                        'hasArtifact': true,
+                        'sealedAt': 900,
+                        'sourceRevision': 42,
+                        'accessCount': 2,
+                        'maxAccesses': 5,
+                        'mode': 'snapshot',
+                      },
+                      {
+                        'id': 'grant-1',
+                        'kind': 'grant',
+                        'nodeId': 'node-2',
+                        'workspaceId': 'workspace-1',
+                        'capability': 'edit',
+                        'subjectEmail': 'editor@example.com',
+                        'createdAt': 1001,
+                        'revokedAt': 1002,
+                      },
+                      {
+                        'id': 'sealed-1',
+                        'kind': 'sealed',
+                        'nodeId': 'node-3',
+                        'workspaceId': 'workspace-1',
+                        'capability': 'read',
+                        'displayName': 'Private page',
+                        'createdAt': 1003,
+                      },
+                    ],
+                  },
+                  ('GET', '/sharing/inbox') => {
+                    'grants': [
+                      {
+                        'id': 'incoming-1',
+                        'nodeId': 'node-4',
+                        'workspaceId': 'workspace-2',
+                        'role': 'edit',
+                        'createdBy': 'owner-1',
+                        'createdAt': 1004,
+                        'grantedByEmail': 'owner@example.com',
+                        'workspaceRole': 'member',
+                      },
+                    ],
+                    'confidential': [
+                      {
+                        'id': 'confidential-1',
+                        'nodeId': 'node-5',
+                        'workspaceId': 'workspace-2',
+                        'displayName': 'Incoming private',
+                        'createdAt': 1005,
+                      },
+                    ],
+                  },
+                  ('GET', '/sharing/audit') => {
+                    'events': [
+                      {
+                        'id': 'event-1',
+                        'shareId': 'link-1',
+                        'kind': 'link',
+                        'event': 'view',
+                        'actorId': null,
+                        'at': 1006,
+                        'outcome': 'ok',
+                      },
+                    ],
+                  },
+                  _ => <String, dynamic>{},
+                },
+              ),
+            );
+          },
+        ),
+      );
+      final repository = ShareRepository(dio: dio);
+
+      final shares = await repository.fetchUnifiedShares();
+      final inbox = await repository.fetchUnifiedInbox();
+      final audit = await repository.fetchShareAudit();
+      await repository.purgeShareArtifact('link-1');
+
+      expect(shares.map((share) => share.kind), ['link', 'grant', 'sealed']);
+      expect(shares.first.sourceRevision, 42);
+      expect(shares.first.accessCount, 2);
+      expect(shares[1].active, isFalse);
+      expect(inbox.grants.single.role, 'edit');
+      expect(inbox.grants.single.workspaceRole, 'member');
+      expect(inbox.confidential.single.displayName, 'Incoming private');
+      expect(audit.single.outcome, 'ok');
+      expect(paths, contains('/sharing/shares/link-1/artifact'));
+    },
+  );
 }

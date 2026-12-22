@@ -140,7 +140,7 @@ overlay/widget behavior still needs an Android device pass.
 | Confidential shares | Password-sealed recipient snapshots | Native scrypt/AES publishing, recipient inbox/open, and revocation | Shipped in this branch |
 | Shared spaces | Isolated mirror | Reader/Editor creation in independently keyed targets, complete authored bootstrap and re-encrypted assets, durable leader/resume, rejected-input status, Open target, and Revoke with target retention | Shipped in this branch |
 | Ephemeral presence | Memory-only peer carets | Inline block chips, app-bar count, selection/caret publishing, stale expiry, and blur/dispose cleanup | Shipped in this branch |
-| Shares hub/inbox | All kinds + audit + incoming | Per-node static-link sheet only | Open |
+| Shares hub/inbox | All kinds + audit + incoming | Unified outgoing list, aggregated inbox, lifecycle actions, and on-demand audit | Shipped in this branch |
 | Import | JSON/Markdown/Logseq/vCard/table | Current-workspace Markdown file, typed CSV/XLSX table, BibTeX/CSL-JSON, and vCard | Broader workspace/Logseq imports open |
 | Export | Rich multi-format/batch/workspace | Rich Markdown/HTML, Markdown ZIP, PDF, DOCX, LaTeX, JSON archive, and CSV/XLSX with native sharing and live preview where applicable | Shipped in this branch |
 | Workspace admin | Members/roles/key rotation/security | Sharing sheet + server/workspace management | Partial |
@@ -1244,3 +1244,23 @@ overlay/widget behavior still needs an Android device pass.
   shelve regression. The final walk passes and
   `captures/after-markdown-import-final/30-markdown-import{,-tablet,-wide}.png`
   plus `30-markdown-import-report.png` show clean responsive sheets.
+
+
+## Unified Shares hub continuation
+
+- `/shares` now lists outgoing links, per-node grants, and confidential shares
+  with local titles/icons, capability/lifecycle metadata, snapshot revisions,
+  and view counters. Open, confirmed Delete copy, and Revoke ride the unified
+  digest-only API; no raw token is re-copyable.
+- The aggregated inbox opens per-node grants and password-sealed snapshots.
+  Server rows render before local title resolution, so cache latency never
+  blanks the hub. Activity loads the privacy-safe audit trail only on demand.
+- Repository and screen regressions cover all kinds, lifecycle actions, lazy
+  audit, and tap-time confidential passwords; the full 1,960-test Flutter suite
+  is green. A short-height revoke flow now scrolls the confirmation action into
+  reach instead of clipping it.
+- The strict real walk captures 390x844, 768x1024, and 1440x900 hub states,
+  opens Activity, revokes the link, and finishes with `stepFailed=false`.
+  Reviewed `captures/after-shares-hub-final/31-shares-hub{,-tablet,-wide}.png`
+  and `31-shares-activity.png` show all three kinds and the aggregated inbox
+  without wide-mode bars.

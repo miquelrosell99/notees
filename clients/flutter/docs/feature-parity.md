@@ -56,6 +56,7 @@ not mean a feature is complete.
 | Public static sealed snapshots | Shipped — local rendering, versioned AES-GCM envelope, expiry/view caps, native share/copy, digest-only history, revoke |
 | Live public links | Shipped — reused/registered X25519-wrapped subtree keys, sealed `workspace.capability.set`, deterministic encrypted live bundles, one-time fragment-key URLs, native share/copy/revoke, and shared lifecycle controls |
 | Shared spaces | Shipped — Reader/Editor creation in independently keyed targets, complete authored bootstrap and re-encrypted assets, durable leader/resume, bidirectional/read-only flows, rejected-input status, Open target, and Revoke with target retention |
+| Shares hub and activity | Shipped — all three outgoing kinds, local titles/lifecycle metadata, Open, confirmed Delete copy/Revoke, aggregated incoming grants/confidential inbox, and on-demand privacy-safe audit |
 | Confidential shares | Shipped — scrypt/AES-256-GCM password-sealed publishing with generated passphrases, expiry/view limits, recipient inbox, wrong-password/tamper rejection, inert native HTML opening, and owner revocation |
 | Ephemeral collaborator presence | Shipped — debounced block caret/selection frames, inline peer chips and app-bar count, self-filtering, stale-peer expiry, and immediate blur/background/dispose cleanup over the existing memory-only WebSocket channel |
 | Features only designed on the web | Excluded from the shipped-parity claim and tracked separately |

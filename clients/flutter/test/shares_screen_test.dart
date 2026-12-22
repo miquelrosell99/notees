@@ -73,8 +73,10 @@ void main() {
             Response(
               requestOptions: options,
               data: switch (options.path) {
-                '/confidential-shares/inbox' => {
-                  'shares': [
+                '/sharing/shares' => {'shares': <dynamic>[]},
+                '/sharing/inbox' => {
+                  'grants': <dynamic>[],
+                  'confidential': [
                     {
                       'id': 'sealed-1',
                       'nodeId': 'node-1',
@@ -173,6 +175,107 @@ void main() {
       find.byKey(const ValueKey('confidential-open-password')),
       findsNothing,
     );
+  });
+
+  testWidgets('hub manages outgoing rows and loads audit only on demand', (
+    tester,
+  ) async {
+    var revoked = false;
+    var auditRequests = 0;
+    final dio = Dio(BaseOptions(baseUrl: 'https://notees.example.com/api'));
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (options.path == '/sharing/audit') auditRequests++;
+          if (options.path == '/sharing/shares/link-1' &&
+              options.method == 'DELETE') {
+            revoked = true;
+          }
+          handler.resolve(
+            Response(
+              requestOptions: options,
+              data: switch ((options.method, options.path)) {
+                ('GET', '/sharing/shares') => {
+                  'shares': revoked
+                      ? <dynamic>[]
+                      : [
+                          {
+                            'id': 'link-1',
+                            'kind': 'link',
+                            'nodeId': 'node-1',
+                            'workspaceId': 'workspace-1',
+                            'capability': 'read',
+                            'createdAt': 1000,
+                            'hasArtifact': true,
+                            'sealedAt': 900,
+                            'sourceRevision': 42,
+                            'mode': 'snapshot',
+                          },
+                        ],
+                },
+                ('GET', '/sharing/inbox') => {
+                  'grants': <dynamic>[],
+                  'confidential': <dynamic>[],
+                },
+                ('GET', '/sharing/audit') => {
+                  'events': [
+                    {
+                      'id': 'event-1',
+                      'shareId': 'link-1',
+                      'kind': 'link',
+                      'event': 'view',
+                      'actorId': null,
+                      'at': 1006,
+                      'outcome': 'ok',
+                    },
+                  ],
+                },
+                _ => <String, dynamic>{},
+              },
+            ),
+          );
+        },
+      ),
+    );
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final auth = _ShareAuthProvider(preferences: prefs, dioOverride: dio);
+    Future<void> settle() async {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 60)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AuthProvider>.value(
+        value: auth,
+        child: const MaterialApp(home: SharesScreen()),
+      ),
+    );
+    await settle();
+
+    expect(find.textContaining('Sealed link'), findsOneWidget);
+    expect(auditRequests, 0);
+    await tester.tap(find.text('Activity'));
+    await settle();
+    expect(auditRequests, 1);
+    expect(find.text('view · ok'), findsOneWidget);
+
+    await tester.tap(find.text('Shares 1'));
+    await settle();
+    await tester.tap(find.byKey(const ValueKey('revoke-share-link-1')));
+    await settle();
+    await tester.drag(
+      find.byType(SingleChildScrollView).last,
+      const Offset(0, -120),
+    );
+    await settle();
+    await tester.tap(find.byKey(const ValueKey('share-confirm-action')));
+    await settle();
+    expect(revoked, isTrue);
+    expect(find.text('No outgoing shares'), findsOneWidget);
   });
 }
 
