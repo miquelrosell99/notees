@@ -245,6 +245,50 @@ void main() {
     expect(exported.text, isNot(contains('<a href="javascript:')));
   });
 
+  test('exports a linked Markdown bundle with manifest and asset bytes', () async {
+    final bundleService = ExportService(
+      cache,
+      assetBytes: (id) async => base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      ),
+      assetName: (id) async => 'photo.png',
+    );
+    final exported = await bundleService.exportMarkdownBundle(
+      rootId,
+      includeAssets: true,
+      now: DateTime.utc(2026, 12, 22, 12),
+      options: const ExportOptions(includeEmbedded: true, showTypeLabels: true),
+    );
+    expect(exported.filename, endsWith('.zip'));
+    expect(exported.mimeType, 'application/zip');
+    final manifest = jsonDecode(exported.text) as Map<String, dynamic>;
+    expect(manifest['format'], 'notees-markdown');
+    expect(manifest['version'], 2);
+    expect(manifest['generatedAt'], '2026-12-22T12:00:00.000Z');
+    expect(manifest['nodes'], hasLength(2));
+    final rootPath = manifest['nodes'][0]['path'] as String;
+    final childPath = manifest['nodes'][1]['path'] as String;
+    final archive = ZipDecoder().decodeBytes(exported.bytes);
+    final files = {
+      for (final file in archive) file.name: file.content as List<int>,
+    };
+    expect(files, contains(rootPath));
+    expect(files, contains(childPath));
+    expect(files, contains('$rootId.whiteboard.json'));
+    final rootMarkdown = utf8.decode(files[rootPath]!);
+    expect(rootMarkdown, contains(childPath));
+    expect(rootMarkdown, contains('assets/photo-'));
+    final assetEntry = files.entries.singleWhere(
+      (entry) => entry.key.startsWith('assets/photo-'),
+    );
+    expect(
+      assetEntry.value,
+      base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      ),
+    );
+  });
+
   test('exports a real PDF with resolved image assets', () async {
     final requested = <String>[];
     final pdfService = ExportService(

@@ -1954,6 +1954,58 @@ Future<void> main() async {
           );
           await tester.tap(find.byKey(const ValueKey('export-format')));
           await tester.pump(const Duration(milliseconds: 250));
+          await tester.tap(find.text('Markdown bundle (.zip)').last);
+          await tester.pump(const Duration(milliseconds: 450));
+          await Scrollable.ensureVisible(
+            tester.element(find.text('Include asset files')),
+            alignment: 0.15,
+          );
+          await tester.tap(find.text('Include asset files'));
+          await tester.pump(const Duration(milliseconds: 450));
+          await captureAt('27-export-zip', '390x844');
+          await captureAt('27-export-zip-tablet', '768x1024');
+          await captureAt('27-export-zip-wide', '1440x900');
+          final zipPreview = tester
+              .widget<TextField>(find.byKey(const ValueKey('export-preview')))
+              .controller!
+              .text;
+          expect(zipPreview, contains('notees-markdown'));
+          await Scrollable.ensureVisible(
+            tester.element(find.byKey(const ValueKey('export-share'))),
+            alignment: 0.15,
+          );
+          await tester.tap(find.byKey(const ValueKey('export-share')));
+          await waitUntil(
+            tester,
+            () => sharePlatform.params.length == 2,
+            waitingFor: 'the ZIP native share',
+          );
+          final sharedZip = sharePlatform.params.last;
+          expect(sharedZip.fileNameOverrides?.single, endsWith('.zip'));
+          final zipBytes = await File(
+            sharedZip.files!.single.path,
+          ).readAsBytes();
+          final zipArchive = ZipDecoder().decodeBytes(zipBytes);
+          final manifestFile = zipArchive.firstWhere(
+            (file) => file.name == 'notees-manifest.json',
+          );
+          final manifest = jsonDecode(
+            utf8.decode(manifestFile.content as List<int>),
+          ) as Map<String, dynamic>;
+          final previewManifest = jsonDecode(zipPreview) as Map<String, dynamic>;
+          expect(manifest['nodes'], previewManifest['nodes']);
+          expect(manifest['format'], 'notees-markdown');
+          expect(manifest['version'], 2);
+          expect(
+            zipArchive.any((file) => file.name.endsWith('.md')),
+            isTrue,
+          );
+          await Scrollable.ensureVisible(
+            tester.element(find.byKey(const ValueKey('export-format'))),
+            alignment: 0.1,
+          );
+          await tester.tap(find.byKey(const ValueKey('export-format')));
+          await tester.pump(const Duration(milliseconds: 250));
           await tester.tap(find.text('PDF').last);
           await tester.pump(const Duration(milliseconds: 450));
           await tester.tap(find.byKey(const ValueKey('export-layout')));
@@ -1976,7 +2028,7 @@ Future<void> main() async {
           await tester.tap(find.byKey(const ValueKey('export-share')));
           await waitUntil(
             tester,
-            () => sharePlatform.params.length == 2,
+            () => sharePlatform.params.length == 3,
             waitingFor: 'the PDF native share',
           );
           final sharedPdf = sharePlatform.params.last;
@@ -2017,7 +2069,7 @@ Future<void> main() async {
           await tester.tap(find.byKey(const ValueKey('export-share')));
           await waitUntil(
             tester,
-            () => sharePlatform.params.length == 3,
+            () => sharePlatform.params.length == 4,
             waitingFor: 'the DOCX native share',
           );
           final sharedDocx = sharePlatform.params.last;
@@ -2064,7 +2116,7 @@ Future<void> main() async {
           await tester.tap(find.byKey(const ValueKey('export-share')));
           await waitUntil(
             tester,
-            () => sharePlatform.params.length == 4,
+            () => sharePlatform.params.length == 5,
             waitingFor: 'the LaTeX native share',
           );
           final sharedLatex = sharePlatform.params.last;
@@ -2097,7 +2149,7 @@ Future<void> main() async {
           await tester.tap(find.byKey(const ValueKey('export-share')));
           await waitUntil(
             tester,
-            () => sharePlatform.params.length == 5,
+            () => sharePlatform.params.length == 6,
             waitingFor: 'the JSON native share',
           );
           final sharedJson = sharePlatform.params.last;

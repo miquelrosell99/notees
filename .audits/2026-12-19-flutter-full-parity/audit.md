@@ -1164,3 +1164,22 @@ overlay/widget behavior still needs an Android device pass.
   actual preview content without settled wide-mode bars. Share assertions wait
   for real file events rather than fixed plugin-initialization delays.
 - Batch/zip and broader import/export remain open in the parity register.
+
+## Markdown bundle continuation
+
+- Markdown bundle adds one ZIP with a Markdown file per page, relative page
+  links, identity-anchored slug/hash filenames, whiteboard sidecars, and a v2
+  `notees-manifest.json`. Optional asset inclusion writes decrypted bytes under
+  `assets/<stem>-<hash8>.<ext>` and rewrites references to those paths. The
+  manifest remains visible for preview/copy.
+- The real-database regression unzips the result and verifies page links,
+  manifest identity/timestamps, whiteboard JSON, and exact decrypted asset
+  bytes. It also caught and fixed child paths missing from the IR and asset
+  filenames carrying duplicate extensions.
+- The strict Xvfb walk enables assets, reviews exact 390x844, 768x1024, and
+  1440x900 captures, compares the shared manifest's nodes with the preview,
+  checks the page structure, and continues through PDF, DOCX, LaTeX, and JSON
+  with `stepFailed=false`. Reviewed
+  `captures/after-zip-export/27-export-zip{,-tablet,-wide}.png` show the
+  options and manifest without settled wide-mode bars.
+- Broader import/export remains open in the parity register.

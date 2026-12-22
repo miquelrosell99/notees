@@ -5,6 +5,7 @@ import '../../core/utils/node_display_name.dart';
 import '../../data/models/node.dart';
 import '../../data/models/property.dart';
 import '../../data/repositories/node_cache_repository.dart';
+import 'export_bundle.dart';
 import 'export_document.dart';
 import 'export_docx.dart';
 import 'export_html.dart';
@@ -46,10 +47,11 @@ class ExportReadSurface {
 }
 
 class ExportService {
-  ExportService(this._cache, {this.assetBytes});
+  ExportService(this._cache, {this.assetBytes, this.assetName});
 
   final NodeCacheRepository _cache;
   final Future<Uint8List> Function(String id)? assetBytes;
+  final Future<String> Function(String id)? assetName;
 
   Future<ExportedDocument> exportMarkdown(
     String rootId, {
@@ -89,6 +91,82 @@ class ExportService {
       text: content,
       filename: _exportFilename(title, rootId, 'html'),
       mimeType: 'text/html',
+    );
+  }
+
+  Future<ExportedDocument> exportMarkdownBundle(
+    String rootId, {
+    ExportOptions options = const ExportOptions(),
+    bool includeChildPages = true,
+    bool includeAssets = false,
+    DateTime? now,
+  }) async {
+    final bundleOptions = options.copyWith(
+      whiteboardMode: 'sidecar',
+      filenamePolicy: 'slug',
+      includeAssets: includeAssets,
+    );
+    final surface = await _gatherSurface([rootId], options.includeEmbedded);
+    final ordered = _collectSubtree(surface, rootId, includeChildPages);
+    if (ordered.isEmpty) {
+      throw StateError('exportMarkdownBundle: node not found');
+    }
+    final initialDocuments = [
+      for (final node in ordered)
+        buildExportDocument(
+          node,
+          _makeContext(surface, bundleOptions, includeChildPages),
+          bundleOptions,
+        ),
+    ];
+    final assetIds = {
+      for (final document in initialDocuments) ...document.assetRefs,
+    };
+    final bytesById = <String, Uint8List>{};
+    final namesById = <String, String>{};
+    final assetPaths = <String, String>{};
+    final resolver = assetBytes;
+    if (includeAssets && resolver != null) {
+      for (final id in assetIds) {
+        try {
+          final bytes = await resolver(id);
+          final name = assetName == null ? '$id.bin' : await assetName!(id);
+          bytesById[id] = bytes;
+          namesById[id] = name;
+          assetPaths[id] = exportBundleAssetPath(id, bytes, name);
+        } catch (_) {
+          // Missing assets keep their ID-based placeholders in Markdown.
+        }
+      }
+    }
+    final linkPaths = {
+      for (final node in ordered) node.id: exportBundleFileName(node),
+    };
+    final context = _makeContext(
+      surface,
+      bundleOptions,
+      includeChildPages,
+      linkPaths: linkPaths,
+      assetPaths: assetPaths,
+    );
+    final documents = [
+      for (final node in ordered)
+        buildExportDocument(node, context, bundleOptions),
+    ];
+    final result = buildMarkdownBundle(
+      documents: documents,
+      options: bundleOptions,
+      assetBytes: bytesById,
+      assetNames: namesById,
+      includeAssets: includeAssets,
+      now: now,
+    );
+    final title = ordered.first.name?.trim() ?? '';
+    return ExportedDocument(
+      text: result.manifestText,
+      binaryBytes: result.bytes,
+      filename: _exportFilename(title, rootId, 'zip'),
+      mimeType: 'application/zip',
     );
   }
 
@@ -370,8 +448,10 @@ class ExportService {
   ExportContext _makeContext(
     ExportReadSurface surface,
     ExportOptions options,
-    bool includeChildPages,
-  ) {
+    bool includeChildPages, {
+    Map<String, String> linkPaths = const {},
+    Map<String, String> assetPaths = const {},
+  }) {
     return ExportContext(
       nameOf: (id) {
         final node = surface.nodes[id];
@@ -390,6 +470,11 @@ class ExportService {
         ];
       },
       nodeOf: (id) => _toExportNode(surface, id),
+      linkTarget: (id) {
+        final path = linkPaths[id];
+        return path == null ? null : (path: path);
+      },
+      assetPath: (id) => assetPaths[id],
       colorOf: (id) => surface.nodes[id]?.color,
       iconOf: (id) => surface.nodes[id]?.icon,
     );

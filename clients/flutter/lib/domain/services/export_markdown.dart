@@ -293,12 +293,7 @@ String _renderInlinedEmbed(ExportDocument document, ExportOptions options) {
       _renderChildBulletLines(zones.$1, options, 0).map((line) => '  $line'),
     );
     if (zones.$2.isNotEmpty) {
-      lines.addAll(
-        zones.$2.map(
-          (child) =>
-              '  - ${child.title.isNotEmpty ? '[[${escapeMarkdownText(child.title)}]]' : child.id}',
-        ),
-      );
+      lines.addAll(zones.$2.map((child) => '  ${_renderChildPageLine(child)}'));
     }
   }
   return lines.join('\n');
@@ -316,8 +311,13 @@ String _renderInlinedEmbed(ExportDocument document, ExportOptions options) {
   return (body, pages);
 }
 
-String _renderChildPageLine(ExportDocumentChild child) =>
-    '- ${child.title.isNotEmpty ? '[[${escapeMarkdownText(child.title)}]]' : child.id}';
+String _renderChildPageLine(ExportDocumentChild child) {
+  if (child.linkPath != null) {
+    final title = child.title.isEmpty ? child.id : child.title;
+    return '- [${_escapeLinkText(title)}](${_renderHref(child.linkPath!)})';
+  }
+  return '- ${child.title.isNotEmpty ? '[[${escapeMarkdownText(child.title)}]]' : child.id}';
+}
 
 List<String> _renderChildBulletLines(
   List<ExportDocumentChild> children,

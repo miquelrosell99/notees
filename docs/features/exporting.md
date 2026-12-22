@@ -33,8 +33,8 @@ The workspace switcher's Export entry opens a small dialog: optional "Include as
 ## Flutter document and archive export
 
 The Flutter editor's page-options menu includes **Export**. A native sheet
-selects Markdown, HTML, PDF, Word (.docx), LaTeX, or JSON archive. Markdown,
-HTML, PDF, Word, and LaTeX expose child-page, embed, empty-property, and
+selects Markdown, Markdown ZIP bundle, HTML, PDF, Word (.docx), LaTeX, or JSON archive. Markdown,
+Markdown bundle, HTML, PDF, Word, and LaTeX expose child-page, embed, empty-property, and
 class-label options. PDF, Word, and LaTeX also offer Notes, Essay, and Academic
 layouts; PDF and LaTeX use two columns for Academic. PDF adds A4/Letter page
 sizes. The live text preview is the exact text copied or shared. **Copy** uses
@@ -52,6 +52,12 @@ blocks render in their property row instead of duplicating in the body.
 Markdown uses YAML frontmatter, nested bullets, child-page sections, escaping,
 and thematic breaks between subtrees. HTML is one standalone, print-friendly
 document with inlined styling and no external resources.
+
+Markdown bundle writes one ZIP with a Markdown file per page, relative links,
+identity-anchored slug/hash filenames, whiteboard sidecars, and a v2
+`notees-manifest.json` mapping ids to paths and render state. **Include asset
+files** adds decrypted bytes under `assets/<stem>-<hash8>.<ext>` and rewrites
+asset references to those paths. The manifest stays visible for preview/copy.
 
 PDF renders one real multi-page document with the bundled Gentium and MDI
 fonts, rich inline marks and icons, properties and class pills, nested inline
@@ -76,5 +82,5 @@ fallback.
 JSON archive writes one versioned `notees-json-archive` document with raw
 `contentAst`, class memberships, typed property values and metadata, ordered
 children, wire node fields, and mention/embed/class/typed-link/asset/property
-edges. Its subtree includes embedded blocks and every direct child id. Asset
-bytes and batch/zip delivery and broader imports remain separate slices.
+edges. Its subtree includes embedded blocks and every direct child id. Broader
+imports remain separate slices.

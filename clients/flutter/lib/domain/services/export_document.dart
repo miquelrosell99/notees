@@ -33,6 +33,36 @@ class ExportOptions {
   final String filenamePolicy;
   final bool Function(String id)? refAccessGate;
   final String redactedRefLabel;
+
+  ExportOptions copyWith({
+    bool? includeEmbedded,
+    bool? includeOutline,
+    bool? hideEmptyProperties,
+    bool? showTypeLabels,
+    String? pageFormat,
+    String? layout,
+    bool? includeAssets,
+    bool? includeFrontmatter,
+    int? maxDepth,
+    String? whiteboardMode,
+    String? filenamePolicy,
+    bool Function(String id)? refAccessGate,
+    String? redactedRefLabel,
+  }) => ExportOptions(
+    includeEmbedded: includeEmbedded ?? this.includeEmbedded,
+    includeOutline: includeOutline ?? this.includeOutline,
+    hideEmptyProperties: hideEmptyProperties ?? this.hideEmptyProperties,
+    showTypeLabels: showTypeLabels ?? this.showTypeLabels,
+    pageFormat: pageFormat ?? this.pageFormat,
+    layout: layout ?? this.layout,
+    includeAssets: includeAssets ?? this.includeAssets,
+    includeFrontmatter: includeFrontmatter ?? this.includeFrontmatter,
+    maxDepth: maxDepth ?? this.maxDepth,
+    whiteboardMode: whiteboardMode ?? this.whiteboardMode,
+    filenamePolicy: filenamePolicy ?? this.filenamePolicy,
+    refAccessGate: refAccessGate ?? this.refAccessGate,
+    redactedRefLabel: redactedRefLabel ?? this.redactedRefLabel,
+  );
 }
 
 class ExportPropertyValue {
@@ -184,6 +214,7 @@ class ExportDocumentChild {
     required this.blocks,
     required this.children,
     this.classColors,
+    this.linkPath,
     this.cut,
   });
 
@@ -193,6 +224,7 @@ class ExportDocumentChild {
   final List<String> classIds;
   final List<String> classNames;
   final List<String?>? classColors;
+  final String? linkPath;
   final List<ExportDocumentProperty> properties;
   final List<ExportBlock> blocks;
   final List<ExportDocumentChild> children;
@@ -726,6 +758,7 @@ List<ExportDocumentChild> _buildChildren(
         classColors: ctx.colorOf == null
             ? null
             : [for (final classId in child.classIds) ctx.colorOf!(classId)],
+        linkPath: ctx.linkTarget?.call(child.id)?.path,
         properties: [
           for (final property in child.properties)
             _resolvePropertyDisplay(property, ctx, options),

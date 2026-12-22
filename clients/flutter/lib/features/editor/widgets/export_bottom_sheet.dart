@@ -66,6 +66,7 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
     return ExportService(
       NodeCacheRepository(sync.database),
       assetBytes: assets.downloadBytes,
+      assetName: (id) async => (await assets.fetchAssetInfo(id)).filename,
     );
   }
 
@@ -78,6 +79,7 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
   var _showTypeLabels = false;
   var _layout = 'notes';
   var _pageFormat = 'a4';
+  var _includeAssets = false;
   var _loading = true;
   var _exporting = false;
   String? _error;
@@ -101,9 +103,16 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
     showTypeLabels: _showTypeLabels,
     layout: _layout,
     pageFormat: _pageFormat,
+    includeAssets: _format == 'zip' && _includeAssets,
   );
 
   Future<ExportedDocument> _exportSelected() => switch (_format) {
+    'zip' => _service.exportMarkdownBundle(
+      widget.nodeUuid,
+      options: _options,
+      includeChildPages: _includeChildPages,
+      includeAssets: _includeAssets,
+    ),
     'pdf' => _service.exportPdf(
       widget.nodeUuid,
       options: _options,
@@ -236,6 +245,10 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
               decoration: const InputDecoration(labelText: 'Format'),
               items: const [
                 DropdownMenuItem(value: 'markdown', child: Text('Markdown')),
+                DropdownMenuItem(
+                  value: 'zip',
+                  child: Text('Markdown bundle (.zip)'),
+                ),
                 DropdownMenuItem(value: 'html', child: Text('HTML')),
                 DropdownMenuItem(value: 'pdf', child: Text('PDF')),
                 DropdownMenuItem(value: 'docx', child: Text('Word (.docx)')),
@@ -309,6 +322,17 @@ class _ExportBottomSheetState extends State<ExportBottomSheet> {
                             _schedulePreview();
                           },
                   ),
+                  if (_format == 'zip')
+                    SwitchListTile(
+                      title: const Text('Include asset files'),
+                      value: _includeAssets,
+                      onChanged: _exporting
+                          ? null
+                          : (value) {
+                              setState(() => _includeAssets = value);
+                              _schedulePreview();
+                            },
+                    ),
                   if (_format != 'json')
                     SwitchListTile(
                       title: const Text('Expand embedded pages inline'),
