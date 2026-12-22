@@ -1,0 +1,1 @@
+- **feat(cli): default-allow asset uploads + `--mime` override.** The CLI asset whitelist flips to default-allow: magic-byte sniffing for known formats, a broad extension map, `application/octet-stream` for anything unknown (the server trusts the declared mime on sealed uploads), and an explicit `--mime <type/subtype>` override on `notees asset add`. CLI 4.7.6.

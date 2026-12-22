@@ -1,0 +1,3 @@
+- **feat(gtk): add hosted page sections and heading navigation.** GTK now hosts Comments, History, Backlinks, Unlinked mentions, Activity, and Contents below the page with the existing lazy reads. Contents derives heading-only outline entries and focuses the real editor block; heading tokens render inline with title styling.
+  - Verification: full GTK suite 2,088 passed, changed source/tests lint and mypy clean across 130 source files; live backlink and Go to heading flows.
+  - Files: `clients/gtk/{src,tests,README.md,AGENTS.md,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.

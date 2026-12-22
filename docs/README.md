@@ -1,6 +1,6 @@
 # Notees documentation
 
-Documentation for people — using the app, and developing or operating it. One page per feature, grouped by area; nothing here tracks implementation progress (that record lives in the repo's internal plan), but [feature-status.md](feature-status.md) labels every feature Today vs Designed.
+Documentation for people — using the app, and developing or operating it. One page per feature, grouped by area; nothing here tracks implementation progress (the shipped-work record is the [changelog](changelog/README.md)), and [feature-status.md](feature-status.md) labels every feature Today vs Designed.
 
 ## Getting started
 
@@ -25,7 +25,7 @@ Documentation for people — using the app, and developing or operating it. One 
 - **[Tables](features/tables.md)** — cells are nodes; the grid is a view.
 - **[Whiteboards](features/whiteboards.md)** — the spatial canvas; cards are blocks.
 - **[Pages](features/pages.md)** — also home to presenting a page, focus mode, promotion/demotion, copying, dividing, and merging.
-- **[The Notees Connector](features/connector.md)** — capturing web pages into the workspace: the tab relay is **Today**; the browser extension + the direct REST capture are **Designed** (landing with the sync-server update). Captures become `web_page` nodes.
+- **[The Notees Connector](features/connector.md)** — capturing a web page's URL, title, and `<head>` metadata into sources or Read later: the tab relay and web capture path are **Today**; the Firefox extension code is in-tree (unsigned XPI sideload); the direct REST fallback endpoint on the relay is **Designed**. Captures become `web_page` nodes.
 
 **Organization & discovery**
 
@@ -46,7 +46,7 @@ Documentation for people — using the app, and developing or operating it. One 
 **Output**
 
 - **[Sources](features/sources.md)** — the source library: 39 Zotero-faithful type-classes, the resolver-backed add flow, citekeys, .bib/CSL-JSON export, CLI bibliography imports.
-- **[The Word add-in](features/word.md)** — live citations and bibliographies in Word through the `notees serve` bridge (Designed).
+- **[The Word add-in](features/word.md)** — live citations and bibliographies in Word through the local `notees word serve` gateway + `notees serve` citation bridge (**Today**; sideload, no store listing).
 - **[Exporting](features/exporting.md)** — Markdown/HTML/Word/LaTeX/PDF/JSON archive, table CSV/xlsx and import, workspace zips.
 - **[Importing](features/import.md)** — the Import Workspace modal: Notees dumps, Markdown files/workspaces, Logseq folders, and the Logseq DB reconcile.
 - **[Sharing](features/sharing.md)** — read-only public links, the Shares hub.
@@ -60,6 +60,7 @@ Documentation for people — using the app, and developing or operating it. One 
 
 - **[Workflows](features/workflows.md)** — when X on nodes matching Y, do Z — server-side automation.
 - **[Plugins](features/plugins.md)** — the (honest, inert) plugin registry.
+- **MCP server (`notees mcp serve`)** — stdio MCP server built into the CLI for agents: 16 graph tools, `dry_run` on every mutation ([docs/cli.md](cli.md#mcp-server-notees-mcp-serve), **Today**).
 - **[Undo and redo](features/undo.md)** — the session journal.
 - **[Offline work and sync](features/offline-and-sync.md)** — the backend-down ladder, the sync dot, settings → Sync.
 - **[End-to-end encryption](features/e2ee.md)** — mandatory keying, device custody, what the relay sees — and how to verify the seal yourself, down to a standalone decryption that runs no Notees code.

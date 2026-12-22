@@ -73,9 +73,9 @@ repo root) → expect
 the server has no content routes, no derived DB, and no `/api/admin/append`
 or `/api/admin/convergence` endpoints. Missing seeds heal automatically via
 the opening keyed client's `planSeedSweep` reconcile; surgical Path A
-repairs (`scripts/repair-quarantined-node-refs.mts`,
-`scripts/migrate-inbox-title-keyed.mts`) ride the CLI's keyed
+repairs (`scripts/migrations/repair-quarantined-node-refs.mts`,
+`scripts/migrations/migrate-inbox-title-keyed.mts`) ride the CLI's keyed
 `LocalWorkspace` (`submitEnvelope` → sealed `/api/relay/v2/batch`); Path B
-rewrites (`scripts/sweep-reference-ghosts-keyed.mts`) run on a stopped-stack
+rewrites (`scripts/migrations/sweep-reference-ghosts-keyed.mts`) run on a stopped-stack
 replica and verify with a fresh keyed replay. Verify the wire seal with
-`scripts/verify-e2ee-wire.mts`.
+`scripts/gates/verify-e2ee-wire.mts`.

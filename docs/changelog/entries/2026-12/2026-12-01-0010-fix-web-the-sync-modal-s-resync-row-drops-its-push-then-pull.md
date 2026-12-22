@@ -1,0 +1,2 @@
+- **fix(web): the sync modal's Resync row drops its "Push, then pull." caption — the button stands alone.** Owner call: the explainer was noise next to a self-explanatory action. No wire/protocol/seed change — a web chrome slice; nothing to lockstep. **Verification**: web typecheck clean; the modal suite 12 green; CSS token-drift gate clean.
+  - Files: `apps/web/src/features/modals/SyncDetailsModal.tsx`, `apps/web/src/features/modals/SyncDetailsModal.css`, `CHANGELOG.md`.

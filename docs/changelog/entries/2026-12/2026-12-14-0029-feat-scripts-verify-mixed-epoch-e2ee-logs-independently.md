@@ -1,0 +1,3 @@
+- **feat(scripts): verify mixed-epoch E2EE logs independently.** `verify-e2ee-wire.mts` now unwraps the account identity and every recipient/epoch wrap through `/workspaces/:id/keys`, keeps the legacy singleton as epoch 0, selects each ciphertext's epoch, and fails explicitly for missing epoch keys. The live script test covers a legacy epoch-0 wrap plus a recipient epoch-1 wrap in one workspace, alongside plaintext detection, wrong-password refusal, and truncation.
+  - Verification: verify-e2ee-wire 5 end-to-end tests green, including mixed-epoch `VERIFY-E2EE-PASS` with 2/2 operations opened and schema-validated.
+  - Files: `scripts/verify-e2ee-wire.mts`, `apps/server/test/verify-e2ee-wire.test.ts`, `CHANGELOG.md`.

@@ -1,0 +1,3 @@
+- **test(gtk): make PDF export coverage headless-aware.** The rich transfer suite skips only the PDF case when the optional Cairo UI dependency is unavailable, while HTML, DOCX, LaTeX, and CSV coverage still runs and real PDF generation remains enabled wherever Cairo is installed.
+  - Verification: full GTK suite 2,100 passed, repository-wide ruff and mypy clean across 132 source files, plus a simulated no-Cairo run that skips only the PDF case.
+  - Files: `clients/gtk/tests/test_transfer_ops.py`, `clients/gtk/CHANGELOG.md`, `.audits/2026-12-20-gtk-full-parity/audit.md`, `CHANGELOG.md`.

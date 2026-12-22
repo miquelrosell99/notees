@@ -37,7 +37,7 @@ lockstep first.
   5. Drop stale snapshots (or publish a fresh sealed checkpoint from a keyed
      client after re-sync) and swap the replica in (stopped stack).
   6. `docker compose up -d`; verify with a fresh full keyed replay (zero
-     StoreError) + `scripts/verify-e2ee-wire.mts` + `verify-min.mjs`.
+     StoreError) + `scripts/gates/verify-e2ee-wire.mts` + `verify-min.mjs`.
 
 ## Pre-v4 → v4 relay schema cutover (automatic at boot)
 
@@ -53,7 +53,7 @@ ordering:** any member client (existing or brand-new) seeing `legacyMaxSeq >
 cursorSeq` pulls `POST /legacy-catch-up`, decrypts locally under the legacy
 `<id>.<workspaceId>` AAD, applies the rows, and uploads a v4 sealed checkpoint
 that clears the archive for all future devices. `NOTEES_RELAY_AUTO_MIGRATE=false`
-opts out (fail loud); `scripts/migrate-relay-to-v4.mts --data-dir <dir> [--apply]`
+opts out (fail loud); `scripts/migrations/migrate-relay-to-v4.mts --data-dir <dir> [--apply]`
 is the stopped-stack manual/dry-run path. **Never delete `relay.db` on a host
 with live accounts**, and never roll back to a pre-v4 binary without restoring
 its pre-v4 backup. Note that `:latest` on ghcr only moves on stable `v*` tags —
@@ -62,10 +62,10 @@ publishes, whereas `:nightly` carries every merged main push.
 
 ## Surviving scripts
 
-`scripts/verify-e2ee-wire.mts`, `scripts/migrate-inbox-title-keyed.mts`,
-`scripts/repair-quarantined-node-refs.mts`,
-`scripts/sweep-reference-ghosts-keyed.mts`,
-`scripts/migrate-relay-to-v4.mts` — catalogued in
+`scripts/gates/verify-e2ee-wire.mts`, `scripts/migrations/migrate-inbox-title-keyed.mts`,
+`scripts/migrations/repair-quarantined-node-refs.mts`,
+`scripts/migrations/sweep-reference-ghosts-keyed.mts`,
+`scripts/migrations/migrate-relay-to-v4.mts` — catalogued in
 `docs/developers/migrations.md` (the plaintext `migrate-*` scripts and
 `migrate-pending.mts` are retired).
 

@@ -14,7 +14,9 @@
     "tauri:build": "tauri build",
     "release": "pnpm -r --filter \"./packages/*\" build && pnpm -r --filter \"./packages/*\" publish",
     "test-workspace:reset": "node scripts/reset-test-workspace.mjs",
-    "gates": "node --test scripts/gates/*.test.mjs && node --import tsx --test scripts/gates/*.test.mts"
+    "gates": "node --test scripts/gates/*.test.mjs && node --import tsx --test scripts/gates/*.test.mts",
+    "changelog:build": "node scripts/gates/check-changelog.mjs --write",
+    "docs:check": "node scripts/gates/check-docs-links.mjs && node scripts/gates/check-changelog.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.12.4",

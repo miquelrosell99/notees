@@ -32,7 +32,7 @@ any cwd — it self-locates the stack dir (`NOTEES_STACK_DIR` → repo root), th
 (`<stack>/config/notees/sync/api_key.txt`), and the admin password
 (`<stack>/config/notees/.admin_password`); every value is env-overridable
 (`NOTEES_API`/`NOTEES_WEB`/`NOTEES_API_KEY`/`NOTEES_ADMIN_PASSWORD`/`NOTEES_ADMIN_EMAIL`/`NOTEES_WORKSPACE`/`NOTEES_VERIFY_OUT`).
-The stale duplicate `scripts/verify-min.mjs` (pre-login flow, no playwright
+The stale duplicate `scripts/screenshots/verify-min.mjs` (pre-login flow, no playwright
 resolution) was removed 2026-10-21 — the only copy is
 `scripts/screenshots/verify-min.mjs`.
 

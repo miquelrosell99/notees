@@ -1,65 +1,158 @@
 # Getting started
 
-Prerequisites, install, running the server, and the account boot. The ideas behind the commands are in [philosophy.md](philosophy.md); for people developing or operating a Notees server, the developers docs in [`docs/developers/`](developers/) are the runbooks.
+Prerequisites, install, running the stack (Docker or from source), and first boot. For what the ideas behind the model are, read [philosophy.md](philosophy.md); for deploying and operating a server long-term (backups, upgrades, HTTPS, threat model), read [developers/deployment.md](developers/deployment.md).
 
-## Prerequisites and install
+## Choose your path
 
-- Node 22 or newer, pnpm 9 (`packageManager` is pinned in `package.json`)
-- From the repo root:
+- **Self-host with Docker (recommended)** — two published images from GitHub Container Registry: `notees-sync` (zero-knowledge relay) and `notees-web` (browser client, serves the UI and proxies `/api/*` to the relay).
+- **Run from source** — Node 22+ and pnpm 9, two dev processes (relay on `:8377`, Vite web dev server on `:5173` proxying `/api` to `:8377`).
 
-```bash
-pnpm install
-```
+## Path A — self-host with Docker
 
-## Running the server
+Requirements: Docker with the Compose plugin. Clone the repo (only `compose.example.yaml` and `.env` are needed to pull images; the `edge` profile optionally builds `deploy/Dockerfile.caddy`):
 
 ```bash
-pnpm --filter @notees/server dev
+git clone https://github.com/miquelrosell99/notees.git
+cd notees
+
+cp compose.example.yaml compose.yaml
+cat > .env <<'EOF'
+NOTEES_SYNC_IMAGE=ghcr.io/miquelrosell99/notees-sync:nightly
+NOTEES_WEB_IMAGE=ghcr.io/miquelrosell99/notees-web:nightly
+# Optional: keep data outside the checkout (defaults to ./config/notees/sync):
+# NOTEES_DATA_DIR=/srv/notees/data
+EOF
+
+docker compose --profile web up -d
 ```
 
-The server is a single Fastify process: the zero-knowledge sync relay (sealed op log + client-sealed snapshots), coordination state (accounts, wrapped keys, shares/grants, prefs), external identifier resolution, and sealed CAS asset storage, all under one data directory. It holds **no derived workspace database** — all content reads, queries, and search run on keyed clients. Configuration is environment-only:
+Why `:nightly` in `.env`: `compose.example.yaml` defaults to `:latest`, but the currently published `:latest` image serves a pre-v4 binary (`protocolVersion: 3`). `:nightly` carries Envelope v4, and `nightly-YYYYMMDD` is the immutable dated pin for rollback ([deployment.md §9](developers/deployment.md#9-docker--compose-shipped-2026-09-26-plain-docker-deploy-since-2026-10-04)).
 
-| Variable | Default | Meaning |
+**Check it is up:**
+
+```bash
+docker compose ps                        # notees-sync and notees-web healthy
+curl -s http://localhost:8377/api/version
+# {"name":"notees-server","version":"...","protocolVersion":4,...}  — must say protocolVersion 4
+curl -s http://localhost:8377/healthz    # {"ok":true}
+```
+
+Open **http://localhost:8378** and follow the [first-run boot](#first-run-account-and-workspace-boot) below. Enter `http://localhost:8378` as the server URL if asked — the web container proxies `/api` (and share streams) to `notees-sync` over the compose network.
+
+### Compose profiles, ports, and variables
+
+- **Profiles:** the default profile runs `notees-sync` alone on port `8377` (server-only stacks). `--profile web` (or `COMPOSE_PROFILES=web`) adds `notees-web` on `8378`. `--profile edge` adds the optional Tailscale HTTPS edge (needs `NOTEES_EDGE_NAME` in `.env`, a local `notees-edge:local` image build, and a host `tailscaled` socket at `/var/run/tailscale`; with the edge enabled and `NOTEES_EDGE_NAME` unset, Caddy fails closed on an empty site address — non-edge compose commands run without `NOTEES_EDGE_NAME`).
+- **Compose interpolation variables (host `.env` → `ports:` / `image:` / container `environment:`):**
+
+| Variable | Default in `compose.example.yaml` | Meaning |
 |---|---|---|
-| `NOTEES_DATA_DIR` | `./data` | Relay log (`relay.db`), sealed snapshots, sealed CAS asset bytes, and the API-key file all live under here |
-| `NOTEES_API_KEY` | *(generated)* | Bootstrap key, shape `nk_` + 32 chars. When absent, first boot generates one and persists it to `<dataDir>/api_key.txt` (mode 0600), logging it once |
-| `NOTEES_PORT` | `8377` | Listen port |
-| `NOTEES_HOST` | `0.0.0.0` | Listen host |
-| `NOTEES_RELAY_BATCH_PER_MINUTE` | `30000` | Envelope-ingest rate limit per workspace |
-| `NOTEES_GLOBAL_REQ_PER_MINUTE` | `10000` | Global fallback rate limit per IP |
-| `NOTEES_MAX_MEDIA_BYTES` | `50 MB` | Sealed media upload cap (by declared mime type) |
-| `NOTEES_MAX_DOCUMENT_BYTES` | `100 MB` | Sealed document upload cap (`application/pdf` / `application/epub+zip`) |
-| `NOTEES_LOG` | `true` | Request logging (`false` to silence) |
+| `NOTEES_SYNC_IMAGE` | `ghcr.io/miquelrosell99/notees-sync:latest` | Relay image (override to `:nightly` or a dated `nightly-YYYYMMDD` pin) |
+| `NOTEES_WEB_IMAGE` | `ghcr.io/miquelrosell99/notees-web:latest` | Web image (override together with the sync image so client and relay match) |
+| `NOTEES_SYNC_HTTP` | `0.0.0.0:8377` | Host publish in `ip:port` form (pin `127.0.0.1:8377` behind a reverse proxy) |
+| `NOTEES_WEB_HTTP` | `0.0.0.0:8378` | Host publish in `ip:port` form |
+| `NOTEES_DATA_DIR` | `./config/notees/sync` | Host directory bind-mounted to `/data` on the relay |
+| `NOTEES_CORS_ORIGIN` | `*` | Browser origins allowed cross-origin (the web container is same-origin, so default works; pin explicit origins when exposing API cross-origin) |
+| `NOTEES_SIGNUP_ENABLED` | `false` | Open self-registration toggle (forwarded to container) |
+| `NOTEES_RELAY_AUTO_MIGRATE` | `true` | Automatic pre-v4 → v4 relay DB migration with backup at boot (forwarded to container) |
+| `NOTEES_SERVER_URL` | *(empty)* | Optional `window.NOTEES_CONFIG.serverUrl` prefill written into `/config.js` by the web container |
+| `NOTEES_EDGE_NAME` | *(empty)* | Tailnet hostname for the `edge` profile only |
+| `NOTEES_EDGE_HTTP` | `0.0.0.0:8443` (published port) | Host port for the optional HTTPS edge |
 
-Reading the bootstrap key after first boot:
+Any other server process environment variable (table below) is read **inside the `notees-sync` container** — to pass one that `compose.example.yaml` does not forward, add it under `services.notees-sync.environment` in your local `compose.yaml`. Never edit a git-tracked compose file with host secrets; `compose.yaml` and `.env` are gitignored host-local files. Keep backups of `NOTEES_DATA_DIR` ([deployment.md §6](developers/deployment.md#6-backups)) — Docker volumes are not your backup.
+
+**Secure context rule (important for LAN/Tailscale installs):** creating a workspace mints its encryption key in browser `Web Crypto`, and persistent OPFS storage also requires a **secure context** — `https://` or `http://localhost`. Over plain `http://<lan-ip>:8378`, you can sign in and edit existing workspaces, but key creation is blocked by the browser and the client falls back to an in-process store ([deployment.md §10](developers/deployment.md#10-https--the-optional-caddy-edge-tailnet-or-bring-your-own)). Use `localhost` for first local setup or put the stack behind HTTPS.
+
+## Path B — run from source
+
+Prerequisites:
+
+- **Node 22 or newer** and **pnpm 9** (`packageManager` pinned to `pnpm@9.0.0` in `package.json`; run `corepack enable && corepack prepare pnpm@9.0.0 --activate`).
+- `better-sqlite3` prebuilt binaries cover common glibc platforms; on musl or exotic arches install Python 3, make, and g++.
 
 ```bash
-export NOTEES_API_KEY=$(cat data/api_key.txt)
+git clone --recurse-submodules https://github.com/miquelrosell99/notees.git   # brand/ is a submodule
+cd notees
+pnpm install
+pnpm build          # builds package dists — needed before typecheck or spawned CLI tests
 ```
 
-Sanity probes (no auth needed for the first two):
+Run in two terminals:
 
 ```bash
-curl -s localhost:8377/healthz                       # {"ok":true}
-curl -s localhost:8377/api/version                # {"name":"notees-server","version":"2.0.0-m6","protocolVersion":3,...}
-```
+# Terminal 1 — sync relay on :8377
+pnpm --filter @notees/server dev
 
-A fresh workspace is seeded by the first keyed client that opens it: a starter class catalog (`person`, `organization`, the `source` tree with its `book`/`journal_article`/`document`/`film`/`thesis` children, `task`, `event`, `meeting` (an event subclass), `birthday` (an event subclass linking to a person), `whiteboard`, `collection`, `query`, `template`, `note`, the `day`/`month`/`year` journals, …), plus an **Inbox** page — the platform's capture destination, permanent scaffolding you clear by emptying its content, never by removing it.
-
-## The web app
-
-```bash
+# Terminal 2 — web client (Vite on :5173, /api and WS proxied to http://localhost:8377)
 pnpm --filter @notees/web dev
 ```
 
-The feature pages under [features/](features/) document what works; the boot:
+Without `NOTEES_API_KEY` or an existing `data/api_key.txt`, the relay generates an operator key (`nk_` + 32 base64url characters), saves it to `<dataDir>/api_key.txt` (mode `0600`), and logs it once. Browser sign-in normally uses an **email + password account** (initial setup below), not the operator key.
 
-**Account boot** — server URL, then sign in (or the initial-setup screen when the server has no users yet: it creates the admin account). The sign-in screen carries two tabs: **Account** (email + password, the default) and **API key** (a per-user key minted in Settings, or the operator key — enough for the workspace directory + sync, with the owner identity for the operator key); both land in the same workspace picker. In the picker, a workspace card's **⋯ menu** flags it as your **default** (a flag pill names it on the card): the default is a per-account preference, and on launch the app opens it directly instead of showing the picker — clear it from the same menu, and opening the picker from the switcher always shows the grid. Creating a workspace is an email+password-session affair: the client mints the workspace's encryption key at creation — keying is unconditional, no opt-out — and an API-key session has no key to wrap one with, so the server's refusal names it: sign in with your email and password to create one (opening, editing, and syncing existing workspaces works under either sign-in). Every workspace is encrypted end-to-end with no opt-out: the relay accepts only `$e`-sealed envelopes and sealed CAS assets, and a client without the workspace key fails closed into the unlock prompt rather than opening an unencrypted copy. When the server runs with `NOTEES_SIGNUP_ENABLED`, the login screen also offers **No account yet? Create one** — self-registration creates a non-admin account and lands in the same workspace picker; with the flag off the link stays hidden and the signup route answers 404. No API key or workspace UUID prompts: after login you pick a workspace from your list, create one, or adopt "this device" (an offline workspace pushes its backlog on connect). "Work offline" skips the account entirely — edits stay on the device (keyed at rest) and sync on the first later connection. The session is remembered; sign out from the account menu (the profile circle at the sidebar's foot).
+### Server process environment variables
 
-When the remembered server does not answer, the app does **not** sign you out — the outage behavior, the sync banner, and the settings Sync section are documented in [features/offline-and-sync.md](features/offline-and-sync.md).
+All server configuration is environment variables (`apps/server/src/config.ts`, `loadConfig`); there is no config file.
 
-What is not there yet: KaTeX math rendering, the plugin runtime. The data path underneath — local store, outbox, catch-up — is the same engine everything rides (see [features/offline-and-sync.md](features/offline-and-sync.md)).
+| Variable | Default | Meaning |
+|---|---|---|
+| `NOTEES_DATA_DIR` | `./data` (resolved cwd-relative) | `relay.db` (envelope log + coordination tables), client-sealed snapshot blobs, sealed CAS bytes, and `api_key.txt` live here. Never a plaintext workspace DB |
+| `NOTEES_API_KEY` | *(generated on first boot)* | Bootstrap operator key (`nk_` + 32 base64url chars); persisted to `<dataDir>/api_key.txt` (`0600`) and logged once. Invalid shape fails startup |
+| `NOTEES_PORT` | `8377` | Listen port |
+| `NOTEES_HOST` | `0.0.0.0` | Listen host (set `127.0.0.1` when a reverse proxy fronts the port) |
+| `NOTEES_LOG` | `true` | pino request logging (`false` silences it; compose sets `false` by default) |
+| `NOTEES_RELAY_BATCH_PER_MINUTE` | `30000` | Sealed envelope ingest rate limit per workspace (429 past it) |
+| `NOTEES_GLOBAL_REQ_PER_MINUTE` | `10000` | Global fallback request rate limit per IP |
+| `NOTEES_LOGIN_PER_MINUTE` | `10` | Login attempts per minute per IP (account routes) |
+| `NOTEES_MAX_MEDIA_BYTES` | `52428800` (50 MiB) | Sealed media upload byte cap (by declared `mimeType`) |
+| `NOTEES_MAX_DOCUMENT_BYTES` | `104857600` (100 MiB) | Sealed document upload byte cap (`application/pdf` / `application/epub+zip`) |
+| `NOTEES_CORS_ORIGIN` | *(empty — desktop origins only)* | Comma/whitespace-separated browser origins for cross-origin API calls. Tauri webview origins are always allowed; `*` allows any origin (trusted LAN only; auth is header-based, no ambient cookies) |
+| `NOTEES_SIGNUP_ENABLED` | `false` | Open `POST /api/auth/signup` for non-admin accounts (`1`/`true`/`yes`/`on` enables); off → route answers 404 and login screen hides "Create one" |
+| `NOTEES_RELAY_AUTO_MIGRATE` | `true` | Automatic pre-v4 → v4 `relay.db` migration at boot, backing up under `<dataDir>/pre-v4-backup-<ts>/` first; `false` fails loud instead |
+| `NOTEES_RESOLVER_TIMEOUT_MS` | `10000` | Metadata resolver per-provider upstream timeout (ms) |
+| `NOTEES_WORD_ADDIN_DIR` | *(empty — disabled)* | Optional directory of Word add-in statics served read-only (`GET` only, no auth) under `/word/`; normal local use is `notees word serve` ([features/word.md](features/word.md)) |
 
-## Scope: accounts + operator key
+Sanity probes (no auth required for either):
 
-The server has accounts (email + password, scrypt-hashed) with sessions, and an initial-setup screen gates the first admin. Workspace access is membership-based: the first account to write to an unclaimed workspace adopts it; reads require membership. Registration is env-gated (`NOTEES_SIGNUP_ENABLED`, default off): when on, visitors can create their own non-admin accounts from the login screen; a signup account starts workspace-less and picks/creates its workspaces in the usual manager. The operator API key (`nk_…`) remains the machine path — the CLI and owned devices use it with unrestricted access. Per-user API keys minted from settings can carry a read-only or other scope set (server-enforced; see the [Object API quick reference](api.md)). Read-only public page shares are live, and per-node grants share a node and its subtree with a member — restricted "member" roles are write-guarded to their edit closures (the trusted-circle v1; see [features/sharing.md](features/sharing.md)); confidential sharing for non-members is not there yet. Expose the port to machines you trust.
+```bash
+curl -s localhost:8377/healthz          # {"ok":true}
+curl -s localhost:8377/api/version      # reports protocolVersion: 4
+```
+
+## First-run account and workspace boot
+
+The flow below is identical whether the client is the web container on `:8378`, the Vite dev server on `:5173`, or the desktop shell.
+
+1. **Server URL** — enter your sync server's URL. On `http://localhost:8378` enter `http://localhost:8378` (same origin through nginx). On the Vite dev server (`http://localhost:5173`) enter `http://localhost:5173` or `http://localhost:8377` — Vite proxies `/api` (and WebSocket) to `:8377`. Click **Continue**. To skip accounts entirely, choose **Work offline**: edits stay keyed on the device and push as a backlog when you later connect and adopt that device.
+2. **Sign in or initial setup** — on a server with no users yet, **Initial setup** creates the admin account (name optional, email, password). Afterwards the sign-in screen has two tabs:
+   - **Account** (default): email + password. The client derives your account master key via scrypt locally — the server receives password authentication / a key-check record, never the master key or workspace keys in plaintext.
+   - **API key**: a per-user API key minted in Settings (can carry scopes like read-only, or custody for machine keys) or the operator `nk_` key. Operator key covers workspace directory + relay sync with owner identity, but **cannot unwrap user-custody workspace keys**. Creating a *new* workspace requires an email + password session because the client must wrap the new workspace key under your account master key — an API-key session without custody cannot wrap one and the server refuses with `422 keying_required`.
+   - With `NOTEES_SIGNUP_ENABLED=true`, the login screen also offers **No account yet? Create one** for non-admin self-registration.
+3. **Workspace picker** — pick a workspace card or create a new one. Each card's **⋯** menu can set it as your **default** (a flag pill marks it — a per-account preference; launch then opens it directly until you clear the flag or open the switcher). Creating a workspace is unconditional E2EE: the client generates the workspace key and uploads only its sealed wrap; no opt-out exists. A workspace you open without its key in custody fails closed into an **unlock prompt** (re-enter email + password to re-derive your master key) — it never silently opens an unencrypted copy.
+4. **Save your recovery codes.** Recovery codes are the **only** account-recovery path: the server stores only code-wrapped key blobs and HMAC verifiers, never the codes or keys. **Lost password with no recovery code = lost content** ([api.md](api.md)).
+5. **Session and offline work** — the session is remembered (sign out from the account menu / profile circle at the sidebar's foot). Every client replays sealed envelopes into a local derived SQLite store, so reads, search, queries, and edits keep working offline; offline edits queue in a durable local outbox and sync on reconnect. Server-outage banner and ladder: [features/offline-and-sync.md](features/offline-and-sync.md).
+
+### How your keys and envelopes relate
+
+```mermaid
+flowchart TD
+    P["Account password"] -->|"scrypt (server KDF record)"| MK["Account master key (client only)"]
+    RC["Recovery code / custody machine key"] -->|"client-built key wrap"| MK
+    MK -->|"unwraps private seed"| X["Account X25519 keypair"]
+    X -->|"unseals epoch wrap"| WK["Workspace epoch key (random 256-bit)"]
+    WK -->|"AES-256-GCM seals ops + metadata"| E["Envelope v4: clear routing fields + $e ciphertext"]
+    WK -->|"seals snapshots and file bytes"| S["Sealed snapshots + sealed CAS assets"]
+    E --> R["Zero-knowledge relay stores ciphertext"]
+    S --> R
+```
+
+### What a new workspace contains
+
+The first keyed client to open a workspace seeds it locally (and converges existing ones through the client-side `planSeedSweep` reconcile loop — the server never authors envelopes). Seed vocabulary includes a starter class catalog (`person`, `organization`, the `source` tree with `book`/`journal_article`/`document`/`film`/`thesis` children, `task`, `event`, `meeting` and `birthday` subclasses, `whiteboard`, `collection`, `query`, `template`, `note`, and `day`/`month`/`year` date classes) plus the **Inbox** page — the platform's permanent capture destination (`SYSTEM_PAGE_UUIDS.inbox`, titled `"Inbox"`), which is delete-locked and archive-locked: clear its content, never try to remove the page.
+
+**Not built yet:** KaTeX math rendering (math tokens render with a plain-code fallback today), an executing plugin runtime (the plugin registry stores manifests and enablement flags only — [features/plugins.md](features/plugins.md)), in-editor `cites` citations, and a built-in PDF reader. The local store, outbox, and catch-up data path underneath is the same engine every surface uses ([features/offline-and-sync.md](features/offline-and-sync.md)).
+
+## Scope: accounts, keys, and sharing
+
+- **Accounts and membership:** accounts use email + password (scrypt-hashed); initial setup creates the admin. Workspace access is membership-based (`owner` / `editor` full-workspace writers, restricted `member` role with subtree write-guards; [api.md](api.md)). Registration is off by default (`NOTEES_SIGNUP_ENABLED`).
+- **API keys and sessions:** header auth (`X-API-Key` or `Authorization: Bearer`) with no ambient cookies; per-user API keys support server-enforced scopes ([api.md](api.md)). Tauri desktop webview origins are always CORS-allowed by the server.
+- **Sharing is shipped in several distinct modes** ([features/sharing.md](features/sharing.md)): public links (sealed snapshot or live stream with fragment key), confidential password-sealed static snapshots for non-members, per-node grants for workspace members (trusted-circle), and **isolated live shared spaces** (mirror into an independently keyed target workspace so recipients get neither source membership nor source keys).
+- **Network posture:** the relay is zero-knowledge, but transport metadata (membership, timing, sizes, clear routing fields) is visible on the wire — put deployments on loopback, a trusted network, or HTTPS. Deployment security notes: [developers/deployment.md §8](developers/deployment.md#8-security-notes-single-user).

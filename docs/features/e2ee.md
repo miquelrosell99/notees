@@ -47,6 +47,20 @@ and new edits are sealed under the current epoch — never plaintext. Removing a
 member stops their later membership and wraps; previously synced history
 remains readable to them, while remaining members receive the fresh epoch.
 
+```mermaid
+flowchart LR
+    subgraph Device["Your device (plaintext zone)"]
+        PW["Password"] -->|"scrypt"| MK["Account master key"]
+        MK -->|"unwraps seed"| X25519["Account X25519 keypair"]
+        X25519 -->|"unwraps member wrap"| EK["Workspace epoch key"]
+        Plain["Plaintext op + metadata"] --> Seal["AES-256-GCM seal<br>AAD binds id, workspace, epoch, keyId"]
+        EK --> Seal
+    end
+    Seal -->|"cleartext envelope header + $e ciphertext"| Relay["Zero-knowledge relay<br>stores and orders ciphertext only"]
+    Relay -->|"catch-up / WebSocket ciphertext"| Peer["Member device"]
+    EK -. "epoch key never sent unsealed" .- Peer
+```
+
 What the relay still sees (envelope v4): which workspace an op belongs to,
 its id, its key epoch (and subtree key id, when scoped sharing is used), the
 server-assigned order, and coarse size/timing — never who wrote it, when they
@@ -108,7 +122,7 @@ master key from your password alone, unwraps each workspace key, pages the
 relay log, and decrypts and schema-validates every envelope:
 
 ```sh
-pnpm --filter @notees/server exec tsx ../../scripts/verify-e2ee-wire.mts \
+pnpm --filter @notees/server exec tsx ../../scripts/gates/verify-e2ee-wire.mts \
   --server http://localhost:8377 --email you@example.com
 ```
 

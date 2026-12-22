@@ -1,0 +1,3 @@
+- **feat(gtk): add unified commands, native deep links, and floating editors.** GTK's Ctrl/Cmd+K palette now runs navigation, creation, editing, sharing, and sync commands alongside node search. Validated native deep links open through Gio.Application after workspace sync, and unique non-modal floating editors share the same store and operations as the main window.
+  - Verification: full GTK gate 2,036 passed, ruff and mypy clean across 114 source files; live palette, floating writes, deep-link copy/open, and process-level URI navigation.
+  - Files: `clients/gtk/{src,tests,README.md,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.

@@ -1,0 +1,3 @@
+- **feat(gtk): add live embeds and native whiteboards.** GTK renders recursive Full/Card/Wide embeds with target navigation and cycle guards. Native whiteboards add all eleven tool modes, cards, sticky notes, shapes, strokes, connectors, text, selection/alignment, appearance controls, zoom/pan, minimap, and rich card editing. Workspace-open recursion, transient-key locking, drag-coordinate mapping, viewport resets, tool resets, and stale card geometry are corrected.
+  - Verification: full GTK gate 2,024 passed, ruff and mypy clean across 109 source files; live embed and canvas flows, zero workspace outbox, and independent sealed-relay readback.
+  - Files: `clients/gtk/{src,tests,README.md,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.

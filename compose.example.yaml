@@ -1,27 +1,34 @@
-# Notees — production stack EXAMPLE (notees-sync server + notees-web client +
-# the tailnet HTTPS edge). Copy to compose.yaml and adjust .env — the live
-# compose.yaml is a host-local deployment artifact, gitignored, NEVER
-# committed (enforced fleet-wide by the
-# rosellramos-coding-standards skill). Keep this example in sync with the
-# live file by hand. The compose PROJECT name derives from the folder name
-# (convention — no `name:` pin); keep the repo folder named `notees` on
-# production hosts.
+# Notees — stack EXAMPLE: notees-sync relay + notees-web client (plus the
+# optional Tailscale HTTPS edge profile). Copy to compose.yaml to customize —
+# the live compose.yaml and .env are host-local, gitignored deployment files.
+# The compose PROJECT name derives from the folder name (no `name:` pin); keep
+# the repo folder named `notees` on production hosts that build from the repo.
 #
-# Data: the sync server's data dir binds ${NOTEES_DATA_DIR:-./config/notees/sync}
-# (envelope log = THE authority, api_key.txt, derived caches, workspaces).
+# Profiles:
+#   (default)  — notees-sync relay alone on :8377 (server-only stacks).
+#   web        — also starts notees-web on :8378 (`--profile web` or COMPOSE_PROFILES=web).
+#   edge       — also starts the optional Tailscale Caddy edge; requires NOTEES_EDGE_NAME
+#                in .env and a host tailscaled socket at /var/run/tailscale.
+#
+# Quick start (server + web): docker compose -f compose.example.yaml --profile web up -d
+# Open http://localhost:8378 (the web container serves the UI and proxies /api/* to the relay).
+#
+# Data: the relay's data dir binds ${NOTEES_DATA_DIR:-./config/notees/sync}
+# (sealed envelope log = authority, api_key.txt, client-sealed snapshots, sealed CAS bytes,
+# and relay coordination tables — never a plaintext workspace DB).
 # Fresh hosts default to the repo-local config dir; hosts keeping their data
-# elsewhere set NOTEES_DATA_DIR in .env. App images track :latest (the stable
-# channel) by default; NOTEES_*_IMAGE in .env overrides the channel or pins an
-# exact build.
+# elsewhere set NOTEES_DATA_DIR in .env. App images default to :latest; new installs
+# should override NOTEES_SYNC_IMAGE and NOTEES_WEB_IMAGE to :nightly (or a pinned
+# nightly-YYYYMMDD) in .env while :latest predates Envelope v4.
 #
 # Image channels (ghcr.io/miquelrosell99/…):
-#   :latest  — the latest STABLE semver release (release-docker.yml, `v*` tag
-#              push; prereleases never move :latest). Until a stable tag ships
-#              Envelope v4, :latest stays on the pre-v4 build.
-#   :nightly — main's head, published per main push by publish-docker.yml
-#              (carries Envelope v4 + the automatic relay.db migration).
-#   :nightly-YYYYMMDD — the scheduled fully-gated snapshot (nightly-docker.yml,
-#              03:47 UTC), an immutable, roll-back-able pin.
+#   :latest           — latest stable semver release tag. NOTE: as of the Envelope v4 transition
+#                       the current :latest image still reports protocolVersion 3; fresh installs
+#                       should pin :nightly or a dated nightly-YYYYMMDD tag in .env until a
+#                       post-v4 stable release publishes cleanly (see docs/developers/deployment.md).
+#   :nightly          — main's head, published per main push by publish-docker.yml.
+#   :nightly-YYYYMMDD — scheduled fully-gated snapshot (nightly-docker.yml, 03:47 UTC), an
+#                       immutable, roll-back-able pin.
 # The edge image is a one-command local build:
 # docker build -t notees-edge:local -f deploy/Dockerfile.caddy deploy/
 
@@ -87,17 +94,20 @@ services:
     container_name: notees-edge
     # OPTIONAL tailnet HTTPS edge (Caddy + the tailscale plugin), enabled with
     # the "edge" compose profile — the core stack has no dependency on it
-    # (plain http on the remappable app ports keeps working). One required
-    # env, NOTEES_EDGE_NAME (the tailnet hostname); certificates issue and
-    # renew automatically via the mounted tailscaled socket. /api/* proxies
-    # to the sync server, everything else to the web client — both over the
-    # compose network — so the https page calls its API same-origin (browser
-    # storage requires a secure context). NOTEES_EDGE_HTTP remaps the port.
+    # (plain http on the remappable app ports keeps working). Requires NOTEES_EDGE_NAME
+    # (the tailnet hostname) in .env and a host tailscaled socket; Caddy refuses an
+    # empty site address, so an unset name fails closed on the edge container only
+    # (non-edge commands run without it). Certificates issue and renew automatically
+    # via the mounted tailscaled socket. Caddy proxies everything to the web client
+    # over the compose network, and the web client proxies /api/* to the sync server,
+    # so the https page calls its API same-origin (browser storage and workspace
+    # keying require a secure context; localhost or https). NOTEES_EDGE_HTTP remaps
+    # the edge port.
     profiles: ["edge"]
     ports:
       - "${NOTEES_EDGE_HTTP:-8443}:443"
     environment:
-      - NOTEES_EDGE_NAME=${NOTEES_EDGE_NAME:?set NOTEES_EDGE_NAME (the tailnet hostname) in .env to enable the edge}
+      - NOTEES_EDGE_NAME=${NOTEES_EDGE_NAME:-}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - /var/run/tailscale:/var/run/tailscale:ro

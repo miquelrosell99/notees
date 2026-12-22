@@ -1,0 +1,1 @@
+- **fix(cli): MCP stdio framing tolerance + startup beacon (4.7.8).** Custom MCP clients sending LF-only Content-Length headers no longer hang `notees mcp serve` silently — the parser accepts LF or CRLF header termination, and a stderr startup beacon distinguishes a framing mismatch from a dead server. CLI 4.7.8.

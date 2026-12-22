@@ -1,7 +1,7 @@
 # Notees — Deployment (developer)
 
-Self-hosting the Notees server (`@notees/sync`): a single-binary Fastify server with an
-embedded SQLite relay log and per-workspace derived databases. Companion docs:
+Self-hosting Notees: the `notees-sync` Fastify server (zero-knowledge SQLite relay
+log + coordination tables) and, when you want a browser client, the `notees-web` static client. Companion docs:
 [architecture.md](architecture.md) (the system), [development.md](development.md)
 (hacking), [README.md](README.md) (the companion clients — each owns its releases).
 
@@ -25,9 +25,9 @@ writes sealed workspaces only. Everything below was verified against
 - **pnpm 9** (`packageManager: pnpm@9.0.0`) for install/build; enable via Corepack.
 - **better-sqlite3** is a native module. Prebuilt binaries cover common glibc platforms;
   on musl/alpine or exotic arches you need Python 3, make, and g++ for node-gyp.
-- The **web client** (`@notees/web`) is a vite dev app today — the server does not serve
-  a built frontend. Run `pnpm --filter @notees/web dev` and point it at the server, or
-  use the CLI.
+- The sync server does not serve a built frontend. For a browser client either run
+  the `notees-web` container image (serves the built SPA and proxies `/api/*` to `notees-sync`)
+  or run `pnpm --filter @notees/web dev` from source.
 
 ## 2. Running
 
@@ -68,7 +68,7 @@ All server configuration is environment variables (`apps/server/src/config.ts`,
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `NOTEES_DATA_DIR` | `./data` (resolved cwd-relative) | Root for the relay log, snapshots, derived DBs, CAS asset bytes, and the bootstrap key file |
+| `NOTEES_DATA_DIR` | `./data` (resolved cwd-relative) | Root for the relay log (`relay.db` incl. coordination tables), client-sealed snapshot blobs, sealed CAS asset bytes, and the bootstrap key file (no derived workspace DBs) |
 | `NOTEES_API_KEY` | — | Bootstrap key, shape `nk_` + 32 base64url chars (`/^nk_[A-Za-z0-9_-]{32}$/`). When absent, the key file is used; when that is absent, a key is generated and persisted. An invalid value is a fatal startup error |
 | `NOTEES_PORT` | `8377` | Listen port |
 | `NOTEES_HOST` | `0.0.0.0` | Listen host. For a single machine, set `127.0.0.1` (see the Security notes) |
@@ -311,7 +311,7 @@ whenever `relay.db` hygiene matters.
 
 Two checks, both read-only against a running stack. The full guide — including a
 one-command trustless verifier and a standalone manual decryption that runs no Notees
-code — lives in [docs/features/e2ee.md](../../features/e2ee.md); this is the operator's
+code — lives in [docs/features/e2ee.md](../features/e2ee.md); this is the operator's
 quick version.
 
 1. **The operator can't read.** With the operator key, `GET /api/workspaces/<id>/key`
@@ -368,8 +368,7 @@ fetch (`GET /auth/me/keys`) is strictly READ-ONLY — provisioning
 
 ## 9. Docker + Compose (shipped 2026-09-26; plain-Docker deploy since 2026-10-04)
 
-Two images build the stack — since the 2026-11-05 repo split, each from its
-own repo (context = that repo's root):
+Two images build the stack from this monorepo (build context = the repo root; bring up the web service with `--profile web`, or use a compose file without profiles):
 
 - **`apps/server/Dockerfile`** (this repo, `notees-sync`) — multi-stage: `deps` (frozen workspace install;
   toolchain for the better-sqlite3 musl build), `build` (`pnpm --filter
@@ -392,11 +391,15 @@ own repo (context = that repo's root):
 workflow's `GITHUB_TOKEN` (`packages: write`) — no personal registry token
 (the host's ghcr login stays read-only). Three tag shapes, two workflows:
 
-- `:latest` — the latest **stable** semver release, published by
+- `:latest` — the latest **stable** semver release tag, published by
   `release-docker.yml` on a `v*` tag push. Prereleases (any tag with a `-`,
-  e.g. `v2.0.0-m2`) never move `:latest`. Publish requires a pushed tag —
-  sonarly semantics (fleet ruling): the workflow's manual dispatch is
-  build-verify only and never pushes images.
+  e.g. `v2.0.0-m2`) never move `:latest`. Publish requires a pushed tag:
+  the workflow's manual dispatch is build-verify only and never pushes images.
+  **Caveat during the Envelope v4 transition:** the currently published `:latest`
+  image (OCI version label `4.8.0`, built 2026-12-10) reports `protocolVersion: 3`
+  at `/api/version` — a fresh self-host must use `:nightly` (or a dated
+  `nightly-YYYYMMDD` snapshot) until a post-v4 stable tag publishes cleanly.
+  Verify after `up`: `curl -s localhost:8377/api/version` must show `"protocolVersion":4`.
 - `:vX.Y.Z` (+ `X.Y`) — the release tags from the same tag push.
 - `:nightly` — the moving development channel: published **per main push**
   by `publish-docker.yml` (paths-filtered to shippable source, gated on the
@@ -542,25 +545,27 @@ container with the tailscale plugin:
 
 ```sh
 docker build -t notees-edge:local -f deploy/Dockerfile.caddy deploy/
-# .env: NOTEES_EDGE_NAME=<host>.<tailnet>.ts.net  (the machine's tailnet name)
-docker compose --profile edge up -d              # or COMPOSE_PROFILES=edge
+# .env: NOTEES_EDGE_NAME=<host>.<tailnet>.ts.net  (the machine's tailnet name; REQUIRED for the edge container to start)
+docker compose -f compose.example.yaml --profile web --profile edge up -d   # or COMPOSE_PROFILES=web,edge
 ```
 
 - **Certificates**: issued and renewed automatically for the tailnet
   hostname via the mounted tailscaled socket (`tls { get_certificate
   tailscale }`) — real, device-trusted certs with no DNS challenge, no cert
   files, no per-device root installs. The edge publishes ONE port
-  (`NOTEES_EDGE_HTTP`, default 8443 — :443 stays free for a shared edge) and proxies over the compose network:
-  `/api/*` → `notees-sync:8377`, everything else → `notees-web:80` — the https
-  page calls its API **same-origin**, so no CORS and no mixed content.
+  (`NOTEES_EDGE_HTTP`, default 8443 — :443 stays free for a shared edge) and reverse-proxies to
+  `notees-web:80`; the web container proxies `/api/*` and `/s/*` to `notees-sync:8377`, so the https
+  page calls its API **same-origin**, with no CORS and no mixed content. The edge also needs the host
+  `tailscaled` socket at `/var/run/tailscale` and `NOTEES_EDGE_NAME` in `.env` — `compose.example.yaml`
+  leaves `NOTEES_EDGE_NAME` default empty so non-edge compose commands run without it; with the `edge`
+  profile enabled and `NOTEES_EDGE_NAME` unset, Caddy refuses the empty site address and the edge container fails closed.
 - **Logging**: the edge writes human-readable one-line logs — Caddy's console
   encoder with the request/response header dumps filtered out (`log {
   format filter { wrap console … } }` in `deploy/Caddyfile`), so a proxy
   error is one glanceable line (client, method, URI, status, duration) instead
   of a screen-filling JSON dump. One-shot startup lines stay JSON.
 - **Remapping**: every published port is one env in full `ip:port` form
-  (`NOTEES_SYNC_HTTP`, `NOTEES_WEB_HTTP`, the `*_LAN_HTTP` loopback
-  high-ports, `NOTEES_EDGE_HTTP`). Container ports are fixed, so host remaps
+  (`NOTEES_SYNC_HTTP`, `NOTEES_WEB_HTTP`, `NOTEES_EDGE_HTTP`). Container ports are fixed, so host remaps
   never touch the edge config. A remapped sync port is pointed out from the
   **web UI's server field** (the client default is same-host:8377); deploys
   can also prefill `NOTEES_SERVER_URL`.
@@ -568,8 +573,7 @@ docker compose --profile edge up -d              # or COMPOSE_PROFILES=edge
   is two routes: `/api/*` → the sync port, `/*` → the web port; set the web
   client's `NOTEES_SERVER_URL` (or sign in through the UI's server field).
 - **Loopback-pinned host shape** (gitignored `.env`): `NOTEES_SYNC_HTTP=127.0.0.1:8377`,
-  `NOTEES_WEB_HTTP=127.0.0.1:8378`, LAN http via `*_LAN_HTTP=<lan-ip>:…` if
-  wanted, `COMPOSE_PROFILES=edge` + `NOTEES_EDGE_NAME`. Loopback app binds keep
+  `NOTEES_WEB_HTTP=127.0.0.1:8378`, `COMPOSE_PROFILES=web,edge` (or `edge` behind your own web server) + `NOTEES_EDGE_NAME`. Loopback app binds keep
   the tailnet/LAN edges as the only listeners on their port numbers — the
   lesson of 2026-10-07, when a wildcard app bind collided with the edge and
   the stack could not start.

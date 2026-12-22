@@ -1,0 +1,3 @@
+- **fix(server): erase retired public-link tokens and purged artifacts from SQLite storage.** The verified digest backfill and artifact/workspace purge paths now enable `secure_delete` before deletion, truncate the WAL, and VACUUM afterward. Regression pins prove the retired token and purged ciphertext appear in neither the live `relay.db` nor its WAL; backups remain outside live-database erasure.
+  - Verification: the new file-byte assertions failed before the fix and pass after it; sharing lifecycle 10 tests green.
+  - Files: `apps/server/src/share-envelope.ts`, `apps/server/test/sharing-e2ee-lifecycle.test.ts`, `CHANGELOG.md`.

@@ -1,0 +1,2 @@
+- **feat(web): the calendar header's Today jump moves to the bar's right — left of the view-mode switcher (the owner ruling).** It rode the period navigator next to the title; it now anchors the actions cluster beside the zoom ladder, the Google register. **Verification**: a live capture (the compact "< nov 2026 >" center unit with Today outlined at the right); the scoped calendar suites green.
+  - Files: `apps/web/src/features/calendar/CalendarView.tsx`, `CHANGELOG.md`.

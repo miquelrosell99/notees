@@ -125,7 +125,7 @@ counts. `SyncStatusProvider` exposes `SyncPhase.degraded` + explicit non-clean
 headlines whenever `projectionHealth != fresh`. Shared cross-client vectors live
 in `packages/protocol/conformance/sync/` (outside wire `fixtures/`) and run via
 `flutter test test/sync_conformance_test.dart` (paired with TS
-`packages/sync/test/conformance.test.ts` and `scripts/check-sync-conformance-manifest.mjs`).
+`packages/sync/test/conformance.test.ts` and `scripts/gates/check-sync-conformance-manifest.mjs`).
 
 ## Outbox durability & push/pull state machine (DB v52)
 

@@ -17,10 +17,12 @@ exists. In case of disagreement between a design doc and the code, the code wins
 - **Toolchain** — TypeScript 5.6 strict, vitest 2, zod 3, Fastify 5, better-sqlite3 11
   (native module; prebuilt binaries are fetched on install), sql.js 1.10 (WASM).
 
-Layout: pnpm workspaces over `packages/*` and `apps/*` (`pnpm-workspace.yaml`).
-Packages export raw TypeScript (`"exports": {".": "./src/index.ts"}`) and are consumed
-directly by apps and tests; only the deployables bundle (`apps/server` via
-tsup, `apps/web` via vite — the CLI bundles in its own repo since 2026-10-05).
+Layout: pnpm workspaces over `packages/*`, `apps/*`, and `clients/cli` (`pnpm-workspace.yaml`;
+`clients/{word,connector}` are standalone pnpm projects with their own `pnpm-workspace.yaml`
+and lockfiles, and `clients/flutter` uses the Dart toolchain). Packages use dev-condition
+exports (vitest reads `src`, `tsc` and spawned bundles read `dist`), build tsup `dist/` for
+packages that define a `build` script, and deployables bundle (`apps/server` via tsup,
+`apps/web` via vite, `clients/cli` via tsup into `clients/cli/dist/cli.js`).
 
 ## 2. Workspace commands
 
@@ -31,7 +33,7 @@ Run from the repo root:
 | `pnpm install` | install all workspace deps |
 | `pnpm test` | `pnpm -r test` — every package/app's vitest suite |
 | `pnpm typecheck` | `pnpm -r typecheck` — `tsc --noEmit` everywhere |
-| `pnpm -r build` | build every package that defines one (`@notees/server`, `@notees/web`) — the root `build` script runs exactly this |
+| `pnpm build` | root script: `pnpm -r --workspace-concurrency=1 build` — builds every package that defines `build` plus server, web, and CLI bundles (run before `typecheck`/`test` after changing public APIs or store schema) |
 | `pnpm --filter @notees/store test` | run one package's suite (alias `-F`) |
 | `pnpm --filter @notees/server typecheck` | typecheck one package |
 | `pnpm --filter @notees/server dev` | `tsx watch src/server.ts` — dev server with reload |
@@ -39,6 +41,9 @@ Run from the repo root:
 | the CLI | in-tree at `clients/cli` (a root workspace project) — `pnpm --filter @notees/cli dev -- <args>` runs it from source via tsx |
 | `node scripts/gates/check-css-tokens.mjs` | the CSS token-drift gate — app CSS must reference `var(--*)` tokens; law-owned literals (colors, motion, spacing, z-index) fail CI. Dependency-free; self-tests at `node --test scripts/gates/check-css-tokens.test.mjs` |
 | `node scripts/gates/check-brand-assets.mjs` | the brand snapshot drift gate — `brand/` (the identity submodule) is the single source of truth (`brand/README.md`) and the tracked byte-copies of its logo assets (`apps/web/public/`, `clients/flutter/web/`) must stay sha256-identical to it; resize/re-encode derivatives (tauri icon variants, `pwa-*.png`, maskable icons, `.ico`/`.icns`) are tooling-regenerated and out of scope. Needs the submodule initialized; dependency-free; self-tests at `node --test scripts/gates/check-brand-assets.test.mjs` |
+| `pnpm gates` | self-tests for every durable gate in `scripts/gates/` (pure Node `.test.mjs` + tsx `.test.mts`) |
+| `pnpm docs:check` | docs link/anchor gate (`node scripts/gates/check-docs-links.mjs`) + changelog fragment sync gate (`node scripts/gates/check-changelog.mjs`) — both dependency-free and CI-enforced in `docs-and-changelog` |
+| `pnpm changelog:build` | `node scripts/gates/check-changelog.mjs --write` — regenerates `docs/changelog/YYYY-MM.md` and `docs/changelog/README.md` from per-change fragments in `docs/changelog/entries/` |
 | `node scripts/gates/check-web-module-boundaries.mjs` | the web module-boundary gate — `apps/web/src/features/*` dirs are grouped into bounded contexts (records: collection/classview/metadata/cards/record/query-dsl · outliner: block-editor/page-sections · calendar: calendar/date-pickers · sources · sharing · shell: modals/pickers/node-menu/settings/workspaces/command-palette/sidebar/trash/icon-picker/find-in-page/import/export/console/palette-batch/templates/archived/research-lint/connector/search-filters/search/contacts/workflows); imports within a module and INTO shell are free, any other cross-context edge must be in the gate's measured-baseline list — a NEW edge fails until the map is amended deliberately (ratchet). Platform areas (`src/core`, `src/ui`, `src/editor`, `src/worker`, `src/components`, `src/utils`) may import any module. Dependency-free; self-tests at `node --test scripts/gates/check-web-module-boundaries.test.mjs` |
 
 Per-package scripts (`packages/*`): `test` (vitest run), `typecheck` (tsc --noEmit). Apps
@@ -82,7 +87,7 @@ folder: a shared host accumulates checkouts otherwise, and forgotten
 siblings escape `git worktree list` hygiene.
 
 Commit and push when done: a finished slice — gate green,
-`CHANGELOG.md` entry in — is committed and pushed before the session moves
+changelog fragment added and `pnpm changelog:build` run — is committed and pushed before the session moves
 on. Uncommitted work in a shared repo is one rebase away from gone: commit
 coherent per-file snapshots early (Conventional Commits, verification noted
 in the body), rather than holding a batch of edits uncommitted while other
@@ -136,27 +141,30 @@ the session branch onto the freshest main, fast-forward merge, push. If main
 moved between your rebase and your merge — or `.git/index.lock` is present —
 another landing is in flight: wait, re-fetch, redo the rebase, try again.
 Land promptly after the gate is green; frequent small merges keep divergence
-— and CHANGELOG conflicts — small. When the slice has landed, clean up:
+small. Changelog fragments never conflict across parallel slices (each slice
+adds its own file under `docs/changelog/entries/`; regenerate month pages after
+rebase with `pnpm changelog:build`). When the slice has landed, clean up:
 remove the worktree (`git worktree remove .worktrees/<slug>`) and delete the
 merged branch (`git branch -d <slug>` — the safe delete only succeeds once
 the slice is fully merged), so `git worktree list` stays truthful.
 
 **Retire shipped plans:** `.plans/` holds **in-flight proposals only**. When
 a proposal's implementable work has landed — every shipped slice recorded in
-`CHANGELOG.md` and `docs/`, and any deferred leftovers dropped or moved to
+`docs/changelog/` and `docs/`, and any deferred leftovers dropped or moved to
 `.agents/parked-decisions.md` — **delete the proposal folder (`git rm -r
 .plans/<folder>`) in the same pass**. Never leave completed plans in the tree
 or stamp them `Status: SHIPPED`; git history keeps the proposal text,
-`CHANGELOG.md` keeps the shipped record. Confirm with the owner before
+`docs/changelog/` keeps the shipped record. Confirm with the owner before
 deleting a proposal folder you did not create.
 
-Shared record files: `CHANGELOG.md`, `README.md`, `docs/`,
-and `AGENTS.md` are touched by nearly every slice, so they conflict at merge
-time by construction. Rules: keep the edit minimal and anchored (changelog
-entries prepend under the current date heading — never renumber or reorder
-existing entries); resolve a conflict there by keeping BOTH blocks — never
-drop another slice's entry; docs edits stay inside the paragraph the change
-actually touches.
+Shared record files: `README.md`, `docs/README.md`, `docs/developers/development.md`,
+and `AGENTS.md` are touched by many slices — keep edits minimal and anchored
+(docs edits stay inside the section the change actually touches) and resolve
+conflicts by keeping BOTH blocks. Changelog entries never share a file:
+write a new fragment in `docs/changelog/entries/YYYY-MM/`, run `pnpm changelog:build`,
+and stage the fragment with its regenerated month page and index. Full
+documentation schema: `CONTRIBUTING.md` ("Documentation is part of the change")
+and the root `AGENTS.md` ("Working rules").
 
 Parallel sessions: more than one agent (or human) session
 may be working in this repo — and against the same dev environment — at the
@@ -181,8 +189,8 @@ Detect at session start, and again before any shared-state operation:
   reflexively.
 - `docker compose ps` / already-bound dev ports — the shared stack (:8377,
   :8378) or dev servers may belong to another session.
-- `.plans/` and the newest `CHANGELOG.md` entries — in-flight proposals and
-  freshly shipped slices you haven't seen yet.
+- `.plans/` and the newest fragments in `docs/changelog/entries/<YYYY-MM>/` —
+  in-flight proposals and freshly shipped slices you haven't seen yet.
 
 Handle:
 
@@ -209,9 +217,11 @@ snapshot commits, verify before finishing).
 **Test workspace:** every agent action that touches a live
 workspace — API calls, browser probes and their `localStorage` seeds, CLI
 writes, verification data — happens in the TEST workspace, never the personal
-default. The seed uuids live in code (`apps/server/src/seed.ts`): the test
-workspace (unnamed, disposable) and the personal default (never touch) —
-the owner's live workspace.
+default. The shared disposable test-workspace helper is
+`scripts/lib/test-workspace.mjs` (`DEFAULT_TEST_WORKSPACE`, `ensureTestWorkspace`,
+`resetTestWorkspace`) with lifecycle script `scripts/reset-test-workspace.mjs` — the
+owner's live workspace is never touched. Better still for destructive or visual
+probes, spin an isolated stack on non-default ports with a temporary data dir.
 Browser probes seed `notees.workspaceId` with the test uuid (the
 `class-probe.mjs` pattern) instead of clicking through the picker into the
 default; probe objects are created in the test workspace and deleted when the
@@ -219,10 +229,11 @@ run is done. Never create, edit, import, or delete anything in the live workspac
 an agent session.
 
 No transient-internal-doc pointers in the tree: code,
-tests, docs, and CHANGELOG entries never reference `.plans/` proposal
-folders, design docs, or other internal transient documentation — the
+tests, docs, and changelog fragments/monthly pages never reference `.plans/`
+proposal folders, design docs, or other internal transient documentation — the
 durable text stands alone. Internal cross-references live inside the
-internal docs themselves.
+internal docs themselves. `scripts/gates/check-docs-links.mjs` enforces this for
+Markdown links from `README.md` and `docs/`.
 
 ### Diagnosing `store schema vX cannot open database at user_version Y`
 
@@ -393,22 +404,25 @@ workspaces (seeds shape new workspaces only — SCHEMA.md "System seed manifest"
 4. **Client alignment (the law above)** — same-slice check of the
    Flutter / CLI manifests; align any client that carries the touched slice,
    or record that the check ran.
-5. **Server seed + web deploy — nothing to write.** Both consume the manifest
-   (`apps/server/src/seed.ts`, `deploySystemClass` + the ClassView seed-spec
-   fallback read). The deploy's family step converges a stored schema whose
-   scope drifted from the seed BEFORE authoring the binding row (the R5
-   dead-config guard), already in place.
-6. **Live workspaces — a Path A migration script.** Copy
-   `scripts/migrate-url-source-binding.mts` as the template: plan against a
-   scratch replay of the converged log, append one envelope per drifted
-   workspace (a scope-clear rides first in the same ingest when the stored
-   scope excludes the new binding class), dry-run by default, verify from a
-   fresh replay, idempotent. New workspaces need nothing — the server seed
-   carries the row from creation.
-7. **Gate + records** — `pnpm typecheck && pnpm test`, the CHANGELOG entry,
-   the SCHEMA.md statement, the migrations.md row; then the migration runs
-   `--all --apply` once the owner green-lights it (always verified against the
-   test workspace first).
+5. **Client-side seed and reconcile — the only seed path.** Seeding is pure domain
+   (`packages/domain/src/seeds.ts`, `buildSystemSeedEnvelopes`) executed by an
+   opening keyed client; the server never writes envelopes. Live workspaces converge
+   seeded manifest changes through `planSeedSweep` (`packages/domain/src/seed-sweep.ts`),
+   run on workspace open by the keyed client (see `docs/developers/migrations.md` "The
+   seeding reconcile loop"). Extend or verify its planner arm in the same slice if the
+   manifest change needs a reconcile rule beyond existing arms — never leave a latent
+   divergence to a follow-up.
+6. **Non-seed data rewrites — keyed Path A only when surgical repair is needed.** For
+   log-data repairs not covered by the seed reconcile loop, copy
+   `scripts/migrations/migrate-rich-text-marks-keyed.mts` as the template: plan against
+   the keyed client's converged projection, author ordinary envelopes through a keyed
+   session (never a server content write), dry-run by default, verify by re-reading
+   through the keyed session, idempotent. Run from the repo root with
+   `pnpm --filter @notees/server exec tsx ../../scripts/migrations/<name>.mts …`.
+7. **Gate + records** — `pnpm typecheck && pnpm test` (scoped suites while iterating,
+   full gate pre-landing), a changelog fragment + `pnpm changelog:build`, the SCHEMA.md
+   statement, and the migrations.md row when a migration script exists. Any live run
+   uses a keyed client against the test workspace first and only with owner green-light.
 
 ## 4. Adding a new op type — the order matters
 

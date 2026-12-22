@@ -14,11 +14,11 @@ Two consequences matter for you:
 
 ## Why SQLite
 
-The derived store — the projection every view reads — is SQLite, on every platform: the browser worker, the desktop shell, the Flutter client, the CLI, the server. That is a deliberate bet, and the reasoning is worth stating because the alternative guesses are always the same three.
+The derived store — the projection every view reads — is SQLite on every client: the browser worker, the desktop shell, the Flutter client, and the CLI. The sync server deliberately has **no derived workspace store**: end-to-end encryption keeps every read on a keyed client, so the server only stores sealed envelopes, sealed snapshots, sealed assets, and coordination metadata. That is a deliberate bet, and the reasoning is worth stating because the alternative guesses are always the same three.
 
 **The query model is relational, and it is load-bearing.** The read surface is not "fetch a document by key": it is full-text search with ranking, recursive graph traversal (ancestor closures, reference propagation), extends-aware property resolution, and a query compiler that targets SQL. That surface is the product's data semantics, not an implementation detail. An engine that cannot execute it natively forces a second implementation of the same semantics in another language — and two implementations of one semantics is a drift machine, whatever the tests say.
 
-**One semantics, five runtimes.** SQLite is the only query engine that runs with identical behavior in a browser WASM worker, on the desktop, on mobile, in the CLI, and on the server. The convergence guarantee — every client replays the same log and derives byte-comparable state — rests on that. There is no second candidate with the same property; there is not a close second.
+**One semantics, four client runtimes.** SQLite is the only query engine that runs with identical behavior in a browser WASM worker, on the desktop, on mobile, and in the CLI. The convergence guarantee — every client replays the same log and derives byte-comparable state — rests on that. There is no second candidate with the same property; there is not a close second.
 
 **End-to-end encryption keeps every read on the device.** The server cannot read a keyed workspace, so search and every other query must run client-side, offline included. That rules out the server-side-read architecture most sync products reach for, and it makes the client-side engine the *only* engine — there is no fallback query path to lean on.
 
@@ -58,7 +58,7 @@ Drift between two representations of the same fact is a design smell Notees refu
 
 **One mechanism, two uses.** Which children render in a page's body is a single derived rule with two outcomes: carriers of the page's node-typed properties render in the properties panel; child pages render in a dedicated child-pages section. Everything else — classed children included — renders in the body. Both are the applier recomputing the same classification — never stored flags that could drift from the tree.
 
-**One write path.** Content is a flat token stream, and every token — text, mentions, typed-link marks, quotes, queries, whiteboards, assets, embeds — rides the same `object.create`/`object.update` ops. No token type introduces a new op or sync primitive. Adding a content capability never forks the write path, which means the sync machinery — the most expensive thing in the system to get wrong — never grows.
+**One write pipeline.** Content is a flat token stream — text, mentions, link marks, queries, whiteboards, assets, embeds — and structural mutations ride `object.create`/`object.update`/`object.move` (with concurrent inline text merging through the RGA op `object.text.merge`, and typed property/asset/collection ops for their own projections). Every one of those rides the same sealed envelope and sync pipeline. Adding a content token kind never forks a second sync protocol, which means the sync machinery — the most expensive thing in the system to get wrong — stays one system.
 
 ## Classes are nodes
 
@@ -92,14 +92,14 @@ Names are resolved, not stored, at every point of use:
 - **Blocks derive their display name** from their content (first text runs, one line, truncated), with an optional stored-name override.
 - Renames never propagate as writes. There is no rename cascade because there is nothing to cascade to — a name is a projection of the node, recomputed wherever it appears.
 
-Deletion follows the same identity discipline: a tombstone, plus retention (deleted nodes go to trash, with the subtree). The node is gone from every view; its id remains occupied so a stray reference renders as a broken target (the raw id) rather than silently retargeting. Convergence is boring on purpose: LWW by HLC for scalars, OR-Set add-wins for class membership and m2m values, CRDT text only for collaborative editing.
+Deletion follows the same identity discipline: a tombstone, plus retention (deleted nodes go to trash, with the subtree). The node is gone from every view; its id remains occupied so a stray reference renders as a broken target (the raw id) rather than silently retargeting. Convergence is boring on purpose: LWW by HLC for scalars, OR-Set add-wins for class membership and m2m values, and an RGA sequence CRDT for concurrent inline text.
 
 ## Semantic state vs device state
 
 Some state is not knowledge, and Notees keeps it out of the log so the log stays meaningful:
 
 - **Semantic state** — anything whose meaning is shared across devices — lives only in the op log. If losing it would lose knowledge, it is semantic.
-- **Device state** — whether a PDF is pinned for offline reading, cached, or evicted to save space — is client-local policy, managed by a local engine against `device_asset` rows. It is **never an op and never synced**: your phone's storage pressure is not a fact about your knowledge, and no other device should replay it. Cross-device preferences ride user settings, a separate channel.
+- **Device state** — whether a PDF is pinned for offline reading, cached, or evicted to save space — is client-local policy, kept in local-only caches and device settings. It is **never an op and never synced**: your phone's storage pressure is not a fact about your knowledge, and no other device should replay it. Cross-device preferences ride user settings, a separate channel.
 
 The test is one question: *would a second device, given the log, be wrong without this?* Yes → it is semantic → it is an op. No → it is device state → it stays home.
 

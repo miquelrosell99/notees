@@ -46,9 +46,9 @@ a node in the Block role is any other parented non-class node — `is_embedded
 parent — inline in the parent's body, no title/chrome. The condition is
 write-time enforced (`MoveGuardError` on create/promotion/move of a
 standalone node under a non-page parent; demotion of a parented page with
-standalone children) and old logs are normalized by
-`scripts/migrate-main-parent-page.mts` + `scripts/migrate-is-embedded.mts`
-(LOCKSTEP-PENDING for the Flutter port). `rendersWithDocumentChrome` /
+standalone children) and pre-embedding logs were
+normalized by one-time keyed migrations (retired after fleet convergence);
+new violating writes fail loud via `MoveGuardError`. `rendersWithDocumentChrome` /
 `rendersAsInlineBlock`
 (`packages/domain/src/node.ts`) are the two branches every surface speaks
 ("child pages" = main-zone children, "child blocks" = the inline zone).

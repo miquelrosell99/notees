@@ -1,0 +1,3 @@
+- **feat(gtk): add multi-block selection and cross-surface history.** GTK now selects ordered block sets for same-parent moves and atomic subtree deletion. One bounded journal spans editor, creation, metadata, queries, aliases, tags, collections, tasks, cards, and operations, restoring raw properties, memberships, aliases, visual fields, sibling anchors, and active state.
+  - Verification: full GTK suite 2,084 passed, changed source/tests lint and mypy clean across 128 source files; live move/delete inverses and DOI undo/redo with zero pending/quarantined operations.
+  - Files: `clients/gtk/{src,tests,README.md,AGENTS.md,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.

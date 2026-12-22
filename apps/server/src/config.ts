@@ -1,8 +1,9 @@
 /**
  * Server configuration from the environment.
  *
- *  - NOTEES_DATA_DIR (default ./data): relay log, snapshots, derived DBs,
- *    CAS asset bytes, and the bootstrap API-key file all live under here;
+ *  - NOTEES_DATA_DIR (default ./data): sealed relay log + coordination tables,
+ *    client-sealed snapshots, sealed CAS asset bytes, and the bootstrap API-key
+ *    file all live under here (never a derived workspace DB);
  *  - NOTEES_API_KEY: bootstrap key (`nk_` + 32 chars). When absent, the first
  *    boot generates a key and persists it to <dataDir>/api_key.txt (0600) so
  *    the operator can recover it; the key is logged once on generation;
@@ -21,7 +22,7 @@
  *    /word/ (GET only, no auth); empty/absent (default) disables hosting.
  *
  * Workspace keying has no env switch and no config field: creation (POST
- * /workspaces and the clone route) always requires a wrappedKey bundle —
+ * /workspaces) always requires a wrappedKey bundle —
  * creation without one answers 422 keying_required.
  */
 

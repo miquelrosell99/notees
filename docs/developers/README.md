@@ -32,9 +32,7 @@ change it describes.
 
 [ui-primitives.md](ui-primitives.md) is the web client's component-library
 reference: the compose-from-the-library law, the primitive catalog, and the
-popup-dismissal seam. (The web app itself lives in-tree at `apps/web` —
-repo split 2026-11-05, re-merged 2026-11-12; the page stays here as the
-core-side reference.)
+popup-dismissal seam. The web app lives in-tree at `apps/web`.
 
 [ui-debugging.md](ui-debugging.md) is the visual-diagnosis runbook. Its tools
 (the screenshot capture suite `scripts/screenshots/run.sh`, the probe
@@ -46,16 +44,13 @@ npm-distribution program.
 
 ## Clients
 
-The companion clients live **in-tree** under `clients/`, each merged with
-its full history and keeping its own toolchain, per-client `AGENTS.md`, and
-project skills; each owns its releases (component-prefixed tags, CI
-publishing, per-client changelog) — this page documents only that they
-exist and how the wire stays convergent between them:
+The companion clients live **in-tree** under `clients/`, each keeping
+its own toolchain, per-client `AGENTS.md`, and project skills, and
+releasing under component-prefixed tags with per-client changelogs —
+this page documents only that they exist and how the wire stays
+convergent between them:
 
-- **clients/cli** — the command-line client: a root pnpm workspace project
-  consuming this repo's `packages/*` directly (the retired `vendor/notees`
-  submodule is gone). Releases: `cli-v*` tags → `release-cli.yml` attaches
-  the `cli.mjs` bundle to the tag's GitHub Release.
+- **clients/cli** — the command-line client (plus `notees serve`, `notees word serve`, and `notees mcp serve`): a root pnpm workspace project consuming `packages/*` directly. Releases: `cli-v*` tags → `release-cli.yml` attaches the CLI bundle to the tag's GitHub Release.
 - **clients/flutter** — the mobile client: Dart port, hand-rolled
   validators. Releases: `flutter-v*` tags → `release-flutter.yml` publishes
   a production-signed APK + GitHub Release.
@@ -74,7 +69,7 @@ the sha256 identity of the corpus across `packages/protocol/fixtures/` and
 
 The normative model and wire spec live in
 [packages/protocol/SCHEMA.md](../../packages/protocol/SCHEMA.md); the
-shipped-work record lives in [CHANGELOG.md](../../CHANGELOG.md) and in-flight
-proposals in `.plans/YYYY-MM-DD-HHMM-<slug>/` folders (deleted once their
-implementable work ships — see [development.md](development.md) "Retire
-shipped plans").
+shipped-work record lives in the [changelog](../changelog/README.md) (per-change fragments under `docs/changelog/entries/`,
+compiled monthly pages via `pnpm changelog:build`), and in-flight proposals live
+in `.plans/YYYY-MM-DD-HHMM-<slug>/` folders (deleted once their implementable
+work ships — see [development.md](development.md) "Retire shipped plans").

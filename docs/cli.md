@@ -45,6 +45,15 @@ Exit codes: `0` ok · `1` domain error · `2` usage · `3` auth · `4` conflict 
 
 **Destructive commands require `--yes`.** Without it, they fetch the object, print a blast-radius preview, and exit 2 — they never drop into an interactive prompt when `--json` is set or stdout is not a TTY. Scripts stay safe by construction.
 
+## Word add-in bridges (`notees word serve` and `notees serve`)
+
+The Word add-in ([features/word.md](features/word.md)) talks only to two local processes on `127.0.0.1` — both run until Ctrl-C:
+
+- **`notees word serve`** — the add-in's local gateway on `http://localhost:8471` (`--port <n>` or env `NOTEES_WORD_PORT`; `0` = OS-assigned port). Serves the add-in statics read-only (resolved from `NOTEES_WORD_DIST`, a built `clients/word/dist`, the committed `clients/cli/word-snapshot/dist`, or the bundle's embedded copy), writes the rendered sideload `manifest.xml` to your per-user cache dir (`$XDG_CACHE_HOME/notees/word/manifest.xml` or `~/.cache/notees/word/manifest.xml`), and proxies same-origin `/api/*` calls and the relay WebSocket to the configured sync server with your CLI credential injected server-side — the pane holds no server URL or key. `--restart` stops a running instance on the same cache dir and starts anew.
+- **`notees serve`** — the localhost citation bridge on port `8474` (`--port <n>`, `0` = OS-assigned). Runs search and CSL renders over the CLI's local store (kept current by background sync, `--sync-interval <seconds>` default `60`, user `.csl` files via `--styles-dir <dir>`). `--origin <url>` allowlists the pane's web origin (repeatable; pass `--origin http://localhost:8471` for the default gateway), and `--token-file <path>` also writes the startup pairing token to a `0600` file.
+
+In the pane's Settings enter the bridge port and the pairing token printed by `notees serve`, then click **Connect** — the token persists in the pane's local storage. Full sideload steps live in [clients/word/README.md](../clients/word/README.md).
+
 ## The shell
 
 `notees shell` drops you into a Node REPL with the object API preloaded — the Odoo-shell equivalent: arbitrary graph scripting against the live server, top-level `await` included:
@@ -272,6 +281,16 @@ Useful supporting commands: `notees object list --isEmbedded --q <text> --limit 
 - Rows whose whole content is a single mention (e.g. a journal context block pointing at an Organization) carry `titleKind: "link"` and `linkTarget: "<target-uuid>"` (human tables mark `block (link)`) even though their flattened `name` equals the target's title; ordinary rows carry `titleKind: "content"` and `linkTarget: null`. `name` is always derived flattened content, never an independent stored field.
 - `--format plain|markdown` on `object get` / `object children` / `object list` renders `[[Title]]` mentions, `[[YYYY]]` / `[[YYYY/MM]]` / `[[YYYY/MM/DD]]` date-chain pills, `[label](href)` links, and newline hard breaks on a TTY; with `--json` (or piped `jsonWhenPiped`) it adds `rendered` alongside `contentAst`.
 - In `notees search`, `title:<text>` filters flattened node titles. Bare `name:` and `title:` both mean the title unless the workspace defines a property schema literally named `name` or `title`, in which case bare `name:` / `title:` address that schema (`prop:name:…` / `prop:title:…` always force the property schema). Before creating from an empty result, prefer scoped `notees object upsert --name <title> --parent <id>` / `--class <id>`.
+
+## Bibliography imports (`notees import bibtex|csl-json|zotero-rdf`)
+
+Import reference files into a keyed workspace (`--workspace <name|id>`). All three run on the keyed local session and share `--dry-run` (plan only — prints per-entry actions and planned fills/schemas, writes nothing) and `--no-create` (match-only: update and adopt existing nodes, never create new ones); default is to apply after planning:
+
+- `notees import bibtex <file.bib>` — BibTeX entries; creators land on text `Authors`/`Editors` properties ("Family, Given"), never auto-created person nodes. Upserts by citekey and adopts `@citekey`-titled nodes.
+- `notees import csl-json <file.json>` — CSL-JSON array (or `{ items: [...] }`); same citekey upsert and adoption semantics.
+- `notees import zotero-rdf <file.rdf>` — Zotero RDF export with citationKey tiered matching (`citekey → DOI → ISBN → @citekey title → create`), Notees-wins fills (only empty properties on matched sources are filled, gated by the item class's bound field roster), and per-item extra Zotero field fills. `dc:subject` tags and attachments are counted and reported, never mapped; unkeyed items are skipped and listed.
+
+Example: `notees import zotero-rdf export.rdf --dry-run` first, then `notees import zotero-rdf export.rdf` to apply. Contract details: [features/sources.md](features/sources.md).
 
 ## Reading tracker + KOReader
 

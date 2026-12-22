@@ -36,7 +36,7 @@ External links are **link marks on text runs** — a URL (`http`, `https`, or `m
 
 **URL safety and Markdown interchange:** every boundary validates through `normalizeExternalHref` (`http:`, `https:`, `mailto:` only; `javascript:`, control characters, whitespace, and unsupported schemes never become links). Markdown `[label](href)` remains the canonical interchange encoding — imports, plain-text/Markdown exports, and promotion/title flattening preserve URLs losslessly (promotion keeps link marks on text runs, and display names reduce links to their visible label). Exports emit real links in Markdown, HTML, LaTeX, DOCX (Word hyperlinks), and PDF (clickable links). Typing at a link's trailing edge continues the link by default until you exit (arrow-right at the edge, unlink, or moving the caret outside); that trailing-edge state is local editor state, never persisted.
 
-**Live migration of older content:** older workspaces whose content stores `[label](href)` as literal text or legacy `typed_link` tokens converge via the keyed Path A script `scripts/migrate-rich-text-marks-keyed.mts` (dry-run by default, `--apply` to write through a keyed session, idempotent). Only explicit `[label](href)` spans and `typed_link` tokens are converted — existing bare URLs on nodes are left untouched.
+**Live migration of older content:** older workspaces whose content stores `[label](href)` as literal text or legacy `typed_link` tokens converge via the keyed Path A script `scripts/migrations/migrate-rich-text-marks-keyed.mts` (dry-run by default, `--apply` to write through a keyed session, idempotent). Only explicit `[label](href)` spans and `typed_link` tokens are converted — existing bare URLs on nodes are left untouched.
 
 ## Aliases
 

@@ -66,23 +66,44 @@ summary here.
    restores it itself. Nothing may depend on execution order; a test that
    needs state seeds it in its own body. Canonical:
    `docs/developers/development.md` §6.
-3. **The changelog is the record; shipped plans are deleted.** Before
-   implementing, skim `CHANGELOG.md` at the repo root for recent related work
-   and check `.plans/` for an in-flight proposal folder. After shipping, add a
-   `CHANGELOG.md` entry (what shipped, verification) in the same pass. A change
-   without its record is not done. `.plans/` holds **in-flight proposals only**:
-   when a proposal's implementable work has landed (shipped slices in
-   `CHANGELOG.md` + `docs/`, deferred leftovers dropped or moved to
-   `.agents/parked-decisions.md`), **delete the proposal folder
-   (`git rm -r .plans/<folder>`) in the same pass** — never leave completed
-   plans in the tree or stamp them `Status: SHIPPED` (confirm with the owner
-   before deleting a proposal folder you did not create). Two record boundaries
-   (2026-10-27): the changelog is **app changes only** — never operations on a
-   personal workspace or its specifics (names, ids, sizes, per-workspace counts,
-   personal node samples); data work is reported to the owner, not recorded.
-   And state rules and facts **directly** — no "(ruling …)"-style attributions
-   anywhere in `CHANGELOG.md` or `AGENTS.md`: a single-owner repo needs no
-   attribution, and the date rides the entry's heading / git blame.
+3. **The changelog is the record — one file per change; shipped plans are deleted.** Before
+   implementing, skim the recent entries in `docs/changelog/README.md` (or the current
+   `docs/changelog/YYYY-MM.md`) and check `.plans/` for an in-flight proposal folder.
+   After shipping, add ONE fragment file at
+   `docs/changelog/entries/YYYY-MM/YYYY-MM-DD-NNNN-short-slug.md` (`NNNN` = next unused
+   4-digit number for today — higher sorts higher in the day), run
+   `pnpm changelog:build`, and stage the fragment together with the regenerated month
+   page and index (never hand-edit `YYYY-MM.md` or `docs/changelog/README.md`; root
+   `CHANGELOG.md` is a pointer). Entry body: `- **type(scope): what shipped.**` +
+   `  - Verification:` sub-bullet. A change without its fragment + rebuilt pages is not
+   done. `check-changelog.mjs` and CI job `docs-and-changelog` enforce sync. `.plans/`
+   holds **in-flight proposals only**: when a proposal's implementable work has landed
+   (shipped slices in `docs/changelog/` + `docs/`, deferred leftovers dropped or moved
+   to `.agents/parked-decisions.md`), **delete the proposal folder (`git rm -r
+   .plans/<folder>`) in the same pass** — never leave completed plans in the tree or
+   stamp them `Status: SHIPPED` (confirm with the owner before deleting a proposal
+   folder you did not create). Record boundaries: the changelog is **app changes only** —
+   never operations on a personal workspace or its specifics (names, ids, sizes,
+   per-workspace counts, personal node samples); data work is reported to the owner, not
+   recorded. State rules and facts **directly** — no internal plan/task numbers, no
+   `(ruling …)`-style attributions, no narrative calendar dates in prose (the date rides
+   the fragment filename and generated date heading; version identifiers are data).
+4. **Docs are part of the change — and follow the docs schema.** Same-pass updates to
+   `docs/`, `packages/protocol/SCHEMA.md`/`WIRE.md`, `AGENTS.md` / `.agents/`, and the
+   `docs/developers/` runbooks for anything behavior/model/wire/UX changes. Schema
+   (full version: root `AGENTS.md` Working rules + `CONTRIBUTING.md`): `README.md` is a
+   scannable front door (pitch, current screenshot pair, small Mermaid system diagram,
+   tested Docker quickstart first, linked feature highlights, clients table, docs map,
+   status, Contributing/Security/License — no deep runbook prose or repo-split history);
+   `CONTRIBUTING.md` and `SECURITY.md` exist and stay current; `docs/README.md` groups
+   every feature page; `getting-started.md` is runnable Docker + source paths; one page
+   per feature in `docs/features/<feature>.md` with 1–3 sentence intro + neighbors +
+   what is not built yet; `feature-status.md` uses **Today** vs **Designed** in short
+   cells with detail on feature pages (never thousand-word cells of slice logs);
+   one home per ruling with relative cross-links; Mermaid fenced blocks (native on
+   GitHub, no build step) for system/sync/key/sharing flows where they clarify;
+   internal notes/plans never in `docs/` (`docs/superpowers/` forbidden). Always pass
+   `pnpm docs:check` before committing docs or changelog edits.
 4. **Docs are part of the change.** Same-pass updates to `docs/`,
    `packages/protocol/SCHEMA.md`, AGENTS.md / `.agents/`, and the
    `docs/developers/` runbooks for anything behavior/model/wire/UX changes.
@@ -93,7 +114,7 @@ summary here.
    (`docs/developers/development.md`) — typed-link target resolution, in-editor
    `cites` citations, plugin runtime, editing-through-embeds, etc. are not shipped.
    Concurrent inline text editing IS shipped: `object.text.merge` (RGA over code
-   points + atomic rich tokens, store v41 `node_text_crdt`, TS + Flutter
+   points + atomic rich tokens, `node_text_crdt` / `node_text_crdt_state` store tables, TS + Flutter
    lockstep over `object-text-merge.json`) + ephemeral memory-only WS `presence`
    caret frames (E2EE is unconditional — no plaintext path).
    Never document, test, or build against designed-only items as if they
@@ -104,7 +125,7 @@ summary here.
    plaintext `migrate-*` scripts, and `/api/admin/append` are all retired);
    content-level judgments ride a keyed client (the quarantine table the
    synced projection carries, the opening client's `planSeedSweep` reconcile,
-   and `scripts/sweep-reference-ghosts-keyed.mts`).
+   and `scripts/migrations/sweep-reference-ghosts-keyed.mts`).
    Detail: `docs/developers/migrations.md`.
 7. **Code wins over design docs** where they disagree — fix the doc in the
    same pass (freshness cues: `packages/protocol/WIRE.md` for the wire,
@@ -149,13 +170,18 @@ summary here.
     (custody via `resolveKeyedCrypto`: cached master key → machine-key →
     password unlock), riding the local-first session whose derived store
     carries plaintext. Reference patterns:
-    `scripts/repair-quarantined-node-refs.mts` (Path A),
-    `scripts/sweep-reference-ghosts-keyed.mts` (Path B). (c) Keyed clients
+    `scripts/migrations/repair-quarantined-node-refs.mts` (Path A),
+    `scripts/migrations/sweep-reference-ghosts-keyed.mts` (Path B). (c) Keyed clients
     fail loud on unapplicable writes — a live client write with a dangling ref
     rejects/quarantines to the author (quarantine + drain is the poison
     contract, not a silent fix). Detail: `docs/developers/migrations.md`.
 
 ## Gate before declaring done
+
+- **Docs / changelog slices:** run `pnpm changelog:build` (after adding fragments),
+  then `pnpm docs:check` (link/anchor gate + changelog sync gate) and `pnpm gates`
+  (gate self-tests). All must pass before commit; CI job `docs-and-changelog` and
+  `gates-selftests` enforce them.
 
 Two tiers (`docs/developers/development.md` "Gate economics"):
 

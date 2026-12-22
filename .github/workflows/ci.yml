@@ -100,6 +100,24 @@ jobs:
       - name: Web module boundaries
         run: node scripts/gates/check-web-module-boundaries.mjs
 
+  # Documentation link + changelog fragment gates: relative links and
+  # heading anchors resolve across root docs + docs/, and compiled
+  # changelog pages stay byte-identical to their per-change fragments.
+  # Dependency-free (self-tests run in gates-selftests too).
+  docs-and-changelog:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Documentation links
+        run: node scripts/gates/check-docs-links.mjs
+      - name: Changelog fragment sync
+        run: node scripts/gates/check-changelog.mjs
+
   # Gate self-test sweep: every durable gate in scripts/gates/ carries a
   # co-located self-test, and this job is the single place that runs them
   # all (the .mts suites import package TS source — they run under tsx).

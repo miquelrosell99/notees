@@ -7,6 +7,19 @@ Notees has four sharing surfaces with different security and freshness guarantee
 - **Confidential shares** publish a static, password-sealed snapshot to a matching account.
 - **Shared spaces** provide live collaboration through an isolated, independently keyed target workspace.
 
+```mermaid
+flowchart TB
+    Q{"What does the recipient get, and do they need an account?"}
+    Q --> S1["Snapshot link"]
+    S1 --> S1D["Anyone with URL + #fragment key<br>read-only sealed HTML copy · static<br>no account needed"]
+    Q --> L1["Live link"]
+    L1 --> L1D["Anyone with URL + subtree key in #fragment<br>read-only subtree stream (keyId scope)<br>revoking closes SSE and catch-up"]
+    Q --> C1["Confidential share"]
+    C1 --> C1D["Named account + out-of-band password<br>static password-sealed snapshot<br>scrypt key derivation is local"]
+    Q --> G1["Member grant / shared space"]
+    G1 --> G1D["Grant: workspace member, subtree write-guard<br>receives workspace log wraps<br>Shared space: separate target workspace<br>target keys only, never source log/key"]
+```
+
 Per-node grants additionally restrict selected members inside a workspace; a restricted member's writes are cryptographically bound to a granted subtree key. The HTTP endpoints are listed in [api.md](../api.md), and the security contract is detailed in [the sharing threat model](../developers/sharing-threat-model.md).
 
 From the node menu (context menu / page header / **…**) → **Share…**, choose **Snapshot** or **Live** and **Create link**. Your client renders the page's current subtree, seals it on-device, and mints the link in one atomic request. The decryption key rides only in the URL's `#fragment`, which browsers never send to the server. The modal shows the full URL once, when created; every link ever minted for the page lists there (newest first), each revocable on its own.

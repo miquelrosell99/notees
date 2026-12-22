@@ -1,0 +1,3 @@
+- **feat(gtk): add lossless rich editing, structural outliner gestures, autosave, and editor undo/redo.** Native text buffers preserve rich tokens through selection formatting, splits, joins, and multiline paste. Anchored create/move/delete gestures, debounced writes, and a snapshot journal use ordinary syncable envelopes; bullet handles isolate drag reorder from text selection.
+  - Verification: full GTK gate 1,980 passed / 4 skipped, ruff and mypy clean across 91 source files; live formatting, structural, history, and multiline-paste flows with AST/outbox assertions and reviewed captures. Pointer drag remains partially verified.
+  - Files: `clients/gtk/{src,tests,README.md,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.

@@ -1,0 +1,3 @@
+- **feat(gtk): add Sources, Contacts, Assets, Read later, and saved-query collections.** Native hubs include BibTeX and vCard interchange, sealed asset upload/download/delete, accessible path dialogs, and saved queries with table/card views and CSV export.
+  - Verification: full GTK gate 1,992 passed / 4 skipped, ruff and mypy clean across 100 source files; live source/contact creation and interchange, asset lifecycle, saved-query execution/views/export, and Read later.
+  - Files: `clients/gtk/{src,tests,README.md,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.

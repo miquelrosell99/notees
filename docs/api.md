@@ -1,6 +1,6 @@
 # Object API quick reference
 
-The HTTP surface of the Notees sync server, for scripts and agents. The CLI wraps the same server ([cli.md](cli.md)); the web app's feature pages describe what the routes are for.
+The HTTP surface of the Notees sync server, for scripts and agents. The server exposes no content routes — content lives on keyed clients. The CLI ([cli.md](cli.md)) syncs sealed envelopes with the relay into a local SQLite store and also serves local bridges and an MCP server; the web app's feature pages describe what the coordination routes are for.
 
 **E2EE is the only mode.** The server is a zero-knowledge relay and coordination service: it has **no derived workspace database and no content routes**. Every relay envelope carries a sealed `{"$e": {iv, ct}}` payload (`packages/protocol/WIRE.md`), and every CAS asset upload is client-sealed. Reading, querying, searching, and mutating workspace content happens on keyed clients (the web app, the CLI's keyed local session, Flutter) over the relay log.
 

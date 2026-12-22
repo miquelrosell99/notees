@@ -1,0 +1,3 @@
+- **fix(server): revoke sealed shares on trash.empty.** The relay now applies the same outer-metadata revocation rule to `trash.empty` as `object.delete`, using the client's declared pre-empty subtree ids and recording no duplicate revoke on retries.
+  - Verification: sharing lifecycle 11 tests + server typecheck green, including the new empty-trash idempotency pin.
+  - Files: `apps/server/src/context.ts`, `apps/server/test/sharing-e2ee-lifecycle.test.ts`, `CHANGELOG.md`.
