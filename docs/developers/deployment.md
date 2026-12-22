@@ -399,4 +399,188 @@ workflow's `GITHUB_TOKEN` (`packages: write`) — no personal registry token
   stable tag (`protocolVersion: 3`); `v4.9.0` moved `:latest` to Envelope v4. `compose.example.yaml`
   therefore defaults `NOTEES_*_IMAGE` to `:latest`. Pre-v4 hosts upgrading `:latest` run the
   automatic relay backup + migration on boot (`NOTEES_RELAY_AUTO_MIGRATE=true`) — back up
-  `NOTEES_DATA_DIR` first anyway. 
+  `NOTEES_DATA_DIR` first anyway. Verify after `up`:
+  `curl -s localhost:8377/api/version` must show `"protocolVersion":4`.
+- `:vX.Y.Z` (+ `X.Y`) — the release tags from the same tag push.
+- `:nightly` — the moving development channel: published **per main push**
+  by `publish-docker.yml` (paths-filtered to shippable source, gated on the
+  thin tier — typecheck + the fast package suites), so a host tracking
+  `:nightly` sees every merged slice as soon as its publish run is green.
+  The OCI labels (`org.opencontainers.image.revision`) carry the source
+  commit for traceability. The per-commit `sha-*` tags retired
+  2026-11-20 — the dated nightly snapshot is the immutable pin.
+- `nightly-YYYYMMDD` — the scheduled fully-gated snapshot of main's head
+  (`nightly-docker.yml`, cron `47 3 * * *`, manual dispatch too): the
+  nightly CI's heavy web/server suites gate it, and it no longer shares
+  its publish with a SHA tag. It is the **immutable, roll-back-able pin** —
+  a host sets `NOTEES_*_IMAGE=…:nightly-YYYYMMDD` to freeze a build (the
+  newest 10 dated snapshots are kept; older rollback is a checkout rebuild
+  at the commit, which the compose build contexts always allow). Rapid
+  merges coalesce into one per-push build at the newest head (concurrency
+  cancels the stale run; a cancelled run never half-pushes). The heavy
+  per-push CI trigger stays retired — the thin publish gate plus the
+  nightly cron's full gate are the aligned budget endpoint.
+
+**Deploy: plain Docker Compose.** The baseline is the `docker` CLI — every
+operation below is a plain `docker compose` command from the checkout.
+Compose-compatible orchestrators (Komodo, Portainer, Dockge, …) can run the
+same stack, but none is required.
+
+**Deployment files are host-local artifacts (enforced fleet-wide by the `rosellramos-coding-standards` skill):** the live
+`compose.yaml` and `.env` are **gitignored, never committed**. The repo ships
+only the templates — `compose.example.yaml` (production shape), a dev variant
+(`compose.dev.example.yaml`: ports 8379/8380, its own data dir, no tailscale
+edge), and `.env.example`. Bootstrap a fresh host from a checkout:
+
+```sh
+cp compose.example.yaml compose.yaml && cp .env.example .env   # then adjust .env
+```
+
+The compose **project name derives from the folder name** (convention — no
+`name:` pin), so keep the repo folder named `notees` on production hosts
+(the dev box's checkout carries the same name — it lives on its own host,
+so the two projects never collide; a host running both would give the dev
+instance its own folder). Keep `compose.example.yaml` in sync with the live
+file by hand. The **data dir** binds `${NOTEES_DATA_DIR:-./config/notees/sync}` —
+fresh hosts default repo-local; a host that keeps its data outside the
+checkout sets `NOTEES_DATA_DIR=<stack-data-dir>` in `.env` (e.g.
+`/opt/notees/config/notees/sync` — the borgmatic backup source), keeping
+the live dataset outside the dev repo where a `git clean` could never
+reach `relay.db`. The old source/stack split (a compose copy outside the
+checkout) and its hijack incident (2026-10-20) retired with
+the collapse — one live file, living beside the source it builds. On a host
+managed by an orchestrator, point the stack resource at your clone of the
+repo (run directory = the checkout path, project name `notees`, env file
+`.env`) and give the orchestrator's agent a same-path view of the checkout
+so it can build and deploy there (validated — `VERIFY-PASS`). Build/up from
+the repo root:
+
+```sh
+# both images build from this repo (2026-11-12 re-merge, ADR-001):
+docker build -f apps/server/Dockerfile -t ghcr.io/miquelrosell99/notees-sync:latest . \
+&& docker build -f apps/web/Dockerfile -t ghcr.io/miquelrosell99/notees-web:latest . \
+&& docker compose up -d
+```
+
+(For the HTTPS edge too: `docker compose --profile edge up -d`.)
+
+The compose file carries `build:` contexts pinning the images to the local
+codebase (`NOTEES_SYNC_IMAGE`/`NOTEES_WEB_IMAGE` env overrides cut over to a
+released ghcr tag — the host docker login is read-only, so
+`docker pull ghcr.io/…:vX.Y.Z` + the override is the alternative to local
+builds). The server has no derived workspace store to rehydrate after a
+migration — keyed clients converge from the sealed checkpoint + log tail (see
+`migrations.md`). Smoke:
+`node scripts/screenshots/verify-min.mjs` from the repo root (the script
+ships at `scripts/screenshots/`), run against the live stack,
+with `NOTEES_ADMIN_EMAIL`/`NOTEES_ADMIN_PASSWORD` (`NOTEES_ADMIN_PASSWORD`, or
+`.admin_password` inside the stack's `config/` on a split host; `config/notees/.admin_password` on a repo-root deployment).
+
+**The dev pair on a development box is not verify-min-shaped.** The
+dev-variant stack (`compose.dev.example.yaml`: ports 8379/8380, data under
+`config/notees-dev/`) carries no admin password and no `.admin_password`
+file, and the smoke's password read is unconditional — so verify-min runs
+against the production-shaped stack only. Against the dev pair, verify with
+what exists: both containers' healthchecks, `GET /healthz` on the sync port,
+the authenticated canary (`GET /api/workspaces` with the operator key from
+the dev data dir's `api_key.txt` — a file pointer, never printed), and the
+web root + its referenced JS bundle. To run the smoke shape anyway, point
+`NOTEES_API`/`NOTEES_WEB` at the dev ports and `NOTEES_API_KEY_FILE` at the
+dev data dir's key. When a parallel session rebuilt the stack before you
+could, prove your commit is in the running image without a rebuild:
+`docker image inspect notees-web:dev --format '{{.Created}}'` against the
+commit timestamps, plus `git merge-base --is-ancestor <your-commit> <built-HEAD>` —
+an image built from a HEAD that has your commit as an ancestor contains it.
+
+Headless UI probes (playwright; the screenshot tooling in
+`scripts/screenshots/`): sign in through the bootstrap's **API-key tab** with
+the operator key when the admin password is not at hand, and never
+brute-force the sign-in — repeated bad passwords trip a per-email rate limit
+(429, 15-minute lockout). A pinned `NOTEES_CORS_ORIGIN` is origin-exact:
+browse `http://localhost:8378`, not `127.0.0.1` (CORS preflight fails
+otherwise). A throwaway probe stack must put the sync and web containers on
+a user-defined network with the sync container aliased `notees-sync` — the
+web image's nginx upstream is that fixed host name and the default bridge
+does not resolve container names.
+
+- Ports: `NOTEES_SYNC_HTTP` / `NOTEES_WEB_HTTP` (full `ip:port` per publish, defaults `0.0.0.0:8377` / `0.0.0.0:8378` — zero-config wildcard).
+- Data: bind mount `./config/notees/sync` → `/data` (relay.db, snapshots,
+  workspaces/, `api_key.txt`).
+- CORS: compose defaults `NOTEES_CORS_ORIGIN=*` (safe: header-based auth, no
+  cookies); LAN/domain deployments can pin a comma-separated origin list via
+  `.env`.
+- Signup: `NOTEES_SIGNUP_ENABLED=false` by default — set it in `.env` to open
+  self-registration (non-admin accounts; the route 404s and the login screen
+  hides the link while it is off).
+- Logging: the sync container sets `NOTEES_LOG=false` (no per-request pino
+  lines); nginx `access_log` is off in the web image. Errors still reach
+  stderr in both.
+- First boot generates the API key; read it with
+  `docker compose exec notees-sync cat /data/api_key.txt` (also logged once).
+- `NOTEES_SERVER_URL` is baked into the web image at build time
+  (`http://localhost:8377` by default) as a last-resort prefill; compose
+  overrides it at runtime, **empty by default** — the web
+  client's same-host `:8377` guess covers every standard topology, so set it
+  only for non-standard sync placements (see the Tailscale HTTPS section).
+
+Operator caveats: the server binds `0.0.0.0` (right inside a container); put
+a reverse proxy in front for TLS. Bind-mounting `/data` instead of the named
+volume needs the mount owned by uid 1000 (`node`).
+
+## 10. HTTPS — the optional Caddy edge (tailnet or bring-your-own)
+
+The core stack has **no HTTPS dependency**: plain http on the remappable app
+ports works for everything except two secure-context browser requirements —
+browser-persistent storage (OPFS requires a secure context — browsers without
+https run the app on the in-process store with the loud warning banner; fully
+functional otherwise) and **workspace keying** (Web Crypto's `subtle` surface
+is secure-context-gated: an http-served client can read, edit, and sync
+existing workspaces but cannot key a workspace or create one — a keyed
+workspace whose key is not already in device custody is opened by re-signing
+in with email + password over https or localhost; custody-restored opens need
+no keying at all). The sync server itself is unaffected — keying is a client-side
+custody matter; only the creation gate's 422 assumes a client that could mint
+a bundle. When a deployment
+wants https, the compose **edge profile** turns it on in one step — a Caddy
+container with the tailscale plugin:
+
+```sh
+docker build -t notees-edge:local -f deploy/Dockerfile.caddy deploy/
+# .env: NOTEES_EDGE_NAME=<host>.<tailnet>.ts.net  (the machine's tailnet name; REQUIRED for the edge container to start)
+docker compose -f compose.example.yaml --profile web --profile edge up -d   # or COMPOSE_PROFILES=web,edge
+```
+
+- **Certificates**: issued and renewed automatically for the tailnet
+  hostname via the mounted tailscaled socket (`tls { get_certificate
+  tailscale }`) — real, device-trusted certs with no DNS challenge, no cert
+  files, no per-device root installs. The edge publishes ONE port
+  (`NOTEES_EDGE_HTTP`, default 8443 — :443 stays free for a shared edge) and reverse-proxies to
+  `notees-web:80`; the web container proxies `/api/*` and `/s/*` to `notees-sync:8377`, so the https
+  page calls its API **same-origin**, with no CORS and no mixed content. The edge also needs the host
+  `tailscaled` socket at `/var/run/tailscale` and `NOTEES_EDGE_NAME` in `.env` — `compose.example.yaml`
+  leaves `NOTEES_EDGE_NAME` default empty so non-edge compose commands run without it; with the `edge`
+  profile enabled and `NOTEES_EDGE_NAME` unset, Caddy refuses the empty site address and the edge container fails closed.
+- **Logging**: the edge writes human-readable one-line logs — Caddy's console
+  encoder with the request/response header dumps filtered out (`log {
+  format filter { wrap console … } }` in `deploy/Caddyfile`), so a proxy
+  error is one glanceable line (client, method, URI, status, duration) instead
+  of a screen-filling JSON dump. One-shot startup lines stay JSON.
+- **Remapping**: every published port is one env in full `ip:port` form
+  (`NOTEES_SYNC_HTTP`, `NOTEES_WEB_HTTP`, `NOTEES_EDGE_HTTP`). Container ports are fixed, so host remaps
+  never touch the edge config. A remapped sync port is pointed out from the
+  **web UI's server field** (the client default is same-host:8377); deploys
+  can also prefill `NOTEES_SERVER_URL`.
+- **No edge / no tailnet**: run your own reverse proxy instead — the contract
+  is two routes: `/api/*` → the sync port, `/*` → the web port; set the web
+  client's `NOTEES_SERVER_URL` (or sign in through the UI's server field).
+- **Loopback-pinned host shape** (gitignored `.env`): `NOTEES_SYNC_HTTP=127.0.0.1:8377`,
+  `NOTEES_WEB_HTTP=127.0.0.1:8378`, `COMPOSE_PROFILES=web,edge` (or `edge` behind your own web server) + `NOTEES_EDGE_NAME`. Loopback app binds keep
+  the tailnet/LAN edges as the only listeners on their port numbers — the
+  lesson of 2026-10-07, when a wildcard app bind collided with the edge and
+  the stack could not start.
+- **Operator caveats**: hosts with `accept-dns=false` cannot resolve ts.net
+  names — verify from the host with
+  `curl --resolve <host>.<tailnet>.ts.net:443:<tailscale-ip> https://<host>.<tailnet>.ts.net/`;
+  tailnet clients with MagicDNS resolve normally. The web client guesses
+  same-origin for any https page and same-host:8377 for plain http — both
+  paths need no configuration on a standard deployment.
