@@ -6,6 +6,10 @@ goes; those stay static guidance. Before implementing a change, skim this
 file for recent related work. Anything before 2026-10-06 lives in git
 history.
 
+## 2026-12-22
+
+- **fix(cli): 4.7.7 — one-shot commands no longer brick on a pre-canonical relay checkpoint.** Any refusal from the checkpoint preflight (`storeSchemaVersion` missing/older/newer, incompatible image) now falls back to a full log replay whenever the relay log is complete for the covered range; only a pruned log keeps the loud refusal (the checkpoint may hold the only surviving pre-prune state). Fresh devices on such workspaces converge instead of dying at `checkpoint_unsupported_schema`. `CLI_VERSION` 4.7.7.
+
 ## 2026-12-21
 
 - **feat(cli): default-allow asset uploads + `--mime` override (4.7.6).** `notees asset add` no longer refuses unknown file types: magic bytes are sniffed for the known formats, a broad extension map covers common office/archive/text types, and anything unknown rides `application/octet-stream` (the whitelist was CLI-side only — the server trusts the declared mime on sealed uploads and uses it solely for the document/media size cap). `notees asset add --mime <type/subtype>` declares the type explicitly (validated, applied before any upload; per-item failures now come from unreadable files, not unknown types — the per-item-failure spec rewritten with an unreadable-file fixture). `CLI_VERSION` 4.7.6.

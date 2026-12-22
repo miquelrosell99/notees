@@ -406,7 +406,7 @@ void main() {
       }
     });
 
-    test('user_version=0 snapshot fails loud with local store/cursor/outbox untouched; explicit rebuild recovers on unpruned log without uploading', () async {
+    test('user_version=0 snapshot on a COMPLETE log falls back to the log replay (no throw, phantom stays excluded); pruned log still refuses', () async {
       final relay = ContainmentFakeRelay();
       await relay.addRemote(remoteCreatePlain(nodeA, 'remote from relay log', physical: 100), seq: 1);
 
@@ -467,22 +467,18 @@ void main() {
       expect(await watermarks.getCursorSeq(workspaceId), 0);
       expect(await consumer.pendingOutboxCount(), 1);
 
-      await expectLater(consumer.pull(), throwsA(isA<SyncV2Exception>()));
-      expect(await watermarks.getCursorSeq(workspaceId), 0);
-      expect(await consumer.cache.getByUuid(nodeSentinel), isNotNull);
-      expect(await consumer.cache.getByUuid(nodeA), isNull);
-      expect(await consumer.cache.getByUuid(nodeB), isNull);
-      expect(await consumer.pendingOutboxCount(), 1);
-      expect(snapshotTempFiles(), isEmpty);
-
-      // Explicit recovery on unpruned log rebuilds from relay log (ignores
-      // snapshot), then pushes the surviving pending outbox write.
-      await consumer.rebuildFromServer();
+      // sync-engine.ts parity: on a complete log the refusal downgrades to a
+      // contiguous log replay — the pull succeeds without restoring the
+      // unversioned image (the snapshot-only phantom never reaches the
+      // consumer; the log never held it).
+      await consumer.pull();
+      expect(await watermarks.getCursorSeq(workspaceId), 1);
       expect(await consumer.cache.getByUuid(nodeA), isNotNull);
       expect(await consumer.cache.getByUuid(nodeB), isNull);
       expect(await consumer.cache.getByUuid(nodeSentinel), isNotNull);
+      expect(await consumer.pendingOutboxCount(), 1);
+      expect(snapshotTempFiles(), isEmpty);
       expect(relay.putCount, 0);
-      expect(relay.pushedIds, isNotEmpty);
     });
 
     test('canonical schema version (user_version = 45) snapshot restores through snapshot path', () async {

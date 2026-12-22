@@ -322,12 +322,12 @@ describe("snapshot restore and rebuild outbox preservation", () => {
     expect(receiver.unpushedEnvelopeCount()).toBe(0);
 
     // A whole-DB image carrying producer local_op_log rows violates checkpoint
-    // purity and is refused BEFORE any swap — never silently stripped.
-    await expect(engine.pull()).rejects.toMatchObject({
-      name: "SnapshotCheckpointError",
-      code: "checkpoint_invalid_image",
-    });
-    expect(engine.getCursorSeq()).toBe(0);
+    // purity and is refused BEFORE any swap — never silently stripped. On a
+    // COMPLETE log the refusal downgrades to a full log replay (the pull
+    // succeeds without restoring anything; the producer's private draft
+    // still never reaches the receiver — the log never held it).
+    await engine.pull();
+    expect(engine.getCursorSeq()).toBe(2);
     expect(receiver.getNode(EXTRA_NODE)).toBeUndefined();
     expect(engine.getOutboxEntries()).toHaveLength(2);
 
@@ -437,7 +437,7 @@ describe("snapshot restore and rebuild outbox preservation", () => {
 });
 
 describe("snapshot image header preflight and epoch wipe guards", () => {
-  it("refused snapshot (user_version=0) fails loud with store/cursor untouched and never silently falls back; explicit rebuildFromServer recovers on unpruned log", async () => {
+  it("refused snapshot (user_version=0) on a COMPLETE log falls back to the contiguous log replay automatically (no restore, no throw); the partial checkpoint content stays excluded", async () => {
     const relay = new MemoryRelay();
     const base = baseLogEnvs();
     relay.ingest(await seal(base));
@@ -456,25 +456,15 @@ describe("snapshot image header preflight and epoch wipe guards", () => {
     store.apply(sentinel);
     const engine = makeEngine(store, new MemoryTransport(relay));
 
-    let caught: unknown;
-    try {
-      await engine.pull();
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toBeInstanceOf(SnapshotCheckpointError);
-    expect((caught as SnapshotCheckpointError).code).toBe("checkpoint_unsupported_schema");
-    expect(engine.getCursorSeq()).toBe(0);
-    expect(titleOf(store, LOCAL_NODE)).toBe("pre-existing local row");
-    expect(store.getNode(BASE_NODE)).toBeUndefined();
-
-    // Explicit recovery path: manual rebuild ignores the refused snapshot and
-    // replays the complete unpruned relay log from seq 0.
-    await engine.rebuildFromServer();
+    // No throw: the log is complete, so the refusal downgrades to a replay.
+    await engine.pull();
+    expect(engine.getCursorSeq()).toBe(2);
+    // The log's content converges; the checkpoint-only EXTRA_NODE (never in
+    // the log) stays absent; the local pre-existing row survives the replay.
     expect(titleOf(store, BASE_NODE)).toBe("Base title");
     expect(titleOf(store, BASE_NODE_2)).toBe("Second base");
     expect(store.getNode(EXTRA_NODE)).toBeUndefined();
-    expect(engine.getCursorSeq()).toBe(2);
+    expect(titleOf(store, LOCAL_NODE)).toBe("pre-existing local row");
     store.close();
   });
 
@@ -503,7 +493,7 @@ describe("snapshot image header preflight and epoch wipe guards", () => {
     store.close();
   });
 
-  it("pre-canonical (missing), older (0), and newer (2) storeSchemaVersion refuse BEFORE blob download on unpruned and pruned logs", async () => {
+  it("pre-canonical (missing), older (0), and newer (2) storeSchemaVersion refuse BEFORE blob download: complete logs fall back to replay, pruned logs stay fatal", async () => {
     for (const pruned of [false, true]) {
       for (const version of [null, 0, 2]) {
         const relay = new MemoryRelay();
@@ -526,13 +516,21 @@ describe("snapshot image header preflight and epoch wipe guards", () => {
         store.recordLocalEnvelope(createNodeEnv(EXTRA_NODE, "unpushed intact", 78, "dev-local"));
         const engine = makeEngine(store, transport);
 
-        await expect(engine.pull()).rejects.toMatchObject({
-          name: "SnapshotCheckpointError",
-          code: "checkpoint_unsupported_schema",
-        });
+        if (pruned) {
+          await expect(engine.pull()).rejects.toMatchObject({
+            name: "SnapshotCheckpointError",
+            code: "checkpoint_unsupported_schema",
+          });
+          expect(engine.getCursorSeq()).toBe(0);
+          expect(titleOf(store, LOCAL_NODE)).toBe("local intact");
+        } else {
+          // Complete log: the meta-stage refusal never downloads the blob;
+          // the pull rebuilds from the log instead of throwing.
+          await engine.pull();
+          expect(titleOf(store, BASE_NODE)).toBe("Base title");
+          expect(engine.getCursorSeq()).toBe(2);
+        }
         expect(downloadSpy).not.toHaveBeenCalled();
-        expect(engine.getCursorSeq()).toBe(0);
-        expect(titleOf(store, LOCAL_NODE)).toBe("local intact");
         expect(store.unpushedEnvelopeCount()).toBe(1);
         store.close();
       }

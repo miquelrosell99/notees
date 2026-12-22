@@ -830,7 +830,7 @@ describe("legacy local_op_log outbox migration crash cuts", () => {
 });
 
 describe("epoch-change preflight before wipe", () => {
-  it("epoch change to a relay carrying a pre-canonical checkpoint refuses BEFORE store.reset(), leaving store/cursor/outbox untouched", async () => {
+  it("epoch change with a pre-canonical checkpoint: COMPLETE log proceeds (wipe + replay, unpushed intent parked/requeued); PRUNED log refuses before the wipe", async () => {
     const relay = new MemoryRelay();
     relay.ingest(await sealForRemote([createEnv(950, "epoch zero base", T0 + 160_000)]));
     const store = new Store();
@@ -843,29 +843,48 @@ describe("epoch-change preflight before wipe", () => {
     engine.enqueue(localEdit);
     const cursorBefore = engine.getCursorSeq();
 
-    // Simulate new epoch whose checkpoint is legacy pre-canonical (storeSchemaVersion null).
-    relay.bumpRestoreEpoch();
+    // Simulate new epochs whose checkpoint is legacy pre-canonical
+    // (storeSchemaVersion null) — one with a complete log, one pruned.
     const transport = (engine as unknown as { transport: { getSnapshotMeta: () => Promise<import("../src/index.js").SnapshotMeta> } }).transport;
     const origMeta = transport.getSnapshotMeta.bind(transport);
-    vi.spyOn(transport, "getSnapshotMeta").mockImplementation(async () => ({
-      ...(await origMeta()),
-      hasSnapshot: true,
-      upToSeq: 1,
-      storeSchemaVersion: null,
-      sealed: true,
-      prunedEnvelopeCount: 0,
-      legacyEnvelopeCount: 0,
-    }));
+    for (const pruned of [false, true]) {
+      relay.bumpRestoreEpoch();
+      const epoch = engine.getRestoreEpoch() + 1;
+      const cursorAtArmStart = engine.getCursorSeq();
+      const outboxAtArmStart = engine.getOutboxEntries().length;
+      vi.spyOn(transport, "getSnapshotMeta").mockImplementation(async () => ({
+        ...(await origMeta()),
+        hasSnapshot: true,
+        upToSeq: 1,
+        storeSchemaVersion: null,
+        sealed: true,
+        prunedEnvelopeCount: pruned ? 1 : 0,
+        legacyEnvelopeCount: 0,
+      }));
 
-    await expect(engine.pull()).rejects.toMatchObject({
-      name: "SnapshotCheckpointError",
-      code: "checkpoint_unsupported_schema",
-    });
-    expect(engine.getCursorSeq()).toBe(cursorBefore);
-    expect(engine.getRestoreEpoch()).toBe(0);
-    expect(titleOf(store, nodeIdFor(950))).toBe("local unpushed edit");
-    expect(engine.getOutboxEntries()).toHaveLength(1);
-    expect(store.getNode(nodeIdFor(950))).toBeDefined();
+      if (pruned) {
+        await expect(engine.pull()).rejects.toMatchObject({
+          name: "SnapshotCheckpointError",
+          code: "checkpoint_unsupported_schema",
+        });
+        // The wipe never happened: store/cursor/outbox untouched.
+        expect(engine.getCursorSeq()).toBe(cursorAtArmStart);
+        expect(engine.getRestoreEpoch()).toBe(epoch - 1);
+        expect(titleOf(store, nodeIdFor(950))).toBe("local unpushed edit");
+        expect(engine.getOutboxEntries()).toHaveLength(outboxAtArmStart);
+        expect(store.getNode(nodeIdFor(950))).toBeDefined();
+      } else {
+        // Complete log: the refusal downgrades — the epoch wipe + from-0
+        // replay rebuilds, and the unpushed edit is parked then requeued.
+        await engine.pull();
+        expect(engine.getRestoreEpoch()).toBe(epoch);
+        expect(titleOf(store, nodeIdFor(950))).toBe("local unpushed edit");
+        // The parked edit was requeued and pushed in the same resync cycle —
+        // it reached the relay (outbox drained, echo re-applied).
+        expect(engine.getOutboxEntries()).toHaveLength(0);
+        expect(store.getNode(nodeIdFor(950))).toBeDefined();
+      }
+    }
   });
 });
 

@@ -1252,14 +1252,21 @@ export class SyncEngine {
       // Preflight checkpoint compatibility BEFORE the epoch-change wipe: a
       // pre-canonical or corrupt checkpoint must never be restored over a
       // wiped store. Refusing before reset keeps local rows, cursor, and
-      // outbox byte-identical.
+      // outbox byte-identical. When the log is COMPLETE the refusal is
+      // advisory only — the epoch wipe + contiguous from-0 replay rebuilds
+      // everything the checkpoint covered, so the resync proceeds without
+      // the checkpoint instead of bricking the device.
       const wouldRestoreSnapshot =
         options.ignoreSnapshot !== true &&
         !this.rebuildPending &&
         meta.hasSnapshot &&
         (meta.upToSeq ?? 0) > 0;
       if (wouldRestoreSnapshot) {
-        await this.preflightCanonicalSnapshot(meta);
+        try {
+          await this.preflightCanonicalSnapshot(meta);
+        } catch (error) {
+          if (!this.checkpointRefusalAllowsLogReplay(meta, error)) throw error;
+        }
       }
       await this.resyncFromEpochChange(meta.restoreEpoch);
       return;
@@ -1296,35 +1303,63 @@ export class SyncEngine {
       (meta.upToSeq ?? 0) > this.cursorSeq;
     if (snapshotIsNewer) {
       const upToSeq = meta.upToSeq ?? 0;
-      const bytes = await this.preflightCanonicalSnapshot(meta);
-      const unpushedBefore = this.captureUnpushedIntent();
-      this.restoreInProgress = true;
+      let bytes: Uint8Array | null;
       try {
-        await this.store.restoreCanonicalAsync(bytes);
+        bytes = await this.preflightCanonicalSnapshot(meta);
       } catch (error) {
-        if (error instanceof CanonicalSnapshotError) {
-          throw new SnapshotCheckpointError(
-            error.code,
-            `relay snapshot up to seq ${upToSeq} refused: ${error.message} — ` +
-              "local store, cursor, and outbox left unchanged",
-            { upToSeq, cursorSeq: this.cursorSeq, restoreEpoch: meta.restoreEpoch },
+        // A refused checkpoint is fatal ONLY when the log cannot rebuild the
+        // state it covered (pruned). On a complete log the checkpoint is a
+        // shortcut, not an authority: fall back to the contiguous replay
+        // below (cursor stays put; the catch-up loop replays from it).
+        if (!this.checkpointRefusalAllowsLogReplay(meta, error)) throw error;
+        bytes = null;
+      }
+      if (bytes !== null) {
+        const unpushedBefore = this.captureUnpushedIntent();
+        this.restoreInProgress = true;
+        let restored = true;
+        try {
+          await this.store.restoreCanonicalAsync(bytes);
+        } catch (error) {
+          if (error instanceof CanonicalSnapshotError) {
+            const wrapped = new SnapshotCheckpointError(
+              error.code,
+              `relay snapshot up to seq ${upToSeq} refused: ${error.message} — ` +
+                "local store, cursor, and outbox left unchanged",
+              { upToSeq, cursorSeq: this.cursorSeq, restoreEpoch: meta.restoreEpoch },
+            );
+            if (!this.checkpointRefusalAllowsLogReplay(meta, wrapped)) throw wrapped;
+            restored = false;
+          } else {
+            throw error;
+          }
+        } finally {
+          this.restoreInProgress = false;
+        }
+        if (restored) {
+          // Canonical images omit our unacknowledged local echoes: ensure OUR
+          // unpushed intent is in the durable outbox and re-apply its local echoes.
+          this.persistUnpushedIntent(unpushedBefore, true);
+          this.cursorSeq = upToSeq;
+          // The restored image is UPSTREAM TRUST: its bytes may lag the
+          // watermark they claim (a poisoned checkpoint restores stale content
+          // with a current seq). Content stays unverified until the log is
+          // replayed locally (an epoch wipe, a fresh store) — the upload gate
+          // in maybeUploadSnapshot reads this.
+          this.verifiedSeq = 0;
+          this.persistState();
+        } else {
+          this.reportPhase(
+            "catching-up",
+            `Relay checkpoint up to seq ${upToSeq} refused (incompatible image) — the log is complete, rebuilding from the log instead.`,
           );
         }
-        throw error;
-      } finally {
-        this.restoreInProgress = false;
+      } else {
+        this.reportPhase(
+          "catching-up",
+          `Relay checkpoint up to seq ${upToSeq} is not canonical — the log is complete, rebuilding from the log instead.`,
+        );
       }
-      // Canonical images omit our unacknowledged local echoes: ensure OUR
-      // unpushed intent is in the durable outbox and re-apply its local echoes.
-      this.persistUnpushedIntent(unpushedBefore, true);
-      this.cursorSeq = upToSeq;
-      // The restored image is UPSTREAM TRUST: its bytes may lag the
-      // watermark they claim (a poisoned checkpoint restores stale content
-      // with a current seq). Content stays unverified until the log is
-      // replayed locally (an epoch wipe, a fresh store) — the upload gate
-      // in maybeUploadSnapshot reads this.
-      this.verifiedSeq = 0;
-      this.persistState();
     }
 
     // Pre-v4 relay migration archive: any member client (existing or brand
@@ -1526,6 +1561,17 @@ export class SyncEngine {
   }
 
   /** Verify storeSchemaVersion, download/decrypt, and check canonical header/user_version — pure, zero local mutation. */
+  /**
+   * A checkpoint refusal is survivable exactly when the relay log is
+   * complete for the range the checkpoint covered: the log is the only
+   * authority, the checkpoint a disposable shortcut, so a contiguous replay
+   * rebuilds everything. On a pruned log the checkpoint may hold the only
+   * surviving copy of pre-prune state — the refusal stays fatal.
+   */
+  private checkpointRefusalAllowsLogReplay(meta: SnapshotMeta, error: unknown): boolean {
+    return error instanceof SnapshotCheckpointError && isServerLogComplete(meta);
+  }
+
   private async preflightCanonicalSnapshot(meta: SnapshotMeta): Promise<Uint8Array> {
     const upToSeq = meta.upToSeq ?? 0;
     const detail = { upToSeq, cursorSeq: this.cursorSeq, restoreEpoch: meta.restoreEpoch };

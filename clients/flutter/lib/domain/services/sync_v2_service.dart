@@ -1071,108 +1071,130 @@ class SyncV2Service {
     // blob is never held whole in RAM beyond the single-shot decrypt's
     // ciphertext + plaintext buffers).
     if (snapshotIsNewer) {
+      // sync-engine.ts parity: a checkpoint refusal (pre-canonical or
+      // unsupported storeSchemaVersion) is fatal ONLY on a pruned log, where
+      // the checkpoint may hold the only surviving pre-prune state. On a
+      // complete log the checkpoint is a disposable shortcut — skip the
+      // restore and let the contiguous catch-up replay below rebuild from
+      // the log (then re-publish a canonical checkpoint on the next upload).
+      String? checkpointRefusal;
       if (snapshot.storeSchemaVersion == null ||
           snapshot.storeSchemaVersion != canonicalSnapshotFormatVersion) {
-        throw SyncV2Exception(
-          'relay snapshot up to seq ${snapshot.upToSeq} refused: '
-          '${snapshot.storeSchemaVersion == null ? 'pre-canonical checkpoint (no storeSchemaVersion)' : 'unsupported storeSchemaVersion ${snapshot.storeSchemaVersion} (supported: $canonicalSnapshotFormatVersion)'} — '
-          'local store, cursor, and outbox left unchanged',
+        checkpointRefusal = snapshot.storeSchemaVersion == null
+            ? 'pre-canonical checkpoint (no storeSchemaVersion)'
+            : 'unsupported storeSchemaVersion ${snapshot.storeSchemaVersion} (supported: $canonicalSnapshotFormatVersion)';
+      }
+      if (checkpointRefusal != null) {
+        if (!snapshot.isServerLogComplete) {
+          throw SyncV2Exception(
+            'relay snapshot up to seq ${snapshot.upToSeq} refused: '
+            '$checkpointRefusal — local store, cursor, and outbox left unchanged',
+          );
+        }
+        debugPrint(
+          'SyncV2Service: checkpoint refused ($checkpointRefusal) — the log is complete, rebuilding from the log instead',
         );
       }
       final tempDir = await getTemporaryDirectory();
       final stamp = DateTime.now().millisecondsSinceEpoch;
       final sealedPath = join(tempDir.path, 'notees_snapshot_$stamp.sealed');
       final plainPath = join(tempDir.path, 'notees_snapshot_$stamp.db');
-      try {
-        await _relay.downloadSnapshotData(
-          workspaceId: workspaceId,
-          destinationPath: sealedPath,
-          onProgress: (received, total) =>
-              onSnapshotProgress?.call(received, total),
-        );
-        final length = await File(sealedPath).length();
-        if (length == 0) {
-          // Nothing stored after all — behave as if the blob were absent
-          // (catch-up below runs from the durable cursor).
-        } else {
-          // The restore contract (WIRE.md `sealed`): the client decrypts and
-          // restores ONLY a `sealed: true` blob (a decrypt failure is real
-          // corruption — `decryptSnapshotOrThrow` parity). A plaintext
-          // (`sealed: false`) snapshot is refused loud — never restored and
-          // never skipped into a from-scratch replay of a pruned log.
-          if (snapshot.sealed != true) {
-            throw SyncV2Exception(
-              'relay served a plaintext (sealed=false) snapshot on an E2EE '
-              'workspace — refusing to restore or skip',
-            );
-          }
-          if (_workspaceKey == null) {
-            throw StateError(
-              'sealed snapshot without a workspace key (E2EE is the only mode)',
-            );
-          }
-          try {
-            final snapshotKey =
-                _keyringCrypto?.keyring.epochKeys[snapshot.keyEpoch] ??
-                _workspaceKey!;
-            await decryptBytesToFile(snapshotKey, sealedPath, plainPath);
-          } on SecretBoxAuthenticationError catch (e) {
-            throw SyncV2Exception(
-              'snapshot decryption failed: wrong workspace key or '
-              'corrupted snapshot ($e)',
-            );
-          } on FormatException catch (e) {
-            throw SyncV2Exception(
-              'snapshot decryption failed: malformed sealed snapshot ($e)',
-            );
-          }
-          // The sealed bytes are no longer needed — drop them BEFORE the
-          // restore so the peak stays ~2× the snapshot (ciphertext buffer
-          // + plaintext buffer), not 3×.
-          try {
-            await File(sealedPath).delete();
-          } catch (_) {
-            // Best-effort; the finally cleanup retries.
-          }
-
-          final rejection = await _snapshotImageRejectionReason(
-            plainPath,
-            snapshot.storeSchemaVersion,
+      if (checkpointRefusal == null) {
+        try {
+          await _relay.downloadSnapshotData(
+            workspaceId: workspaceId,
+            destinationPath: sealedPath,
+            onProgress: (received, total) =>
+                onSnapshotProgress?.call(received, total),
           );
-          if (rejection != null) {
-            throw SyncV2Exception(
-              'relay snapshot up to seq ${snapshot.upToSeq} refused: $rejection — '
-              'local store, cursor, and outbox left unchanged',
-            );
+          final length = await File(sealedPath).length();
+          if (length == 0) {
+            // Nothing stored after all — behave as if the blob were absent
+            // (catch-up below runs from the durable cursor).
           } else {
-            _restoreInProgress = true;
-            try {
-              await _cache.restoreFromSnapshotFile(plainPath, workspaceId);
-            } finally {
-              _restoreInProgress = false;
+            // The restore contract (WIRE.md `sealed`): the client decrypts and
+            // restores ONLY a `sealed: true` blob (a decrypt failure is real
+            // corruption — `decryptSnapshotOrThrow` parity). A plaintext
+            // (`sealed: false`) snapshot is refused loud — never restored and
+            // never skipped into a from-scratch replay of a pruned log.
+            if (snapshot.sealed != true) {
+              throw SyncV2Exception(
+                'relay served a plaintext (sealed=false) snapshot on an E2EE '
+                'workspace — refusing to restore or skip',
+              );
             }
-            _notifyStoreChanged();
-            cursorSeq = snapshot.upToSeq ?? 0;
-            // The restored image is upstream trust: its bytes may lag the
-            // watermark they claim, so content stays unverified until a full
-            // local replay (the upload gate in _maybeAutoUploadSnapshot).
-            verifiedSeq = 0;
-            await _watermarks.setVerifiedSeq(workspaceId, 0);
-            await _watermarks.setReceived(
-              workspaceId,
-              lastReceived,
-              restoreEpoch: snapshot.restoreEpoch,
-              cursorSeq: cursorSeq,
+            if (_workspaceKey == null) {
+              throw StateError(
+                'sealed snapshot without a workspace key (E2EE is the only mode)',
+              );
+            }
+            try {
+              final snapshotKey =
+                  _keyringCrypto?.keyring.epochKeys[snapshot.keyEpoch] ??
+                  _workspaceKey!;
+              await decryptBytesToFile(snapshotKey, sealedPath, plainPath);
+            } on SecretBoxAuthenticationError catch (e) {
+              throw SyncV2Exception(
+                'snapshot decryption failed: wrong workspace key or '
+                'corrupted snapshot ($e)',
+              );
+            } on FormatException catch (e) {
+              throw SyncV2Exception(
+                'snapshot decryption failed: malformed sealed snapshot ($e)',
+              );
+            }
+            // The sealed bytes are no longer needed — drop them BEFORE the
+            // restore so the peak stays ~2× the snapshot (ciphertext buffer
+            // + plaintext buffer), not 3×.
+            try {
+              await File(sealedPath).delete();
+            } catch (_) {
+              // Best-effort; the finally cleanup retries.
+            }
+
+            final rejection = await _snapshotImageRejectionReason(
+              plainPath,
+              snapshot.storeSchemaVersion,
             );
+            if (rejection != null && !snapshot.isServerLogComplete) {
+              throw SyncV2Exception(
+                'relay snapshot up to seq ${snapshot.upToSeq} refused: $rejection — '
+                'local store, cursor, and outbox left unchanged',
+              );
+            } else if (rejection != null) {
+              debugPrint(
+                'SyncV2Service: checkpoint refused ($rejection) — the log is complete, rebuilding from the log instead',
+              );
+            } else {
+              _restoreInProgress = true;
+              try {
+                await _cache.restoreFromSnapshotFile(plainPath, workspaceId);
+              } finally {
+                _restoreInProgress = false;
+              }
+              _notifyStoreChanged();
+              cursorSeq = snapshot.upToSeq ?? 0;
+              // The restored image is upstream trust: its bytes may lag the
+              // watermark they claim, so content stays unverified until a full
+              // local replay (the upload gate in _maybeAutoUploadSnapshot).
+              verifiedSeq = 0;
+              await _watermarks.setVerifiedSeq(workspaceId, 0);
+              await _watermarks.setReceived(
+                workspaceId,
+                lastReceived,
+                restoreEpoch: snapshot.restoreEpoch,
+                cursorSeq: cursorSeq,
+              );
+            }
           }
-        }
-      } finally {
-        for (final path in [sealedPath, plainPath]) {
-          try {
-            final file = File(path);
-            if (await file.exists()) await file.delete();
-          } catch (_) {
-            // Best-effort cleanup.
+        } finally {
+          for (final path in [sealedPath, plainPath]) {
+            try {
+              final file = File(path);
+              if (await file.exists()) await file.delete();
+            } catch (_) {
+              // Best-effort cleanup.
+            }
           }
         }
       }

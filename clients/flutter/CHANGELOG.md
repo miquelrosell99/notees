@@ -6,6 +6,10 @@ is where history goes; those stay static guidance. Before implementing a
 change, skim this file for recent related work. Anything before 2026-10-06
 lives in git history.
 
+## 2026-12-22
+
+- **fix(flutter): checkpoint refusals fall back to full log replay on complete logs (TS lockstep).** `storeSchemaVersion` refusals (pre-canonical/unsupported) and post-download image rejections were fatal with no fallback, bricking fresh devices (cursor zero) on workspaces whose relay checkpoint predates the canonical format while devices with a warm store sailed past. Sync-engine parity: on a complete log (`isServerLogComplete`) the refusal downgrades to a contiguous catch-up replay (the checkpoint is a disposable shortcut; the log is the authority); a pruned log keeps the loud refusal before any wipe. Reuses the existing `LatestSnapshotResponse.isServerLogComplete`; containment test rewritten to pin both arms (phantom checkpoint-only content stays excluded, local rows/outbox intact, no blob download on the meta-stage refusal).
+
 ## 2026-12-21
 
 - **feat(flutter): S5 foreground/background sync mutual exclusion (`sync_lease`, DB v54).** The foreground isolate and the Workmanager background isolate share one SQLite database, so a lease table arbitrates: `SyncLeaseRepository.refreshForeground` preempts from `SyncV2Service.syncCycle` (monotonic fencing token — user-facing sync always wins), `runPeriodicSync` defers its ENTIRE sequence while a fresh foreign lease holds, re-checks the fence after the flush (a racing foreground refresh stops the run before the asset drain + pull), and releases only on an exact owner+token match; a stale lease (holder died) is stolen after a 90 s TTL. `AppDatabase` bumps to v54 with guarded idempotent `createSyncLeaseV54` (crash re-entry tested). New `test/sync_lease_test.dart` (7 specs) pins token monotonicity, the fresh-lease defer, the TTL steal, fence invalidation, the guarded release, the runPeriodicSync gate/fence, and migration idempotence. `pending_asset_test` passes the new leases seam.
