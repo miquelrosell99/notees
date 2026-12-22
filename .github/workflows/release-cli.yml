@@ -3,12 +3,16 @@ name: release-cli
 # The CLI ships as source + git tags (no npm publication, no docker image).
 # It lives in the Notees monorepo and releases under `cli-v*` tags (the
 # monorepo publishes every component from one repo): this workflow builds
-# the bundle on every cli-v* tag and attaches it to the tag's GitHub
-# Release. Consumers install it with clients/cli/scripts/install.sh (or
-# from source per the README) and self-update in place with `notees update`
-# — the pacman/PKGBUILD channel retired with cli-v4.6.10 (install.sh is the
-# single supported install path; the release's integrity gate is the
-# artifact smoke below plus the cli.mjs.sha256 consumers verify).
+# the bundle on every cli-v* tag, signs it with the release-signing key
+# (minisign-compatible detached signature), attaches it to the tag's GitHub
+# Release, and publishes the signed release index (release-index.json) to
+# the orphan `releases` branch. Consumers install it with
+# clients/cli/scripts/install.sh (or from source per the README) and
+# self-update in place with `notees update`. The integrity gate is the
+# artifact smoke below plus the minisign signature + cli.mjs.sha256
+# consumers verify (checksum = corruption, signature = authenticity); the
+# pacman/PKGBUILD channel retired with cli-v4.6.10 (install.sh is the single
+# supported install path).
 
 on:
   # Tag pushes are the primary trigger; workflow_dispatch lets an operator cut a
@@ -67,6 +71,13 @@ jobs:
           # as .mjs so the standalone artifact keeps its module type.
           cp clients/cli/dist/cli.js cli.mjs
           sha256sum cli.mjs > cli.mjs.sha256
+      - name: Sign the staged bundle
+        env:
+          NOTEES_RELEASE_SIGNING_SEED: ${{ secrets.NOTEES_RELEASE_SIGNING_SEED }}
+        # The minisign-compatible detached signature — the authenticity gate
+        # install.sh and `notees update` verify against the embedded release
+        # key (clients/cli/src/release-sign.ts pins the format + key).
+        run: node clients/cli/scripts/sign-release.mjs
       - name: The staged artifact runs standalone
         run: |
           # The release must not publish a bundle that fails at consumer
@@ -79,5 +90,41 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" \
             --title "$GITHUB_REF_NAME" \
-            --notes "Notees CLI $GITHUB_REF_NAME. Install: \`curl -fsSL https://raw.githubusercontent.com/miquelrosell99/notees/$GITHUB_REF_NAME/clients/cli/scripts/install.sh | bash\` (or from source — see the README). Update an installed copy with \`notees update\`." \
-            cli.mjs cli.mjs.sha256
+            --notes "Notees CLI $GITHUB_REF_NAME. Install: \`curl -fsSL https://raw.githubusercontent.com/miquelrosell99/notees/$GITHUB_REF_NAME/clients/cli/scripts/install.sh | bash\` (or from source — see the README). Update an installed copy with \`notees update\`; roll back with \`notees update --rollback\`." \
+            cli.mjs cli.mjs.sha256 cli.mjs.minisign
+      - name: Publish the release index (releases branch)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The orphan releases branch carries release-index.json — the
+          # signed, channel-shaped manifest install.sh and `notees update`
+          # resolve BEFORE the releases API (raw.githubusercontent is a read
+          # path decoupled from the Actions platform and API ordering).
+          # A failure here fails the release: a tag that only half-publishes
+          # must not look shipped.
+          set -euo pipefail
+          if git ls-remote --exit-code --heads origin releases >/dev/null 2>&1; then
+            git fetch origin releases
+            git checkout -B releases origin/releases
+          else
+            git checkout --orphan releases
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+          sha256="$(cut -d" " -f1 < cli.mjs.sha256)"
+          signature="$(cat cli.mjs.minisign)"
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/cli.mjs"
+          jq -n \
+            --arg version "${GITHUB_REF_NAME#cli-v}" \
+            --arg tag "$GITHUB_REF_NAME" \
+            --arg sha256 "$sha256" \
+            --arg signature "$signature" \
+            --arg url "$url" \
+            --arg generatedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{schema: 1, generatedAt: $generatedAt,
+              components: {cli: {stable: {version: $version, tag: $tag, sha256: $sha256,
+                signature: $signature, minNode: 22, url: $url}, nightly: null}}}' \
+            > release-index.json
+          git add release-index.json
+          git -c user.name="notees-release-bot" -c user.email="notees-release-bot@users.noreply.github.com" \
+            commit -m "release-index: ${GITHUB_REF_NAME} (stable)"
+          git push origin releases

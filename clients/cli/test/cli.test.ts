@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
 import { existsSync, chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey, generateKeyPairSync } from "node:crypto";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -1709,6 +1709,10 @@ describe("notees update", () => {
       const [input] = args;
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       const download = /\/download\/(cli-v[0-9.]+)\/cli\.mjs(\.sha256)?$/.exec(url);
+      if (url.startsWith("https://raw.githubusercontent.com/miquelrosell99/notees/releases/")) {
+        // Release-index unreadable in these fixtures — exercises the API fallback.
+        return new Response("not found", { status: 404 });
+      }
       if (url.startsWith("https://api.github.com/repos/miquelrosell99/notees/releases")) {
         return releaseJson([
           { tag_name: "v4.8.0" },
@@ -1754,7 +1758,8 @@ describe("notees update", () => {
   beforeEach(() => {
     installDir = mkdtempSync(join(tmpdir(), "notees-update-test-"));
     installPath = join(installDir, "notees");
-    writeFileSync(installPath, "// the installed bundle\n", { mode: 0o755 });
+    // A real runnable bundle (the rollback smoke executes the backup).
+    writeFileSync(installPath, 'if (process.argv.includes("--version")) console.log("4.0.0");\n', { mode: 0o755 });
     process.env.NOTEES_UPDATE_TARGET = installPath;
   });
 
@@ -1778,11 +1783,11 @@ describe("notees update", () => {
     };
     expect(machine).toMatchObject({ action: "check", tag: latestTag, upToDate: false });
     expect(machine.current).not.toBe(machine.latest);
-    expect(readFileSync(installPath, "utf8")).toBe("// the installed bundle\n");
+    expect(readFileSync(installPath, "utf8")).toBe('if (process.argv.includes("--version")) console.log("4.0.0");\n');
     expect(existsSync(`${installPath}.bak`)).toBe(false);
   });
 
-  it("resolves the newest cli-v* release (monorepo: v*/flutter-v* tags ignored), verifies, swaps atomically, and writes no backup copy", async () => {
+  it("resolves the newest cli-v* release (monorepo: v*/flutter-v* tags ignored), verifies, swaps atomically, and keeps the previous bundle at <target>.bak for --rollback", async () => {
     const h = harness;
     const fetchMock = stubReleaseFetch();
     expect(await h.runCli("--json", "update")).toBe(EXIT.ok);
@@ -1794,10 +1799,11 @@ describe("notees update", () => {
       path: string;
       backup: string | null;
     };
-    expect(machine).toMatchObject({ action: "updated", to: latestVersion, tag: latestTag, backup: null });
+    expect(machine).toMatchObject({ action: "updated", to: latestVersion, tag: latestTag, backup: `${installPath}.bak` });
     expect(machine.path).toBe(installPath);
     expect(readFileSync(installPath, "utf8")).toContain(`console.log("${latestVersion}")`);
-    expect(existsSync(`${installPath}.bak`)).toBe(false);
+    // The previous bundle is kept beside the target for `notees update --rollback`.
+    expect(existsSync(`${installPath}.bak`)).toBe(true);
     // The downloads hit the resolved tag's assets.
     const urls = fetchMock.mock.calls.map((call) => String(call[0]));
     expect(urls.some((url) => url.includes(`/download/${latestTag}/cli.mjs`))).toBe(true);
@@ -1813,31 +1819,129 @@ describe("notees update", () => {
     const skipped = JSON.parse(h.io.stdoutText) as { action: string; upToDate: boolean };
     expect(skipped).toMatchObject({ action: "up_to_date", upToDate: true });
     expect(fetchMock.mock.calls.some((call) => String(call[0]).includes("/download/"))).toBe(false);
-    expect(readFileSync(installPath, "utf8")).toBe("// the installed bundle\n");
+    expect(readFileSync(installPath, "utf8")).toBe('if (process.argv.includes("--version")) console.log("4.0.0");\n');
     expect(existsSync(`${installPath}.bak`)).toBe(false);
 
     expect(await h.runCli("update", "--to", currentTag, "-f")).toBe(EXIT.ok);
     expect(readFileSync(installPath, "utf8")).toContain(`console.log("${CLI_VERSION}")`);
-    expect(h.io.stdoutText).not.toContain("rollback:");
-    expect(existsSync(`${installPath}.bak`)).toBe(false);
+    expect(h.io.stdoutText).not.toContain("rolled back");
+    // The forced update keeps the pre-force bundle for --rollback.
+    expect(existsSync(`${installPath}.bak`)).toBe(true);
   });
 
   it("reports step progress on stderr in human mode and stays silent in --json mode", async () => {
     const h = harness;
     stubReleaseFetch();
     expect(await h.runCli("update")).toBe(EXIT.ok);
-    expect(h.io.stderrText).toContain("Resolving latest cli-v* release from GitHub…");
+    expect(h.io.stderrText).toContain("Resolving the latest release (release index, then the releases API)…");
     expect(h.io.stderrText).toContain(`Downloading cli.mjs (${latestTag})…`);
-    expect(h.io.stderrText).toContain("Verifying sha256 checksum (");
+    expect(h.io.stderrText).toContain("Verifying sha256 + release signature (");
     expect(h.io.stderrText).toContain("Smoke-testing staged bundle…");
     expect(h.io.stderrText).toContain(`Installing to ${installPath}…`);
 
-    writeFileSync(installPath, "// the installed bundle\n");
+    writeFileSync(installPath, 'if (process.argv.includes("--version")) console.log("4.0.0");\n');
     h.io.stdoutText = "";
     h.io.stderrText = "";
     expect(await h.runCli("--json", "update")).toBe(EXIT.ok);
     expect(h.io.stderrText).toBe("");
     JSON.parse(h.io.stdoutText);
+  });
+
+  it("manifest-first: a readable release index short-circuits the API and verifies the embedded signature", async () => {
+    const h = harness;
+    const { privateKey } = generateKeyPairSync("ed25519");
+    const seed = Buffer.from(privateKey.export({ format: "jwk" }).d!, "base64url").toString("base64");
+    const testPubSpki = createPublicKey(privateKey).export({ format: "der", type: "spki" }) as Buffer;
+    const testPub = Buffer.from(testPubSpki.subarray(testPubSpki.length - 32)).toString("base64");
+    process.env.NOTEES_RELEASE_PUBKEY = testPub;
+    const tag = "cli-v4.9.0";
+    const bundle = new TextEncoder().encode(`if (process.argv.includes("--version")) console.log("4.9.0");\n`);
+    const sha = createHash("sha256").update(bundle).digest("hex");
+    const { signMinisign } = await import("../src/release-sign.js");
+    const signature = signMinisign(bundle, seed, "timestamp:1");
+    const fetchMock = vi.fn(async (...args: Parameters<typeof fetch>) => {
+      const [input] = args;
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.startsWith("https://raw.githubusercontent.com/miquelrosell99/notees/releases/")) {
+        return releaseJson({
+          schema: 1,
+          generatedAt: new Date().toISOString(),
+          components: { cli: { stable: {
+            version: "4.9.0", tag, sha256: sha, signature, minNode: 22,
+            url: `https://github.com/miquelrosell99/notees/releases/download/${tag}/cli.mjs`,
+          }, nightly: null } },
+        });
+      }
+      if (url.endsWith(`/download/${tag}/cli.mjs`)) return new Response(bundle, { status: 200 });
+      return new Response("not found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const code = await h.runCli("--json", "update");
+      if (code !== EXIT.ok) console.error("DBG update failed:", code, "stdout:", h.io.stdoutText.slice(0, 400), "stderr:", h.io.stderrText.slice(0, 400), "urls:", fetchMock.mock.calls.map((c) => String(c[0])).join(" | "));
+      expect(code).toBe(EXIT.ok);
+      const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+      // The manifest answered: no releases-API call at all.
+      expect(urls.some((url) => url.includes("api.github.com"))).toBe(false);
+      const machine = JSON.parse(h.io.stdoutText) as { action: string; to: string; tag: string };
+      expect(machine).toMatchObject({ action: "updated", to: "4.9.0", tag });
+      // The manifest carried a valid signature — no checksum-only fallback warning.
+      expect(h.io.stderrText).not.toContain("no release signature");
+    } finally {
+      delete process.env.NOTEES_RELEASE_PUBKEY;
+    }
+  });
+
+  it("a forged release signature refuses the install", async () => {
+    const h = harness;
+    const { privateKey } = generateKeyPairSync("ed25519");
+    const seed = Buffer.from(privateKey.export({ format: "jwk" }).d!, "base64url").toString("base64");
+    const testPubSpki = createPublicKey(privateKey).export({ format: "der", type: "spki" }) as Buffer;
+    process.env.NOTEES_RELEASE_PUBKEY = Buffer.from(testPubSpki.subarray(testPubSpki.length - 32)).toString("base64");
+    const tag = "cli-v4.9.1";
+    const bundle = new TextEncoder().encode(`if (process.argv.includes("--version")) console.log("4.9.1");\n`);
+    const sha = createHash("sha256").update(bundle).digest("hex");
+    const { signMinisign } = await import("../src/release-sign.js");
+    // Attacker re-signed with a DIFFERENT key (the manifest was tampered).
+    const forged = signMinisign(bundle, seed, "timestamp:1").replace("timestamp:1", "timestamp:2");
+    const fetchMock = vi.fn(async (...args: Parameters<typeof fetch>) => {
+      const [input] = args;
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.startsWith("https://raw.githubusercontent.com/miquelrosell99/notees/releases/")) {
+        return releaseJson({
+          schema: 1,
+          generatedAt: new Date().toISOString(),
+          components: { cli: { stable: {
+            version: "4.9.1", tag, sha256: sha, signature: forged, minNode: 22,
+            url: `https://github.com/miquelrosell99/notees/releases/download/${tag}/cli.mjs`,
+          }, nightly: null } },
+        });
+      }
+      if (url.endsWith(`/download/${tag}/cli.mjs`)) return new Response(bundle, { status: 200 });
+      return new Response("not found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      expect(await h.runCli("--json", "update")).toBe(EXIT.domain);
+      expect(h.io.stdoutText).toContain("signature verification FAILED");
+      expect(readFileSync(installPath, "utf8")).toBe('if (process.argv.includes("--version")) console.log("4.0.0");\n');
+    } finally {
+      delete process.env.NOTEES_RELEASE_PUBKEY;
+    }
+  });
+
+  it("--rollback restores the backup and rotates (rolling forward again is the same command)", async () => {
+    const h = harness;
+    stubReleaseFetch();
+    expect(await h.runCli("--json", "update")).toBe(EXIT.ok);
+    expect(readFileSync(installPath, "utf8")).toContain(`console.log("${latestVersion}")`);
+    expect(await h.runCli("--json", "update", "--rollback")).toBe(EXIT.ok);
+    const rolled = JSON.parse(h.io.stdoutText) as { action: string; to: string };
+    expect(rolled.action).toBe("rolled_back");
+    expect(readFileSync(installPath, "utf8")).toBe('if (process.argv.includes("--version")) console.log("4.0.0");\n');
+    // The swap rotated: rolling forward again restores the updated bundle.
+    expect(await h.runCli("--json", "update", "--rollback")).toBe(EXIT.ok);
+    expect(readFileSync(installPath, "utf8")).toContain(`console.log("${latestVersion}")`);
   });
 
   it("--to pins an exact release (rollback shape) without listing anything", async () => {
@@ -1880,7 +1984,7 @@ describe("notees update", () => {
     );
     expect(await h.runCli("update")).toBe(EXIT.domain);
     expect(h.io.stderrText).toContain("failed its smoke run");
-    expect(readFileSync(installPath, "utf8")).toBe("// the installed bundle\n");
+    expect(readFileSync(installPath, "utf8")).toBe('if (process.argv.includes("--version")) console.log("4.0.0");\n');
   });
 
   it("a checksum mismatch refuses the swap (exit 1, nothing written, staged file cleaned)", async () => {
@@ -1888,7 +1992,7 @@ describe("notees update", () => {
     stubReleaseFetch({ checksum: () => "0".repeat(64) });
     expect(await h.runCli("update")).toBe(EXIT.domain);
     expect(h.io.stderrText).toContain("checksum mismatch");
-    expect(readFileSync(installPath, "utf8")).toBe("// the installed bundle\n");
+    expect(readFileSync(installPath, "utf8")).toBe('if (process.argv.includes("--version")) console.log("4.0.0");\n');
     expect(existsSync(`${installPath}.bak`)).toBe(false);
     expect(readdirSync(installDir).filter((entry) => entry.startsWith(".notees-update-"))).toEqual([]);
   });
@@ -1900,7 +2004,7 @@ describe("notees update", () => {
     chmodSync(installDir, 0o500);
     expect(await h.runCli("update")).toBe(EXIT.domain);
     expect(h.io.stderrText).toContain("not writable");
-    expect(readFileSync(installPath, "utf8")).toBe("// the installed bundle\n");
+    expect(readFileSync(installPath, "utf8")).toBe('if (process.argv.includes("--version")) console.log("4.0.0");\n');
   });
 });
 

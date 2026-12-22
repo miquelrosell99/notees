@@ -25,6 +25,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  existsSync,
   realpathSync,
   renameSync,
   statSync,
@@ -145,6 +146,8 @@ import { startWordServe, type WordServeSession } from "./word/serve.js";
 import { openBridgeSession } from "./serve/session.js";
 import { runShell } from "./shell.js";
 import { runMcpServer } from "./mcp/server.js";
+import { fetchReleaseIndex, isVersionGreater, versionParts, type ReleaseEntry } from "./release-index.js";
+import { RELEASE_SIGNING_PUBKEY_B64, verifyMinisign, SignatureVerificationError } from "./release-sign.js";
 import { canPrompt, confirm, promptLine, promptSecret, stdinIsTty } from "./prompt.js";
 import { cachedMasterKey, clearCachedMasterKey, defaultConfigPath, defaultStatePath, profileDefaults, serverState, updateProfileDefaults, updateServerState, type StoredCredential } from "./state.js";
 import { formatTable, readStdin } from "./util.js";
@@ -2864,7 +2867,7 @@ async function runWordServe(command: Command, options: { port?: string; restart?
 }
 
 /** CLI release version — aligned with the server release train. */
-export const CLI_VERSION = "4.7.11";
+export const CLI_VERSION = "4.7.12";
 
 /** "3.0.0-m1" → [3, 0] (major, minor) for the drift comparison. */
 function versionMajorMinor(version: string): [number, number] {
@@ -5270,26 +5273,31 @@ async function sourceCreate(ctx: CommandContext, options: {
 }
 
 /**
- * `notees update [--check] [--to <tag>] [--force]` — self-update for the
- * install.sh layout, the single supported install path since the
+ * `notees update [--check] [--to <tag>] [--force] [--rollback]` — self-update
+ * for the install.sh layout, the single supported install path since the
  * pacman/PKGBUILD channel retired (the `kimi upgrade` shape: the tool
- * updates the files it owns). Resolves the newest `cli-v*` release — the
- * same GitHub-releases query install.sh runs (`/releases/latest` does not
- * resolve in a component monorepo) — and, when the resolved version already
- * matches the running one, does nothing unless `--force`/`-f` asks for a
- * reinstall (repairing a tampered or damaged local bundle). Downloads the
- * bundle + its sha256, verifies the checksum, smoke-runs the staged bundle
+ * updates the files it owns). Resolves the stable release — the signed
+ * release index on the repo's `releases` branch first (the same
+ * manifest-first resolution install.sh runs), the releases API as the
+ * fallback for an unreachable/invalid manifest — and, when the resolved
+ * version already matches the running one, does nothing unless
+ * `--force`/`-f` asks for a reinstall (repairing a tampered or damaged
+ * local bundle). Downloads the bundle + its sha256, verifies the checksum
+ * and the minisign release signature against the embedded release key (a
+ * release the key cannot confirm is refused, not installed — checksum =
+ * corruption, signature = authenticity), smoke-runs the staged bundle
  * (`--version` must answer with the tag's version), then swaps it into
- * place with a same-directory atomic rename (no backup copy). The staged
- * download lands in the target's own directory, so the rename never
- * crosses filesystems (EXDEV). Guards refuse, never corrupt: a pacman-
- * owned path (`pacman -Qo` answers) or a non-writable directory stops with
- * an honest message. `--check` reports current → latest and writes nothing.
- * `--to cli-vX.Y.Z` pins an exact release. Integrity rides the release's
- * published cli.mjs.sha256, the same bytes install.sh verifies; the network
- * surface is GitHub only (no credential, no workspace). Exit codes:
- * transport → 5, no-release / checksum / smoke-mismatch / guard refusal → 1,
- * a malformed `--to` → 2.
+ * place with a same-directory atomic rename, keeping the previous bundle
+ * at `<target>.bak`. The staged download lands in the target's own
+ * directory, so the rename never crosses filesystems (EXDEV). Guards
+ * refuse, never corrupt: a pacman-owned path (`pacman -Qo` answers) or a
+ * non-writable directory stops with an honest message. `--check` reports
+ * current → latest and writes nothing. `--to cli-vX.Y.Z` pins an exact
+ * release. `--rollback` smoke-restores the `.bak` backup and rotates the
+ * swap, so rolling forward again is the same command. The network surface
+ * is GitHub only (no credential, no workspace). Exit codes:
+ * transport → 5, no-release / checksum / signature / smoke-mismatch /
+ * guard refusal → 1, a malformed `--to` → 2.
  */
 
 /** The release-asset download base (install.sh's NOTEES_RELEASE_BASE). */
@@ -5366,12 +5374,60 @@ async function fetchBytes(url: string, what: string): Promise<Buffer> {
   return Buffer.from(await response.arrayBuffer());
 }
 
-async function cliUpdate(ctx: CommandContext, options: { check?: boolean; to?: string; force?: boolean }): Promise<void> {
+/** Fetch a release's .minisign asset; null when the release predates signing. */
+async function fetchSignatureIfPresent(ctx: CommandContext, tag: string): Promise<string | null> {
+  try {
+    const response = await fetch(`${updateBase()}/${tag}/cli.mjs.minisign`);
+    if (!response.ok) return null;
+    return await response.text();
+  } catch (error) {
+    if (ctx.opts.json !== true) {
+      ctx.io.stderr.write(`warning: could not fetch the release signature for ${tag} (${error instanceof Error ? error.message : String(error)}) — proceeding on checksum only\n`);
+    }
+    return null;
+  }
+}
+
+async function cliUpdate(ctx: CommandContext, options: { check?: boolean; to?: string; force?: boolean; rollback?: boolean }): Promise<void> {
   let target: string;
   try {
     target = realpathSync(ownBundlePath());
   } catch (error) {
     throw new CliError(EXIT.domain, `cannot resolve this install's path (${error instanceof Error ? error.message : String(error)}) — rerun install.sh`);
+  }
+
+  // --rollback: restore the last-good bundle the previous update kept at
+  // <target>.bak (written since cli-v4.7.12), so a bad release is one command
+  // to undo. The swap rotates: the version you roll back FROM becomes the new
+  // .bak, so rolling forward again is the same command.
+  if (options.rollback === true) {
+    const backup = `${target}.bak`;
+    if (!existsSync(backup)) {
+      throw new CliError(EXIT.domain, `no rollback backup at ${backup} — backups are written by \`notees update\` since cli-v4.7.12`);
+    }
+    const smoke = spawnSync(process.execPath, [backup, "--version"], { timeout: 30_000, encoding: "utf8" });
+    const answered = smoke.stdout?.trim() ?? "";
+    if (smoke.status !== 0 || !/^\d+\.\d+\.\d+$/.test(answered)) {
+      throw new CliError(EXIT.domain, `the rollback bundle failed its smoke run (--version answered ${JSON.stringify(answered)}) — refusing to swap`);
+    }
+    const currentContents = readFileSync(target);
+    const currentMode = statSync(target).mode;
+    const tmp = `${target}.rolling-back-${randomBytes(4).toString("hex")}`;
+    renameSync(target, tmp);
+    try {
+      renameSync(backup, target);
+      writeFileSync(backup, currentContents, { mode: currentMode });
+      unlinkSync(tmp);
+    } catch (error) {
+      try {
+        renameSync(tmp, target);
+      } catch {
+        // best-effort restore
+      }
+      throw error;
+    }
+    emit(ctx, `rolled back notees → ${answered}\n  ${target}\n`, { action: "rolled_back", to: answered, path: target });
+    return;
   }
   // Guard: a package-manager-owned install updates through its manager,
   // never through a self-replace (the ownership model the CLI ecosystem
@@ -5392,17 +5448,24 @@ async function cliUpdate(ctx: CommandContext, options: { check?: boolean; to?: s
     if (ctx.opts.json !== true) ctx.io.stderr.write(`${step}\n`);
   };
 
+  // Resolution: the curated release index (orphan `releases` branch) is
+  // authoritative when readable — its read path (raw.githubusercontent.com)
+  // is decoupled from the Releases API ordering and Actions platform health.
+  // Any failure falls back to the releases-API max-version resolution.
   let tag: string;
+  let manifestEntry: ReleaseEntry | null = null;
   if (options.to !== undefined) {
     if (!CLI_TAG_PATTERN.test(options.to)) {
       failUsage(`--to expects an exact release tag (cli-vX.Y.Z), got ${JSON.stringify(options.to)}`);
     }
     tag = options.to;
   } else {
-    progress("Resolving latest cli-v* release from GitHub…");
-    tag = resolveLatestTag(await fetchReleaseList(ctx)) ?? "";
+    progress("Resolving the latest release (release index, then the releases API)…");
+    const index = await fetchReleaseIndex(fetch);
+    manifestEntry = index?.components.cli.stable ?? null;
+    tag = manifestEntry?.tag ?? resolveLatestTag(await fetchReleaseList(ctx)) ?? "";
     if (tag === "") {
-      throw new CliError(EXIT.domain, "no cli-v* release found on GitHub");
+      throw new CliError(EXIT.domain, "no cli-v* release found (release index unreachable and the releases API answered none)");
     }
   }
   const to = tag.slice("cli-v".length);
@@ -5432,13 +5495,44 @@ async function cliUpdate(ctx: CommandContext, options: { check?: boolean; to?: s
   try {
     progress(`Downloading cli.mjs (${tag})…`);
     const bundle = await fetchBytes(`${updateBase()}/${tag}/cli.mjs`, `cli.mjs for ${tag}`);
-    const checksum = await fetchBytes(`${updateBase()}/${tag}/cli.mjs.sha256`, `cli.mjs.sha256 for ${tag}`);
-    progress(`Verifying sha256 checksum (${(bundle.length / (1024 * 1024)).toFixed(1)} MB)…`);
-    const expected = checksum.toString("utf8").trim().split(/\s+/)[0] ?? "";
+    progress(`Verifying sha256 + release signature (${(bundle.length / (1024 * 1024)).toFixed(1)} MB)…`);
     const actual = createHash("sha256").update(bundle).digest("hex");
+    // The manifest carries the curated digest; the pinned/API fallback reads
+    // the release's own sha256 file. Both are checked the same way.
+    let expected: string;
+    if (manifestEntry !== null) {
+      expected = manifestEntry.sha256;
+    } else {
+      const checksum = await fetchBytes(`${updateBase()}/${tag}/cli.mjs.sha256`, `cli.mjs.sha256 for ${tag}`);
+      expected = checksum.toString("utf8").trim().split(/\s+/)[0] ?? "";
+    }
     if (expected === "" || actual !== expected) {
       throw new CliError(EXIT.domain, `checksum mismatch for ${tag} (expected ${expected || "∅"}, got ${actual}) — refusing to install`);
     }
+    // Authenticity: verify the minisign-compatible release signature against
+    // the pubkey embedded in this source. The manifest carries the signature
+    // inline; otherwise try the release's .minisign asset (absent on legacy
+    // releases → warn once and proceed on the checksum alone).
+    // NOTEES_RELEASE_PUBKEY overrides the embedded release key (tests and
+    // operators running a fork with their own signing key).
+    const releasePubkey = process.env.NOTEES_RELEASE_PUBKEY ?? RELEASE_SIGNING_PUBKEY_B64;
+    const signatureText =
+      manifestEntry?.signature ?? (await fetchSignatureIfPresent(ctx, tag));
+    if (signatureText !== null) {
+      try {
+        verifyMinisign(bundle, signatureText, releasePubkey);
+      } catch (error) {
+        if (error instanceof SignatureVerificationError) {
+          throw new CliError(EXIT.domain, `release signature verification FAILED for ${tag}: ${error.message} — refusing to install (possible forged release)`);
+        }
+        throw error;
+      }
+      progress("Release signature verified (embedded release key).");
+    } else if (ctx.opts.json !== true) {
+      ctx.io.stderr.write(`warning: no release signature for ${tag} (pre-signing release) — verified by checksum only\n`);
+    }
+    // Keep the last-good bundle beside the target so `--rollback` can restore it.
+    writeFileSync(`${target}.bak`, readFileSync(target));
     const mode = statSync(target).mode;
     writeFileSync(staged, bundle);
     chmodSync(staged, mode);
@@ -5466,7 +5560,7 @@ async function cliUpdate(ctx: CommandContext, options: { check?: boolean; to?: s
   emit(
     ctx,
     `updated notees ${CLI_VERSION} → ${to} (${tag})\n  ${target}\n`,
-    { action: "updated", from: CLI_VERSION, to, tag, path: target, backup: null, forced: options.force === true },
+    { action: "updated", from: CLI_VERSION, to, tag, path: target, backup: `${target}.bak`, forced: options.force === true },
   );
 }
 
@@ -7731,7 +7825,8 @@ function buildProgram(): Command {
     .option("--check", "report the current vs latest release and write nothing", false)
     .option("--to <tag>", "update to an exact release tag (cli-vX.Y.Z) instead of the newest")
     .option("-f, --force", "reinstall even when the running version already matches the target release (repairs a tampered install)", false)
-    .action(async (options: { check?: boolean; to?: string; force?: boolean }, command: Command) => {
+    .option("--rollback", "restore the previous bundle from the update backup (<target>.bak, written since cli-v4.7.12); the swap rotates so rolling forward again is the same command", false)
+    .action(async (options: { check?: boolean; to?: string; force?: boolean; rollback?: boolean }, command: Command) => {
       await cliUpdate(ctxOf(command), options);
     });
   config
@@ -8202,6 +8297,42 @@ function classifyError(exitCode: number, error: unknown): { type: CliErrorType; 
 }
 
 /** Parse and run argv (user-style, without node/script prefix); resolves to the process exit code. */
+/** How often a command prods the release index for the update notice. */
+const RELEASE_NOTICE_INTERVAL_MS = 24 * 3_600_000;
+
+/**
+ * Fire-and-forget update notice: when the release index names a version newer
+ * than the running one, say so ON STDERR at most once a day (a sidecar file
+ * beside the state file holds the timestamp — the state file itself is never
+ * touched). Never touches stdout, never blocks the command, never fails it:
+ * any error is swallowed. Skipped entirely under test runners.
+ */
+export async function maybeNotifyUpdate(io: CliIo): Promise<void> {
+  try {
+    if (process.env.VITEST !== undefined || process.env.NOTEES_DISABLE_UPDATE_NOTICE === "1") return;
+    const statePath = defaultStatePath();
+    const stampPath = `${statePath}.release-check`;
+    try {
+      const last = Number(readFileSync(stampPath, "utf8").trim());
+      if (Number.isFinite(last) && Date.now() - last < RELEASE_NOTICE_INTERVAL_MS) return;
+    } catch {
+      // no stamp yet — proceed
+    }
+    const index = await fetchReleaseIndex(fetch);
+    try {
+      writeFileSync(stampPath, String(Date.now()));
+    } catch {
+      // unwritable stamp — the notice just runs again next time
+    }
+    const stable = index?.components.cli.stable ?? null;
+    if (stable !== null && isVersionGreater(stable.version, CLI_VERSION)) {
+      io.stderr.write(`note: cli-v${stable.version} is available — run \`notees update\` to install it\n`);
+    }
+  } catch {
+    // advisory only
+  }
+}
+
 export async function run(argv: string[], io: CliIo = defaultIo): Promise<number> {
   const program = buildProgram();
   let wroteStdout = false;
@@ -8228,6 +8359,7 @@ export async function run(argv: string[], io: CliIo = defaultIo): Promise<number
 
   try {
     await program.parseAsync(argv, { from: "user" });
+    void maybeNotifyUpdate(trackedIo);
     return EXIT.ok;
   } catch (error) {
     if (error instanceof CommanderError) {
