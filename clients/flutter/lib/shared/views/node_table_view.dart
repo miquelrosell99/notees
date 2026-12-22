@@ -1,10 +1,18 @@
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/utils/node_icon.dart';
 import '../../data/models/node.dart';
+import '../../domain/services/table_csv.dart';
 import './_view_helpers.dart';
+import '../widgets/table_import_sheet.dart';
 import '../widgets/templated_node_title.dart';
 
 /// Table view for a collection of nodes.
@@ -98,6 +106,57 @@ class _NodeTableViewState extends State<NodeTableView> {
     }
   }
 
+  Future<void> _exportCsv() async {
+    final columns = _selectedColumns.toList();
+    final content = renderCsv(
+      ['Name', ...columns.map(propertyDisplayName)],
+      [
+        for (final node in widget.nodes)
+          [
+            node.displayName,
+            for (final key in columns)
+              formatPropertyValue(node.properties[key]),
+          ],
+      ],
+    );
+    try {
+      final directory = await getTemporaryDirectory();
+      final stamp = DateTime.now()
+          .toIso8601String()
+          .replaceAll(RegExp(r'[-:]'), '')
+          .substring(0, 13);
+      final filename = 'table-$stamp.csv';
+      final file = await File(
+        p.join(directory.path, filename),
+      ).writeAsString(content, flush: true);
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: 'text/csv')],
+          subject: 'Notees table',
+          fileNameOverrides: [filename],
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Export failed: $error')));
+      }
+    }
+  }
+
+  Future<void> _importCsv() async {
+    final file = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(label: 'CSV', extensions: ['csv']),
+      ],
+    );
+    if (file == null || !mounted) return;
+    final text = await file.readAsString();
+    if (!mounted) return;
+    await TableImportSheet.show(context, text: text);
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -187,6 +246,16 @@ class _NodeTableViewState extends State<NodeTableView> {
                 ),
               ),
               const Spacer(),
+              IconButton(
+                icon: Icon(MdiIcons.fileImportOutline),
+                tooltip: 'Import table',
+                onPressed: _importCsv,
+              ),
+              IconButton(
+                icon: Icon(MdiIcons.fileExportOutline),
+                tooltip: 'Export CSV',
+                onPressed: _exportCsv,
+              ),
               IconButton(
                 icon: Icon(MdiIcons.viewColumnOutline),
                 tooltip: 'Select columns',

@@ -1183,3 +1183,23 @@ overlay/widget behavior still needs an Android device pass.
   `captures/after-zip-export/27-export-zip{,-tablet,-wide}.png` show the
   options and manifest without settled wide-mode bars.
 - Broader import/export remains open in the parity register.
+
+## Table CSV round-trip continuation
+
+- Editable node tables now export the current visible columns as RFC-4180 CSV
+  with a UTF-8 BOM and native sharing. The import sheet previews header
+  mappings and create/update/skip counts, then applies one `import` undo batch.
+  UUID rows update; other rows create nodes with title/class/property mapping,
+  typed select/number/date/text values, and per-cell failures. XLSX and other
+  import formats remain open.
+- The codec regression covers quoting, BOM, embedded commas/quotes/CRLF, and
+  round trips. The real serverless-database regression proves dry-run zero
+  writes, then create/update with class assignment, select options, numbers,
+  date chains, text carriers, and failure reporting.
+- The strict isolated Search-table walk exports one row, imports it, reviews
+  exact 390x844, 768x1024, and 1440x900 captures, and verifies a second node
+  with `stepFailed=false`. A short-frame 19px overflow was fixed by making the
+  import sheet's outer column content-sized. Reviewed
+  `captures/after-table-csv-layout/28-table-import{,-tablet,-wide}.png` and
+  `28-table-import-report.png` show the preview and successful report without
+  settled wide-mode bars.

@@ -82,6 +82,7 @@ import 'package:notees/features/editor/widgets/property_value_cell.dart';
 import 'package:notees/features/editor/widgets/table_grid_editor.dart';
 import 'package:notees/features/editor/widgets/templates_section.dart';
 import 'package:notees/features/graph/screens/graph_screen.dart';
+import 'package:notees/features/search/screens/search_screen.dart';
 import 'package:notees/features/graph/widgets/graph_canvas.dart';
 import 'package:notees/features/home/providers/open_nodes_provider.dart';
 import 'package:notees/features/home/providers/sync_status_provider.dart';
@@ -406,6 +407,97 @@ Future<void> main() async {
       await pause('01-home', size: '390x844');
       await capture('01-home');
     });
+
+    if (env['NOTEES_AUDIT_TABLE_IMPORT_ONLY'] == '1') {
+      await step('table CSV export and import round trip', () async {
+        final previousSharePlatform = SharePlatform.instance;
+        final previousPicker = FileSelectorPlatform.instance;
+        final sharePlatform = _AuditSharePlatform();
+        SharePlatform.instance = sharePlatform;
+        final importDir = await Directory.systemTemp.createTemp(
+          'notees-table-import',
+        );
+        addTearDown(() {
+          SharePlatform.instance = previousSharePlatform;
+          FileSelectorPlatform.instance = previousPicker;
+          importDir.deleteSync(recursive: true);
+        });
+        Future<void> captureAt(String name, String size) async {
+          await pause('$name-resize', size: size);
+          await tester.pump(const Duration(milliseconds: 600));
+          await pause(name, size: size);
+          await capture(name);
+        }
+
+        GoRouter.of(shellContext(tester)).push(Routes.search);
+        await waitUntil(
+          tester,
+          () => tester.any(find.byType(SearchScreen)),
+          waitingFor: 'the Search route',
+        );
+        await tester.enterText(
+          find.byType(TextField).first,
+          'Buy oat milk',
+        );
+        await tester.pump(const Duration(milliseconds: 900));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Buy oat milk')),
+          waitingFor: 'the seeded search result',
+        );
+        await tester.tap(find.byTooltip('Change view'));
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.tap(find.text('Table'));
+        await waitUntil(
+          tester,
+          () => tester.any(find.byType(NodeTableView)),
+          waitingFor: 'the editable node table',
+        );
+        await tester.tap(find.byTooltip('Export CSV'));
+        await waitUntil(
+          tester,
+          () => sharePlatform.params.length == 1,
+          waitingFor: 'the CSV native share',
+        );
+        final shared = sharePlatform.params.single;
+        expect(shared.fileNameOverrides?.single, endsWith('.csv'));
+        final csv = await File(shared.files!.single.path).readAsString();
+        expect(csv, contains('Name'));
+        final importFile = await File(
+          '${importDir.path}/roundtrip.csv',
+        ).writeAsString(csv, flush: true);
+        FileSelectorPlatform.instance = _AuditFileSelectorPlatform([
+          importFile.path,
+        ]);
+        await tester.tap(find.byTooltip('Import table'));
+        await waitUntil(
+          tester,
+          () => tester.any(find.byKey(const ValueKey('table-import-preview'))),
+          waitingFor: 'the table import preview',
+        );
+        await captureAt('28-table-import', '390x844');
+        await captureAt('28-table-import-tablet', '768x1024');
+        await captureAt('28-table-import-wide', '1440x900');
+        await tester.tap(find.byKey(const ValueKey('table-import-apply')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.byKey(const ValueKey('table-import-report'))),
+          waitingFor: 'the table import report',
+        );
+        expect(find.textContaining('0 cell failures'), findsOneWidget);
+        await captureAt('28-table-import-report', '390x844');
+        expect(
+          await auth.syncService!.cache.searchNodes('Buy oat milk'),
+          hasLength(2),
+        );
+      });
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the table CSV round trip must complete every step',
+      );
+      return;
+    }
 
     if (env['NOTEES_AUDIT_SOURCES_ONLY'] != '1' &&
         env['NOTEES_AUDIT_OCCURRENCE_ONLY'] != '1' &&

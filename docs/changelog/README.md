@@ -18,12 +18,13 @@ Record boundaries:
 
 ## Months
 
-- [2026-12](2026-12.md) — 341 entries across 15 days
+- [2026-12](2026-12.md) — 342 entries across 15 days
 - [2026-11](2026-11.md) — 217 entries across 19 days
 - [2026-10](2026-10.md) — 689 entries across 22 days
 
 ## Latest 15 entries
 
+- 2026-12-22 — [feat(flutter): add table CSV export and dry-run import.](entries/2026-12/2026-12-22-0022-feat-flutter-table-csv-export-import.md)
 - 2026-12-22 — [feat(flutter): add Markdown ZIP bundle export.](entries/2026-12/2026-12-22-0021-feat-flutter-markdown-zip-bundle-export.md)
 - 2026-12-22 — [feat(flutter): add native PDF export and live page preview.](entries/2026-12/2026-12-22-0020-feat-flutter-native-pdf-export-preview.md)
 - 2026-12-22 — [feat(flutter): add native DOCX export.](entries/2026-12/2026-12-22-0019-feat-flutter-native-docx-export.md)
@@ -38,4 +39,3 @@ Record boundaries:
 - 2026-12-22 — [fix(sync,cli,flutter): checkpoint-refusal fallback covers pruned logs + honest prune reporting (4.7.9).](entries/2026-12/2026-12-22-0010-fix-sync-cli-flutter-checkpoint-refusal-fallback-covers-prun.md)
 - 2026-12-22 — [fix(cli): MCP stdio framing tolerance + startup beacon (4.7.8).](entries/2026-12/2026-12-22-0009-fix-cli-mcp-stdio-framing-tolerance-startup-beacon-4-7-8.md)
 - 2026-12-22 — [fix(sync,cli): checkpoint refusals fall back to full log replay on complete logs (4.7.7).](entries/2026-12/2026-12-22-0008-fix-sync-cli-checkpoint-refusals-fall-back-to-full-log-repla.md)
-- 2026-12-22 — [refactor(sync,domain,web,cli): shared-space mirroring gets a single TS owner — packages/sync.](entries/2026-12/2026-12-22-0007-refactor-sync-domain-web-cli-shared-space-mirroring-gets-a-s.md)
