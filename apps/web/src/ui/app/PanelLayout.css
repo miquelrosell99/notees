@@ -90,11 +90,14 @@
    at equal specificity, and PageView's `.nt-page-content` keeps its
    desktop `overflow-y: auto` scroller — together squeezing the content
    cell to a sliver while the side-panel cards below overlap the canvas.
-   Inside Freeform mode only, hand vertical scrolling back to the frame's
-   outer body scroller (higher specificity so source order never matters). */
+   Apply on Freeform pages and on any panelled page hosting a live embedded
+   whiteboard canvas (classed block or inline token) so stacked panels never
+   overlap a mini-canvas; higher specificity so source order never matters. */
 @media (width <= 768px) {
   .nt-page--freeform .nt-main-frame__content,
-  .nt-page--panelled.nt-page--freeform .nt-page-content {
+  .nt-page--panelled.nt-page--freeform .nt-page-content,
+  .nt-page--panelled:has(.nt-wb-embedded) .nt-main-frame__content,
+  .nt-page--panelled:has(.nt-wb-embedded) .nt-page-content {
     flex: none;
     overflow: visible;
   }
