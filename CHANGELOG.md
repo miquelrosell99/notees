@@ -19,6 +19,11 @@ All notable changes to this project are documented in this file. Add new entries
 - **feat(web): unified node viewer for whiteboard pages and lazy layout tokens.** `whiteboard`-classed pages (and legacy token-bearing pages) default to Freeform view inside the standard page viewer instead of replacing the whole card chrome with a chrome-less canvas: the nodeview top bar, view switcher, header, and panels stay available, and embedded feed entries and hover previews use the bounded scroll-priority mini-canvas. Whiteboard pages and token-less hosts no longer write a `whiteboard` token merely on open — `WhiteboardCanvas` resolves its layout token from `hostId` (optional preferred `tokenIndex`) and upserts on geometry commit.
   - Verification: `whiteboard-canvas.test.tsx` unified-viewer and embedded-feed specs, `page-layouts.test.tsx`, `page-banner.test.tsx`, and `whiteboard-toolset.test.tsx` green; `apps/web` full suite green; `docs:check` passes.
 
+### Fixed
+
+- **fix(web): narrow Freeform canvas clipping inside stacked side panels.** On viewports up to 768px, the panelled frame's base `flex: 1` rule overrode its own narrow `flex: none` override by cascade order while PageView's `.nt-page-content` kept its inner `overflow-y: auto` scroller, collapsing the content cell so stacked panel cards covered the Freeform canvas. Scoped Freeform-only overrides give `.nt-main-frame__content` and `.nt-page-content` `flex: none` and `overflow: visible` under the narrow media query so the frame's outer body is the single vertical scroller and the canvas renders uncollided. Shared `MainContentFrame` behavior for other hosts is unchanged.
+  - Verification: live Playwright verification on the rebuilt local stack at fresh 1440/768/390 viewports confirmed the layout overlap before the rule and clean full-canvas layout with no overlap after; `check-css-tokens.mjs` clean and `css-token-drift`/`css-token-values` suites green; `pnpm docs:check` passes.
+
 ## 2026-12
 
 ### Added
