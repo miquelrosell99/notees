@@ -1,0 +1,375 @@
+{
+  "url": "http://127.0.0.1:8580/00000000-0000-0000-00dd-202612190000",
+  "title": "2026-12-19 - Notees",
+  "text": "Skip to content\nTEST WORKSPACE\n2026\n2026-12\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n1\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nDay\nToday\nLocal graph\nActivity\nVersion history\nComments\n0\nNo comments.\nSaturday\nTODAY\n2026-12-19\nWeek 51\nTags:\nAdd tag\n+ Add block\nCreated\n53\nProperties\n0\nAdd property",
+  "buttons": [
+    {
+      "text": "",
+      "aria": "Hide sidebar",
+      "title": "Hide sidebar",
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none cursor-pointer no-underline min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 hover:border-outline-variant hover:text-on-surface active:bg-surface-container-high active:border-outline-variant active:text-on-surface h-button-sm text-sm gap-2 btn--icon-only p-0 relative h-icon-only-visible-sm w-icon-only-visible-sm bg-surface-container-active border-transparent text-on-surface hover:bg-surface-container-active"
+    },
+    {
+      "text": "TEST WORKSPACE",
+      "aria": null,
+      "title": null,
+      "class": "workspace-switcher__trigger"
+    },
+    {
+      "text": "",
+      "aria": "New node",
+      "title": "New (pick a class)",
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none cursor-pointer no-underline min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 bg-transparent border-transparent text-on-surface-variant hover:bg-hover-overlay hover:border-outline-variant hover:text-on-surface active:bg-surface-container-high active:border-outline-variant active:text-on-surface h-button-sm text-sm gap-2 btn--icon-only p-0 relative h-icon-only-visible-sm w-icon-only-visible-sm"
+    },
+    {
+      "text": "",
+      "aria": "Search",
+      "title": "Search (Ctrl+K)",
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none cursor-pointer no-underline min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 bg-transparent border-transparent text-on-surface-variant hover:bg-hover-overlay hover:border-outline-variant hover:text-on-surface active:bg-surface-container-high active:border-outline-variant active:text-on-surface h-button-sm text-sm gap-2 btn--icon-only p-0 relative h-icon-only-visible-sm w-icon-only-visible-sm"
+    },
+    {
+      "text": "2026",
+      "aria": null,
+      "title": null,
+      "class": "node-breadcrumb-link"
+    },
+    {
+      "text": "2026-12",
+      "aria": null,
+      "title": null,
+      "class": "node-breadcrumb-link"
+    },
+    {
+      "text": "",
+      "aria": "Back",
+      "title": "Back (Alt+←)",
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none cursor-pointer no-underline min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 bg-transparent border-transparent text-on-surface-variant hover:bg-hover-overlay hover:border-outline-variant hover:text-on-surface active:bg-surface-container-high active:border-outline-variant active:text-on-surface h-button-sm text-sm gap-2 btn--icon-only p-0 relative h-icon-only-visible-sm w-icon-only-visible-sm"
+    },
+    {
+      "text": "",
+      "aria": "Forward",
+      "title": "Forward (Alt+→)",
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none no-underline min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 bg-transparent border-transparent text-on-surface-variant hover:bg-hover-overlay hover:border-outline-variant hover:text-on-surface active:bg-surface-container-high active:border-outline-variant active:text-on-surface h-button-sm text-sm gap-2 btn--icon-only p-0 relative h-icon-only-visible-sm w-icon-only-visible-sm opacity-50 cursor-not-allowed"
+    },
+    {
+      "text": "",
+      "aria": "Focus mode",
+      "title": "Focus mode (Ctrl+Alt+F)",
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none cursor-pointer no-underline min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 bg-transparent border-transparent text-on-surface-variant hover:bg-hover-overlay hover:border-outline-variant hover:text-on-surface active:bg-surface-container-high active:border-outline-variant active:text-on-surface h-button-sm text-sm gap-2 btn--icon-only p-0 relative h-icon-only-visible-sm w-icon-only-visible-sm"
+    },
+    {
+      "text": "",
+      "aria": "Condensed mode",
+      "title": "Condensed: enter",
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none cursor-pointer no-underline min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 bg-transparent border-transparent text-on-surface-variant hover:bg-hover-overlay hover:border-outline-variant hover:text-on-surface active:bg-surface-container-high active:border-outline-variant active:text-on-surface h-button-sm text-sm gap-2 btn--icon-only p-0 relative h-icon-only-visible-sm w-icon-only-visible-sm"
+    },
+    {
+      "text": "",
+      "aria": "Switch to sections layout",
+      "title": "Switch to sections layout",
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none cursor-pointer no-underline min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 bg-transparent border-transparent text-on-surface-variant hover:bg-hover-overlay hover:border-outline-variant hover:text-on-surface active:bg-surface-container-high active:border-outline-variant active:text-on-surface h-button-sm text-sm gap-2 btn--icon-only p-0 relative h-icon-only-visible-sm w-icon-only-visible-sm"
+    },
+    {
+      "text": "",
+      "aria": "Undo update property schema",
+      "title": "Undo update property schema",
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none cursor-pointer no-underline min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 bg-transparent border-transparent text-on-surface-variant hover:bg-hover-overlay hover:border-outline-variant hover:text-on-surface active:bg-surface-container-high active:border-outline-variant active:text-on-surface h-button-sm text-sm gap-2 btn--icon-only p-0 relative h-icon-only-visible-sm w-icon-only-visible-sm"
+    },
+    {
+      "text": "",
+      "aria": "Toggle history",
+      "title": "History (Ctrl+Shift+H)",
+      "class": "ui-hover-reveal nt-topbar-undo__chevron"
+    },
+    {
+      "text": "",
+      "aria": "Redo",
+      "title": "Redo",
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none no-underline min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 bg-transparent border-transparent text-on-surface-variant hover:bg-hover-overlay hover:border-outline-variant hover:text-on-surface active:bg-surface-container-high active:border-outline-variant active:text-on-surface h-button-sm text-sm gap-2 btn--icon-only p-0 relative h-icon-only-visible-sm w-icon-only-visible-sm opacity-50 cursor-not-allowed"
+    },
+    {
+      "text": "",
+      "aria": "Toggle calendar",
+      "title": "Open calendar",
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none cursor-pointer no-underline min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 bg-transparent border-transparent text-on-surface-variant hover:bg-hover-overlay hover:border-outline-variant hover:text-on-surface active:bg-surface-container-high active:border-outline-variant active:text-on-surface h-button-sm text-sm gap-2 btn--icon-only p-0 relative h-icon-only-visible-sm w-icon-only-visible-sm"
+    },
+    {
+      "text": "",
+      "aria": "Toggle right sidebar",
+      "title": "Show right sidebar",
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none cursor-pointer no-underline min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 bg-transparent border-transparent text-on-surface-variant hover:bg-hover-overlay hover:border-outline-variant hover:text-on-surface active:bg-surface-container-high active:border-outline-variant active:text-on-surface h-button-sm text-sm gap-2 btn--icon-only p-0 relative h-icon-only-visible-sm w-icon-only-visible-sm"
+    },
+    {
+      "text": "NAVIGATION\n13",
+      "aria": null,
+      "title": null,
+      "class": "nt-side-header nt-side-header-toggle"
+    },
+    {
+      "text": "Today",
+      "aria": null,
+      "title": null,
+      "class": "nt-side-item"
+    },
+    {
+      "text": "Journal",
+      "aria": null,
+      "title": null,
+      "class": "nt-side-item"
+    },
+    {
+      "text": "Calendar",
+      "aria": null,
+      "title": null,
+      "class": "nt-side-item"
+    },
+    {
+      "text": "Inbox",
+      "aria": null,
+      "title": null,
+      "class": "nt-side-item"
+    },
+    {
+      "text": "Pages",
+      "aria": null,
+      "title": null,
+      "class": "nt-side-item"
+    },
+    {
+      "text": "Classes",
+      "aria": null,
+      "title": null,
+      "class": "nt-side-item"
+    },
+    {
+      "text": "Whiteboards",
+      "aria": null,
+      "title": null,
+      "class": "nt-side-item"
+    },
+    {
+      "text": "Tasks",
+      "aria": null,
+      "title": null,
+      "class": "nt-side-item"
+    },
+    {
+      "text": "Cards",
+      "aria": null,
+      "title": null,
+      "class": "nt-side-item"
+    },
+    {
+      "text": "Sources",
+      "aria": null,
+      "title": null,
+      "class": "nt-side-item"
+    },
+    {
+      "text": "Contacts",
+      "aria": null,
+      "title": null,
+      "class": "nt-side-item"
+    },
+    {
+      "text": "Assets",
+      "aria": null,
+      "title": null,
+      "class": "nt-side-item"
+    },
+    {
+      "text": "Graph",
+      "aria": null,
+      "title": null,
+      "class": "nt-side-item"
+    },
+    {
+      "text": "FAVORITES\n0",
+      "aria": null,
+      "title": null,
+      "class": "nt-side-header nt-side-header-toggle"
+    },
+    {
+      "text": "RECENTS\n1",
+      "aria": null,
+      "title": null,
+      "class": "nt-side-header nt-side-header-toggle"
+    },
+    {
+      "text": "2026-12-19",
+      "aria": null,
+      "title": null,
+      "class": "nt-side-item nt-side-item-active"
+    },
+    {
+      "text": "",
+      "aria": null,
+      "title": "Add to favorites",
+      "class": "nt-side-star"
+    },
+    {
+      "text": "gtk-audit\ngtk-audit@example.invalid\nSync: up to date",
+      "aria": "Account",
+      "title": "gtk-audit@example.invalid",
+      "class": "nt-profile"
+    },
+    {
+      "text": "",
+      "aria": "Settings",
+      "title": "Settings",
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none cursor-pointer no-underline min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 bg-transparent border-transparent text-on-surface-variant hover:bg-hover-overlay hover:border-outline-variant hover:text-on-surface active:bg-surface-container-high active:border-outline-variant active:text-on-surface h-button-sm text-sm gap-2 btn--icon-only p-0 relative h-icon-only-visible-sm w-icon-only-visible-sm"
+    },
+    {
+      "text": "",
+      "aria": "Hide context panel",
+      "title": "Hide context panel",
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none cursor-pointer no-underline min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 hover:border-outline-variant hover:text-on-surface active:bg-surface-container-high active:border-outline-variant active:text-on-surface h-button-sm text-sm gap-2 btn--icon-only p-0 relative h-icon-only-visible-sm w-icon-only-visible-sm bg-surface-container-active border-transparent text-on-surface hover:bg-surface-container-active"
+    },
+    {
+      "text": "Day",
+      "aria": null,
+      "title": null,
+      "class": "pill__text"
+    },
+    {
+      "text": "",
+      "aria": "Previous day",
+      "title": null,
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none cursor-pointer no-underline min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 bg-transparent border-transparent text-on-surface-variant hover:bg-hover-overlay hover:border-outline-variant hover:text-on-surface active:bg-surface-container-high active:border-outline-variant active:text-on-surface h-button-sm text-sm gap-2 btn--icon-only p-0 relative h-icon-only-visible-sm w-icon-only-visible-sm"
+    },
+    {
+      "text": "Today",
+      "aria": "Jump to today",
+      "title": "Jump to today",
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none cursor-pointer no-underline relative min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 bg-surface-container-low border-transparent text-on-surface-variant hover:bg-hover-overlay hover:text-on-surface active:bg-surface-container-high active:text-on-surface h-button-sm px-2 text-sm gap-2"
+    },
+    {
+      "text": "",
+      "aria": "Next day",
+      "title": null,
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none cursor-pointer no-underline min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 bg-transparent border-transparent text-on-surface-variant hover:bg-hover-overlay hover:border-outline-variant hover:text-on-surface active:bg-surface-container-high active:border-outline-variant active:text-on-surface h-button-sm text-sm gap-2 btn--icon-only p-0 relative h-icon-only-visible-sm w-icon-only-visible-sm"
+    },
+    {
+      "text": "",
+      "aria": "Record audio",
+      "title": "Record audio",
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none cursor-pointer no-underline min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 bg-transparent border-transparent text-on-surface-variant hover:bg-hover-overlay hover:border-outline-variant hover:text-on-surface active:bg-surface-container-high active:border-outline-variant active:text-on-surface h-button-sm text-sm gap-2 btn--icon-only p-0 relative h-icon-only-visible-sm w-icon-only-visible-sm"
+    },
+    {
+      "text": "",
+      "aria": "Outline",
+      "title": "Outline",
+      "class": "selection-button__option selection-button__option--selected"
+    },
+    {
+      "text": "",
+      "aria": "Prose",
+      "title": "Prose",
+      "class": "selection-button__option"
+    },
+    {
+      "text": "",
+      "aria": "Cards",
+      "title": "Cards",
+      "class": "selection-button__option"
+    },
+    {
+      "text": "",
+      "aria": "More views",
+      "title": "More views",
+      "class": "selection-button__overflow-toggle  "
+    },
+    {
+      "text": "",
+      "aria": "Node actions",
+      "title": "Node actions",
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none cursor-pointer no-underline min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 bg-transparent border-transparent text-on-surface-variant hover:bg-hover-overlay hover:border-outline-variant hover:text-on-surface active:bg-surface-container-high active:border-outline-variant active:text-on-surface h-button-sm text-sm gap-2 btn--icon-only p-0 relative h-icon-only-visible-sm w-icon-only-visible-sm"
+    },
+    {
+      "text": "",
+      "aria": "Hide properties panel",
+      "title": "Hide properties panel",
+      "class": "btn inline-flex items-center justify-center whitespace-nowrap rounded-button border font-sans font-medium select-none cursor-pointer no-underline min-h-touch transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&[data-expanded=true]_.btn__icon]:rotate-180 hover:border-outline-variant hover:text-on-surface active:bg-surface-container-high active:border-outline-variant active:text-on-surface h-button-sm text-sm gap-2 btn--icon-only p-0 relative h-icon-only-visible-sm w-icon-only-visible-sm bg-surface-container-active border-transparent text-on-surface hover:bg-surface-container-active"
+    },
+    {
+      "text": "Local graph",
+      "aria": null,
+      "title": null,
+      "class": "node-view-section__header"
+    },
+    {
+      "text": "Activity",
+      "aria": null,
+      "title": null,
+      "class": "node-view-section__header"
+    },
+    {
+      "text": "Version history",
+      "aria": null,
+      "title": null,
+      "class": "node-view-section__header"
+    },
+    {
+      "text": "Comments\n0",
+      "aria": null,
+      "title": null,
+      "class": "node-view-section__header"
+    },
+    {
+      "text": "",
+      "aria": "Add comment",
+      "title": "Add comment",
+      "class": "node-view-section__action"
+    },
+    {
+      "text": "",
+      "aria": "Expand banner",
+      "title": null,
+      "class": "nt-bannercard__strip"
+    },
+    {
+      "text": "Add tag",
+      "aria": null,
+      "title": null,
+      "class": "pill pill--add"
+    },
+    {
+      "text": "",
+      "aria": "Expand cover",
+      "title": "Expand cover",
+      "class": "nt-covercard__collapse"
+    },
+    {
+      "text": "+ Add block",
+      "aria": "Add block",
+      "title": null,
+      "class": "nt-ghost-row__add"
+    },
+    {
+      "text": "Created\n53",
+      "aria": null,
+      "title": null,
+      "class": "node-view-section__header"
+    },
+    {
+      "text": "Properties\n0",
+      "aria": null,
+      "title": null,
+      "class": "node-view-section__header"
+    },
+    {
+      "text": "Add property",
+      "aria": null,
+      "title": null,
+      "class": "pill pill--add"
+    },
+    {
+      "text": "",
+      "aria": "Quick add",
+      "title": "Quick add (Ctrl/Cmd+Shift+N)",
+      "class": "nt-quick-fab"
+    }
+  ],
+  "inputs": [],
+  "errors": []
+}

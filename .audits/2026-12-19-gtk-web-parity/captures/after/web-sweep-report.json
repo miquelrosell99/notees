@@ -1,0 +1,266 @@
+{
+  "errors": [],
+  "surfaces": {
+    "web-02-meeting-1440": {
+      "url": "http://127.0.0.1:8580/019c0000-0000-7000-8000-000000001002",
+      "title": "Weekly product review - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\nAdd parent\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n5\n2026-12-20\nWeekly product review\nResearch notes\nWorkspace overview\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nMeeting\nLocal graph\nActivity\nVersion history\nComments\n0\nNo comments.\nWeekly product review\nMeeting\nTags:\nAdd tag\nWe reviewed Notees desktop parity and agreed to prioritize editing reliability, keyboard flow, and honest offline states.\nRead the Notees documentation before the next review.\nVerify block editing at compact widths\nTask\nProperties\n4\nAudit properties and class management\nTask\nProperties\n4\nCreated in the GTK outliner and verified across clients.\n+ Add block\nProperties\n4\nLocation\nC\nStudio\nAgenda\nC\n+ Add text\nEvent date\nC\n2026-12-19\nRepeat\nC\nRepeat\nAdd property"
+    },
+    "web-04-tasks-1440": {
+      "url": "http://127.0.0.1:8580/tasks",
+      "title": "Tasks - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n5\n2026-12-20\nWeekly product review\nResearch notes\nWorkspace overview\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nTasks\n2\nStatus\nNew\nAll tasks\n2\nOverdue\n1\nToday\n0\nUpcoming\n1\nUnscheduled\n0\nProjects\n1\nNo project\n2\nNo tasks in this section."
+    },
+    "web-04-cards-1440": {
+      "url": "http://127.0.0.1:8580/cards",
+      "title": "Cards - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n5\n2026-12-20\nWeekly product review\nResearch notes\nWorkspace overview\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nCards\n2\nGroup\nReview\nNew\nReview 1 due\n0 fresh\n1 later\n\tName\n\tClasses\n\tCreated\n\tEdited\n\n\n\t\nWhich conflict model covers inline text?\n\t\nMemorization card\n\t\n2026-12-19\n\t\n2026-12-19\n\n\n\t\nWhat is the operation log?\n\t\nMemorization card\n\t\n2026-12-19\n\t\n2026-12-19"
+    },
+    "web-04-sources-1440": {
+      "url": "http://127.0.0.1:8580/sources",
+      "title": "Sources - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n5\n2026-12-20\nWeekly product review\nResearch notes\nWorkspace overview\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nSources\n1\nAudio recording · 0\nBook · 1\nBook section · 0\nConference · 0\nConference paper · 0\nDocument · 0\nFilm · 0\nJournal article · 0\nMagazine article · 0\nNewspaper article · 0\nPodcast · 0\nPreprint · 0\nPresentation · 0\nReport · 0\nSong · 0\nStandard · 0\nThesis · 0\nTV broadcast · 0\nTV series · 0\nVideo recording · 0\nWeb page · 0\nHidden types\nType\n\tTitle\n\tAuthors\n\tYear\n\tVenue\n\tCitekey\n\tAttachments\n\n\nBook\n\tThe Structure of Scientific Revolutions\tKuhn, Thomas S.\t1962\t\t\t"
+    },
+    "web-04-contacts-1440": {
+      "url": "http://127.0.0.1:8580/contacts",
+      "title": "Contacts - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n5\n2026-12-20\nWeekly product review\nResearch notes\nWorkspace overview\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nContacts\n1\nAda Lovelace\nPerson\nada@example.invalid\n+34 600 000 001\nEdit"
+    },
+    "web-04-assets-1440": {
+      "url": "http://127.0.0.1:8580/assets",
+      "title": "Assets - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n5\n2026-12-20\nWeekly product review\nResearch notes\nWorkspace overview\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nAssets\n0\nGroup\nNew asset\nNo assets yet\n\nPress New asset in the top bar to upload a file — it lands here classed and reusable."
+    },
+    "web-04-graph-1440": {
+      "url": "http://127.0.0.1:8580/graph",
+      "title": "Graph - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n5\n2026-12-20\nWeekly product review\nResearch notes\nWorkspace overview\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\n59 nodes · 4 edges\nColors"
+    },
+    "web-05-query-1440": {
+      "url": "http://127.0.0.1:8580/019c0000-0000-7000-8000-000000001007",
+      "title": "Workspace overview - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\nAdd parent\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n5\n2026-12-20\nWeekly product review\nResearch notes\nWorkspace overview\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nQuery\nLocal graph\nActivity\nVersion history\nComments\n0\nNo comments.\nWorkspace overview\nQuery\nDefault\nSet a query to see results.\nTags:\nAdd tag\nQuery\nDefault\nSet a query to see results.\n+ Add block\nProperties\n0\nAdd property"
+    },
+    "web-06-research-1440": {
+      "url": "http://127.0.0.1:8580/019c0000-0000-7000-8000-000000001008",
+      "title": "Research notes - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\nAdd parent\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n5\n2026-12-20\nWeekly product review\nResearch notes\nWorkspace overview\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nNote\nLocal graph\nActivity\nVersion history\nComments\n0\nNo comments.\nAdd description\nAdd aliases\nResearch notes\nTags:\nAdd tag\nA longer reading note gives us realistic wrapping, nested structure, and enough content to evaluate keyboard navigation and scrolling.\nThe interface should disappear into the work.\n+ Add block\nForward path\nProperties\n0\nAdd property"
+    },
+    "web-07-meeting-768": {
+      "url": "http://127.0.0.1:8580/019c0000-0000-7000-8000-000000001002",
+      "title": "Weekly product review - Notees",
+      "viewport": [
+        768,
+        900
+      ],
+      "documentWidth": 768,
+      "text": "Skip to content\nTEST WORKSPACE\nAdd parent\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n5\n2026-12-20\nWeekly product review\nResearch notes\nWorkspace overview\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nMeeting\nLocal graph\nActivity\nVersion history\nComments\n0\nNo comments.\nWeekly product review\nMeeting\nTags:\nAdd tag\nWe reviewed Notees desktop parity and agreed to prioritize editing reliability, keyboard flow, and honest offline states.\nRead the Notees documentation before the next review.\nVerify block editing at compact widths\nTask\nDeadline: 2026-12-20\nScheduled: 2026-12-19\nProperties\n4\nAudit properties and class management\nTask\n+ Deadline\nScheduled: 2026-12-21\nProperties\n4\nCreated in the GTK outliner and verified across clients.\n+ Add block\nProperties\n4\nLocation\nC\nStudio\nAgenda\nC\n+ Add text\nEvent date\nC\n2026-12-19\nRepeat\nC\nRepeat\nAdd property"
+    },
+    "web-08-meeting-390": {
+      "url": "http://127.0.0.1:8580/019c0000-0000-7000-8000-000000001002",
+      "title": "Weekly product review - Notees",
+      "viewport": [
+        390,
+        844
+      ],
+      "documentWidth": 390,
+      "text": "Skip to content\nTEST WORKSPACE\nAdd parent\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n5\n2026-12-20\nWeekly product review\nResearch notes\nWorkspace overview\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nMeeting\nLocal graph\nActivity\nVersion history\nComments\n0\nNo comments.\nWeekly product review\nMeeting\nTags:\nAdd tag\nWe reviewed Notees desktop parity and agreed to prioritize editing reliability, keyboard flow, and honest offline states.\nRead the Notees documentation before the next review.\nVerify block editing at compact widths\nTask\nDeadline: 2026-12-20\nScheduled: 2026-12-19\nProperties\n4\nAudit properties and class management\nTask\n+ Deadline\nScheduled: 2026-12-21\nProperties\n4\nCreated in the GTK outliner and verified across clients.\n+ Add block\nProperties\n4\nLocation\nC\nStudio\nAgenda\nC\n+ Add text\nEvent date\nC\n2026-12-19\nRepeat\nC\nRepeat\nAdd property"
+    },
+    "web-09-tasks-390": {
+      "url": "http://127.0.0.1:8580/tasks",
+      "title": "Tasks - Notees",
+      "viewport": [
+        390,
+        844
+      ],
+      "documentWidth": 390,
+      "text": "Skip to content\nTEST WORKSPACE\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n5\n2026-12-20\nWeekly product review\nResearch notes\nWorkspace overview\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nTasks\n2\nStatus\nNew\nAll tasks\n2\nOverdue\n1\nToday\n0\nUpcoming\n1\nUnscheduled\n0\nProjects\n1\nNotees desktop parity\n2\nNo tasks in this section."
+    },
+    "web-10-meeting-text200": {
+      "url": "http://127.0.0.1:8580/019c0000-0000-7000-8000-000000001002",
+      "title": "Weekly product review - Notees",
+      "viewport": [
+        390,
+        844
+      ],
+      "documentWidth": 390,
+      "text": "Skip to content\nTEST WORKSPACE\nAdd parent\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n5\n2026-12-20\nWeekly product review\nResearch notes\nWorkspace overview\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nMeeting\nLocal graph\nActivity\nVersion history\nComments\n0\nNo comments.\nWeekly product review\nMeeting\nTags:\nAdd tag\nWe reviewed Notees desktop parity and agreed to prioritize editing reliability, keyboard flow, and honest offline states.\nRead the Notees documentation before the next review.\nVerify block editing at compact widths\nTask\nDeadline: 2026-12-20\nScheduled: 2026-12-19\nProperties\n4\nAudit properties and class management\nTask\n+ Deadline\nScheduled: 2026-12-21\nProperties\n4\nCreated in the GTK outliner and verified across clients.\n+ Add block\nProperties\n4\nLocation\nC\nStudio\nAgenda\nC\n+ Add text\nEvent date\nC\n2026-12-19\nRepeat\nC\nRepeat\nAdd property"
+    },
+    "web-11-meeting-dark-1440": {
+      "url": "http://127.0.0.1:8580/019c0000-0000-7000-8000-000000001002",
+      "title": "Weekly product review - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\nAdd parent\nMeeting\nLocal graph\nActivity\nVersion history\nComments\n0\nNo comments.\nWeekly product review\nMeeting\nTags:\nAdd tag\nWe reviewed Notees desktop parity and agreed to prioritize editing reliability, keyboard flow, and honest offline states.\nRead the Notees documentation before the next review.\nVerify block editing at compact widths\nTask\nProperties\n7\nAudit properties and class management\nTask\nProperties\n7\nCreated in the GTK outliner and verified across clients.\n+ Add block\nProperties\n4\nLocation\nC\nStudio\nAgenda\nC\n+ Add text\nEvent date\nC\n2026-12-19\nRepeat\nC\nRepeat\nAdd property"
+    }
+  },
+  "unnamed": [],
+  "focus": [
+    {
+      "tag": "BUTTON",
+      "text": "Favorites0",
+      "aria": null,
+      "title": null,
+      "outline": "rgb(46, 94, 70) solid 2px",
+      "boxShadow": "none"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Recents5",
+      "aria": null,
+      "title": null,
+      "outline": "rgb(46, 94, 70) solid 2px",
+      "boxShadow": "none"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "2026-12-20",
+      "aria": null,
+      "title": null,
+      "outline": "rgb(46, 94, 70) solid 2px",
+      "boxShadow": "none"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Weekly product review",
+      "aria": null,
+      "title": null,
+      "outline": "rgb(46, 94, 70) solid 2px",
+      "boxShadow": "none"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Research notes",
+      "aria": null,
+      "title": null,
+      "outline": "rgb(46, 94, 70) solid 2px",
+      "boxShadow": "none"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Workspace overview",
+      "aria": null,
+      "title": null,
+      "outline": "rgb(46, 94, 70) solid 2px",
+      "boxShadow": "none"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "2026-12-19",
+      "aria": null,
+      "title": null,
+      "outline": "rgb(46, 94, 70) solid 2px",
+      "boxShadow": "none"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "gtk-auditgtk-audit@example.invalidSync: up to date",
+      "aria": "Account",
+      "title": "gtk-audit@example.invalid",
+      "outline": "rgb(46, 94, 70) solid 2px",
+      "boxShadow": "none"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "",
+      "aria": "Settings",
+      "title": "Settings",
+      "outline": "rgba(0, 0, 0, 0) solid 2px",
+      "boxShadow": "oklab(0.966429 -0.00370609 0.00137297) 0px 0px 0px 2px, rgb(46, 94, 70) 0px 0px 0px 4px, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "",
+      "aria": "Hide context panel",
+      "title": "Hide context panel",
+      "outline": "rgba(0, 0, 0, 0) solid 2px",
+      "boxShadow": "oklab(0.966429 -0.00370609 0.00137297) 0px 0px 0px 2px, rgb(46, 94, 70) 0px 0px 0px 4px, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    },
+    {
+      "tag": "SPAN",
+      "text": "Note",
+      "aria": null,
+      "title": null,
+      "outline": "rgb(46, 94, 70) solid 2px",
+      "boxShadow": "none"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Note",
+      "aria": null,
+      "title": null,
+      "outline": "rgb(46, 94, 70) solid 2px",
+      "boxShadow": "none"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "",
+      "aria": "Remove class Note",
+      "title": null,
+      "outline": "rgb(46, 94, 70) solid 2px",
+      "boxShadow": "none"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Add class",
+      "aria": null,
+      "title": null,
+      "outline": "oklab(0.450353 0.00155798 0.0157837) none 3px",
+      "boxShadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    }
+  ],
+  "meetingRender": {
+    "textareas": 0,
+    "contenteditables": 0,
+    "blockRows": 7,
+    "text": "Skip to content\nTEST WORKSPACE\nAdd parent\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n5\n2026-12-20\nWeekly product review\nResearch notes\nWorkspace overview\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nMeeting\nLocal graph\nActivity\nVersion history\nComments\n0\nNo comments.\nWeekly product review\nMeeting\nTags:\nAdd tag\nWe reviewed Notees desktop parity and agreed to prioritize editing reliability, keyboard flow, and honest offline states.\nRead the Notees documentation before the next review.\nVerify block editing at compact widths\nTask\nProperties\n4\nAudit properties and class management\nTask\nProperties\n4\nCreated in the GTK outliner and verified across clients.\n+ Add block\nProperties\n4\nLocation\nC\nStudio\nAgenda\nC\n+ Add text\nEvent date\nC\n2026-12-19\nRepeat\nC\nRepeat\nAdd property"
+  }
+}

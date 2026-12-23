@@ -164,7 +164,7 @@ For major refactors, trigger a CI build via `./trigger-ci-build.sh` rather than 
 ## Design System
 
 - Monochrome base layer dominates 90%+ of the UI.
-- **Theming rides the generated fleet theme** (`lib/core/theme/generated/fleet_theme.g.dart`, emitted by the `rosellramos-design-system` skill from `identity/accents.json` — regenerate, never hand-edit; `test/theme_parity_test.dart` + `test/fixtures/parity_matrix.json` pin the runtime to the CSS tokens). App-side theme code is a thin wrapper (`theme_builder.dart`); the oklab color-mix math and the component registers live in the generated runtime.
+- **Theming rides the generated fleet theme** (`lib/core/theme/generated/fleet_theme.g.dart`, emitted by the `design-system` skill from `identity/accents.json` — regenerate, never hand-edit; `test/theme_parity_test.dart` + `test/fixtures/parity_matrix.json` pin the runtime to the CSS tokens). App-side theme code is a thin wrapper (`theme_builder.dart`); the oklab color-mix math and the component registers live in the generated runtime.
 - **One seed, whole scheme** (fleet ruling 2026-12-09): the accent tints every surface in BOTH modes — dark over graphite bases, light over paper bases. The only pure black is OLED; the only no-hue experience is Monochrome. Never an accent over unrelated pinned neutrals.
 - The accent picker: Monochrome (default), Margin, Brown, Teal, Blue, and Dynamic color — five labeled swatches max, ids matching the web client's `data-accent` values. Retired picker values (white/functional/cream) migrate on read in `theme_provider.dart`.
 - Cards use `borderRadius: 20`, zero elevation, subtle outline at 10% opacity. Bottom sheets and dialogs use 28. Buttons are corner-full (the M3 ruling), inputs 12, chips 12, list tiles 16.
@@ -228,3 +228,20 @@ first for any code, wire, applier, or fixture change (pair it with
 - `flutter-app-development` — fleet design system, UI patterns (cards, lists, empty states, bottom sheets), sync chrome, full-stack Flutter + FastAPI pipeline, audit checklists, signing, AAB, Play Console
 - `security-hardening` — token storage, HTTPS, input validation
 - `accessibility-primer` — touch targets, focus, labels
+
+<!-- fleet-workflow:start -->
+## Fleet application workflow
+
+- Start by invoking `using-superpowers`; use relevant installed process skills, including Superpowers when available. For any coding, app, CI, release, refactor, or repo-work request also invoke `app-development`, which owns app-specific orchestration.
+- Build from a lightweight outcome/assumptions/acceptance/slice contract and proceed through routine choices without approval gates. Use `prd-writer` only when a PRD itself is requested.
+- For an existing-project audit or realignment, follow `app-development/references/realignment.md`: assess actual code, live UI, this file, architecture, component reuse, tests, docs, and operations before making incremental changes.
+- For any UI work invoke `design-system`. Before creating a component, search `design-system/components/catalog.md` plus this project's primitive and feature inventories; reuse, compose, or extend a canonical component and register every genuinely new primitive. Keep UI style, accent, and light/dark/OLED mode independent.
+- Preserve concurrent working-tree changes, use the project's real verification gates, and exercise the original scenario before claiming completion.
+- After verified non-trivial debugging or discovery, invoke `self-learning`. Store project-only knowledge in this file or project skills and reusable knowledge in the owning user skill; include the passing check, failure pattern, and ruled-out dead end. Never store secrets or transient task logs.
+- Learning updates to `AGENTS.md` and skill files may be committed and pushed automatically with a Conventional Commit after validation, using explicit paths only. Do not include any pre-existing or unrelated change; if the target is dirty, has no upstream, or validation fails, leave it local and report why.
+- Keep this root file current with project architecture, structure, commands, required skills, component inventories, docs/changelog, Git safety, and operations. Run `app-development/scripts/audit_project_agents.py --write` after relevant structural changes and initialize new projects with `--init-missing`.
+<!-- fleet-workflow:end -->
+
+## Project structure
+
+Top-level implementation directories currently present: `android/`, `assets/`, `brand/`, `docs/`, `identity/`, `integration_test/`, `ios/`, `lib/`, `linux/`, `macos/`, `packaging/`, `scripts/`, `test/`, `web/`, `windows/`. Update this ownership map when boundaries change.

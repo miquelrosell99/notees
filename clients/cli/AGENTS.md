@@ -172,3 +172,20 @@ operations.)
   A change without its `CHANGELOG.md` entry + doc updates is not done.
 - **Docs are part of the change**: any behavior, command, or flag change
   updates README.md (and the help text) in the same pass.
+
+<!-- fleet-workflow:start -->
+## Fleet application workflow
+
+- Start by invoking `using-superpowers`; use relevant installed process skills, including Superpowers when available. For any coding, app, CI, release, refactor, or repo-work request also invoke `app-development`, which owns app-specific orchestration.
+- Build from a lightweight outcome/assumptions/acceptance/slice contract and proceed through routine choices without approval gates. Use `prd-writer` only when a PRD itself is requested.
+- For an existing-project audit or realignment, follow `app-development/references/realignment.md`: assess actual code, live UI, this file, architecture, component reuse, tests, docs, and operations before making incremental changes.
+- For any UI work invoke `design-system`. Before creating a component, search `design-system/components/catalog.md` plus this project's primitive and feature inventories; reuse, compose, or extend a canonical component and register every genuinely new primitive. Keep UI style, accent, and light/dark/OLED mode independent.
+- Preserve concurrent working-tree changes, use the project's real verification gates, and exercise the original scenario before claiming completion.
+- After verified non-trivial debugging or discovery, invoke `self-learning`. Store project-only knowledge in this file or project skills and reusable knowledge in the owning user skill; include the passing check, failure pattern, and ruled-out dead end. Never store secrets or transient task logs.
+- Learning updates to `AGENTS.md` and skill files may be committed and pushed automatically with a Conventional Commit after validation, using explicit paths only. Do not include any pre-existing or unrelated change; if the target is dirty, has no upstream, or validation fails, leave it local and report why.
+- Keep this root file current with project architecture, structure, commands, required skills, component inventories, docs/changelog, Git safety, and operations. Run `app-development/scripts/audit_project_agents.py --write` after relevant structural changes and initialize new projects with `--init-missing`.
+<!-- fleet-workflow:end -->
+
+## Architecture and technology stack
+
+Detected from project manifests: Node/TypeScript. Existing project-specific architecture and domain rules elsewhere in this file remain authoritative.

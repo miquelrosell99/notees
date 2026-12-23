@@ -1,0 +1,266 @@
+{
+  "errors": [],
+  "surfaces": {
+    "web-02-meeting-1440": {
+      "url": "http://127.0.0.1:8580/00000000-0000-0000-00dd-202612190000",
+      "title": "2026-12-19 - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\n2026\n2026-12\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n2\nResearch notes\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nDay\nToday\nLocal graph\nActivity\nVersion history\nComments\n0\nNo comments.\nSaturday\nTODAY\n2026-12-19\nWeek 51\nTags:\nAdd tag\n+ Add block\nTasks\n1\nDated\n2\nCreated\n62\nBacklinks\nBacklinks\n3\nWeekly product review\nMeeting\nProperties\n4\nWe reviewed Notees desktop parity and agreed to prioritize editing reliability, keyboard flow, and honest offline states.\nRead the Notees documentation before the next review.\nVerify block editing at compact widths\nTask\nDeadline: 2026-12-20\nScheduled: 2026-12-19\nProperties\n4\nAudit properties and class management\nTask\n+ Deadline\nScheduled: 2026-12-21\nProperties\n4\nWhat is the operation log?\nMemorization card\nProperties\n6\nThe immutable, end-to-end encrypted sequence of operations from which every local projection is derived.\nWeekly product review\n1\nVerify block editing at compact widths\nTask\nDeadline: 2026-12-20\nScheduled: 2026-12-19\nProperties\n4\nProperties\n0\nAdd property"
+    },
+    "web-04-tasks-1440": {
+      "url": "http://127.0.0.1:8580/tasks",
+      "title": "Tasks - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n2\nResearch notes\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nTasks\n2\nStatus\nNew\nAll tasks\n2\nOverdue\n0\nToday\n1\nUpcoming\n1\nUnscheduled\n0\nProjects\n1\nNotees desktop parity\n2\nDoing\n1\nWeekly product review\nVerify block editing at compact widths\nTask\nDeadline: 2026-12-20\nScheduled: 2026-12-19"
+    },
+    "web-04-cards-1440": {
+      "url": "http://127.0.0.1:8580/cards",
+      "title": "Cards - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n2\nResearch notes\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nCards\n2\nGroup\nReview\nNew\nReview 1 due\n0 fresh\n1 later\n\tName\n\tClasses\n\tCreated\n\tEdited\n\n\n\t\nWhich conflict model covers inline text?\n\t\nMemorization card\n\t\n2026-12-19\n\t\n2026-12-19\n\n\n\t\nWhat is the operation log?\n\t\nMemorization card\n\t\n2026-12-19\n\t\n2026-12-19"
+    },
+    "web-04-sources-1440": {
+      "url": "http://127.0.0.1:8580/sources",
+      "title": "Sources - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n2\nResearch notes\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nSources\n1\nAudio recording · 0\nBook · 1\nBook section · 0\nConference · 0\nConference paper · 0\nDocument · 0\nFilm · 0\nJournal article · 0\nMagazine article · 0\nNewspaper article · 0\nPodcast · 0\nPreprint · 0\nPresentation · 0\nReport · 0\nSong · 0\nStandard · 0\nThesis · 0\nTV broadcast · 0\nTV series · 0\nVideo recording · 0\nWeb page · 0\nHidden types\nType\n\tTitle\n\tAuthors\n\tYear\n\tVenue\n\tCitekey\n\tAttachments\n\n\nBook\n\tThe Structure of Scientific Revolutions\tKuhn, Thomas S.\t1962\t\t\t"
+    },
+    "web-04-contacts-1440": {
+      "url": "http://127.0.0.1:8580/contacts",
+      "title": "Contacts - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n2\nResearch notes\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nContacts\n1\nAda Lovelace\nPerson\nada@example.invalid\n+34 600 000 001\nEdit"
+    },
+    "web-04-assets-1440": {
+      "url": "http://127.0.0.1:8580/assets",
+      "title": "Assets - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n2\nResearch notes\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nAssets\n0\nGroup\nNew asset\nNo assets yet\n\nPress New asset in the top bar to upload a file — it lands here classed and reusable."
+    },
+    "web-04-graph-1440": {
+      "url": "http://127.0.0.1:8580/graph",
+      "title": "Graph - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n2\nResearch notes\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\n58 nodes · 4 edges\nColors"
+    },
+    "web-05-query-1440": {
+      "url": "http://127.0.0.1:8580/graph",
+      "title": "Workspace overview - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\nAdd parent\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n2\nResearch notes\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nAdd class\nLocal graph\nActivity\nVersion history\nComments\n0\nNo comments.\nAdd icon\nAdd description\nAdd aliases\nWorkspace overview\nTags:\nAdd tag\n+ Add block\nUnlinked mentions\nForward path\nProperties\n0\nAdd property"
+    },
+    "web-06-research-1440": {
+      "url": "http://127.0.0.1:8580/019c0000-0000-7000-8000-000000001008",
+      "title": "Research notes - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\nAdd parent\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n2\nResearch notes\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nNote\nLocal graph\nActivity\nVersion history\nComments\n0\nNo comments.\nAdd description\nAdd aliases\nResearch notes\nTags:\nAdd tag\nA longer reading note gives us realistic wrapping, nested structure, and enough content to evaluate keyboard navigation and scrolling.\nThe interface should disappear into the work.\n+ Add block\nForward path\nProperties\n0\nAdd property"
+    },
+    "web-07-meeting-768": {
+      "url": "http://127.0.0.1:8580/01a29061-0e6c-734b-8a1b-40c93e8011d9",
+      "title": "Weekly product review - Notees",
+      "viewport": [
+        768,
+        900
+      ],
+      "documentWidth": 768,
+      "text": "Skip to content\nTEST WORKSPACE\nAdd parent\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n3\nWeekly product review\nResearch notes\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nAdd class\nLocal graph\nActivity\nVersion history\nComments\n0\nNo comments.\nAdd icon\nAdd description\nAdd aliases\nWeekly product review\nTags:\nAdd tag\n+ Add block\nUnlinked mentions\nForward path\nProperties\n0\nAdd property"
+    },
+    "web-08-meeting-390": {
+      "url": "http://127.0.0.1:8580/01a29061-0e6c-734b-8a1b-40c93e8011d9",
+      "title": "Weekly product review - Notees",
+      "viewport": [
+        390,
+        844
+      ],
+      "documentWidth": 390,
+      "text": "Skip to content\nTEST WORKSPACE\nAdd parent\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n3\nWeekly product review\nResearch notes\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nAdd class\nLocal graph\nActivity\nVersion history\nComments\n0\nNo comments.\nAdd icon\nAdd description\nAdd aliases\nWeekly product review\nTags:\nAdd tag\n+ Add block\nUnlinked mentions\nForward path\nProperties\n0\nAdd property"
+    },
+    "web-09-tasks-390": {
+      "url": "http://127.0.0.1:8580/tasks",
+      "title": "Tasks - Notees",
+      "viewport": [
+        390,
+        844
+      ],
+      "documentWidth": 390,
+      "text": "Skip to content\nTEST WORKSPACE\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n3\nWeekly product review\nResearch notes\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nTasks\n2\nStatus\nNew\nAll tasks\n2\nOverdue\n0\nToday\n1\nUpcoming\n1\nUnscheduled\n0\nProjects\n1\nNotees desktop parity\n2\nDoing\n1\nWeekly product review\nVerify block editing at compact widths\nTask\nDeadline: 2026-12-20\nScheduled: 2026-12-19"
+    },
+    "web-10-meeting-text200": {
+      "url": "http://127.0.0.1:8580/01a29061-0e6c-734b-8a1b-40c93e8011d9",
+      "title": "Weekly product review - Notees",
+      "viewport": [
+        390,
+        844
+      ],
+      "documentWidth": 390,
+      "text": "Skip to content\nTEST WORKSPACE\nAdd parent\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n3\nWeekly product review\nResearch notes\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nAdd class\nLocal graph\nActivity\nVersion history\nComments\n0\nNo comments.\nAdd icon\nAdd description\nAdd aliases\nWeekly product review\nTags:\nAdd tag\n+ Add block\nUnlinked mentions\nForward path\nProperties\n0\nAdd property"
+    },
+    "web-11-meeting-dark-1440": {
+      "url": "http://127.0.0.1:8580/01a29061-0e6c-734b-8a1b-40c93e8011d9",
+      "title": "Weekly product review - Notees",
+      "viewport": [
+        1440,
+        960
+      ],
+      "documentWidth": 1440,
+      "text": "Skip to content\nTEST WORKSPACE\nAdd parent\nAdd class\nLocal graph\nActivity\nVersion history\nComments\n0\nNo comments.\nAdd icon\nAdd description\nAdd aliases\nWeekly product review\nTags:\nAdd tag\n+ Add block\nUnlinked mentions\nForward path\nProperties\n0\nAdd property"
+    }
+  },
+  "unnamed": [],
+  "focus": [
+    {
+      "tag": "BODY",
+      "text": "Skip to contentTEST WORKSPACEAdd parentNavigation13TodayJournalCalendarInboxPage",
+      "aria": null,
+      "title": null,
+      "outline": "oklab(0.235888 0.00475495 0.0165003) none 3px",
+      "boxShadow": "none"
+    },
+    {
+      "tag": "A",
+      "text": "Skip to content",
+      "aria": null,
+      "title": null,
+      "outline": "rgb(255, 255, 255) solid 2px",
+      "boxShadow": "none"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "",
+      "aria": "Hide sidebar",
+      "title": "Hide sidebar",
+      "outline": "rgba(0, 0, 0, 0) solid 2px",
+      "boxShadow": "oklab(0.966429 -0.00370609 0.00137297) 0px 0px 0px 2px, rgb(46, 94, 70) 0px 0px 0px 4px, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "TEST WORKSPACE",
+      "aria": null,
+      "title": null,
+      "outline": "rgb(46, 94, 70) solid 2px",
+      "boxShadow": "none"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "",
+      "aria": "New node",
+      "title": "New (pick a class)",
+      "outline": "rgba(0, 0, 0, 0) solid 2px",
+      "boxShadow": "oklab(0.966429 -0.00370609 0.00137297) 0px 0px 0px 2px, rgb(46, 94, 70) 0px 0px 0px 4px, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "",
+      "aria": "Search",
+      "title": "Search (Ctrl+K)",
+      "outline": "rgba(0, 0, 0, 0) solid 2px",
+      "boxShadow": "oklab(0.966429 -0.00370609 0.00137297) 0px 0px 0px 2px, rgb(46, 94, 70) 0px 0px 0px 4px, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Add parent",
+      "aria": null,
+      "title": null,
+      "outline": "oklab(0.450353 0.00155798 0.0157837) none 3px",
+      "boxShadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "",
+      "aria": "Back",
+      "title": "Back (Alt+←)",
+      "outline": "rgba(0, 0, 0, 0) solid 2px",
+      "boxShadow": "oklab(0.966429 -0.00370609 0.00137297) 0px 0px 0px 2px, rgb(46, 94, 70) 0px 0px 0px 4px, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "",
+      "aria": "Focus mode",
+      "title": "Focus mode (Ctrl+Alt+F)",
+      "outline": "rgba(0, 0, 0, 0) solid 2px",
+      "boxShadow": "oklab(0.966429 -0.00370609 0.00137297) 0px 0px 0px 2px, rgb(46, 94, 70) 0px 0px 0px 4px, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "",
+      "aria": "Condensed mode",
+      "title": "Condensed: enter",
+      "outline": "rgba(0, 0, 0, 0) solid 2px",
+      "boxShadow": "oklab(0.966429 -0.00370609 0.00137297) 0px 0px 0px 2px, rgb(46, 94, 70) 0px 0px 0px 4px, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "",
+      "aria": "Switch to sections layout",
+      "title": "Switch to sections layout",
+      "outline": "rgba(0, 0, 0, 0) solid 2px",
+      "boxShadow": "oklab(0.966429 -0.00370609 0.00137297) 0px 0px 0px 2px, rgb(46, 94, 70) 0px 0px 0px 4px, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "",
+      "aria": "Undo create",
+      "title": "Undo create",
+      "outline": "rgba(0, 0, 0, 0) solid 2px",
+      "boxShadow": "oklab(0.966429 -0.00370609 0.00137297) 0px 0px 0px 2px, rgb(46, 94, 70) 0px 0px 0px 4px, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "",
+      "aria": "Toggle history",
+      "title": "History (Ctrl+Shift+H)",
+      "outline": "rgb(46, 94, 70) solid 2px",
+      "boxShadow": "none"
+    },
+    {
+      "tag": "BUTTON",
+      "text": "",
+      "aria": "Toggle calendar",
+      "title": "Open calendar",
+      "outline": "rgba(0, 0, 0, 0) solid 2px",
+      "boxShadow": "oklab(0.966429 -0.00370609 0.00137297) 0px 0px 0px 2px, rgb(46, 94, 70) 0px 0px 0px 4px, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    }
+  ],
+  "meetingRender": {
+    "textareas": 0,
+    "contenteditables": 0,
+    "blockRows": 8,
+    "text": "Skip to content\nTEST WORKSPACE\n2026\n2026-12\nNAVIGATION\n13\nToday\nJournal\nCalendar\nInbox\nPages\nClasses\nWhiteboards\nTasks\nCards\nSources\nContacts\nAssets\nGraph\nFAVORITES\n0\nNo favorites yet\nRECENTS\n2\nResearch notes\n2026-12-19\ngtk-audit\ngtk-audit@example.invalid\nSync: up to date\nDay\nToday\nLocal graph\nActivity\nVersion history\nComments\n0\nNo comments.\nSaturday\nTODAY\n2026-12-19\nWeek 51\nTags:\nAdd tag\n+ Add block\nTasks\n1\nDated\n2\nCreated\n62\nBacklinks\nBacklinks\n3\nWeekly product review\nMeeting\nProperties\n4\nWe reviewed Notees desktop parity and agreed to prioritize editing reliability, keyboard flow, and honest offline states.\nRead the Notees documentation before the next review.\nVerify block editing at compact widths\nTask\nDeadline: 2026-12-20\nScheduled: 2026-12-19\nProperties\n4\nAudit properties and class management\nTask\n+ Deadline\nScheduled: 2026-12-21\nProperties\n4\nWhat is the operation log?\nMemorization card\nProperties\n6\nThe immutable, end-to-end encrypted sequence of operations from which every local projection is derived.\nWeekly product review\n1\nVerify block editing at compact widths\nTask\nDeadline: 2026-12-20\nScheduled: 2026-12-19\nProperties\n4\nProperties\n0\nAdd property"
+  }
+}
