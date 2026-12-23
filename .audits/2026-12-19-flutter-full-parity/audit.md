@@ -127,7 +127,7 @@ overlay/widget behavior still needs an Android device pass.
 | displayTemplate/citekeys | Resolved reference chrome | Shipped — list/card/table/search/picker/breadcrumb, effective properties, dual-key placeholders, deterministic collisions, offline fallbacks | Resolved in this branch |
 | Query nodes | Hosted tabs + builder + views/export | Native tabs + live preview/export | Shipped |
 | Collections | Outline/cards/table/board/calendar | Native list/card/table/kanban/calendar | Present |
-| Pivot/Gantt/local graph | Secondary collection modes | Workspace graph only | Open |
+| Pivot/Gantt/local graph | Secondary collection modes | Native two-axis Pivot and start/end Gantt plus workspace graph | Pivot/Gantt shipped in this branch |
 | Sort/group/rank | Multi-sort/group-by/ranked board | Multi-level sorting, generic date-zoomed group-by, ranked board ordering/moves, synced column reorder, and non-blocking WIP limits shipped | Resolved in this branch |
 | Tasks | Buckets/projects/recurrence | Buckets/create/edit/reminders plus canonical RR5 Repeat editing, scoped occurrence moves/deletes, and occurrence-based reminders | Recurrence and day-context move/deletion shipped; advanced calendar remains |
 | Journal/calendar | Feed + day/week/month/year/agenda | Continuous journal + month picker + native 14-day Agenda + deep-linked day/week/month/year occurrence calendar | Occurrence browsing shipped; hourly time-grid creation/drag interactions open |
@@ -1281,3 +1281,26 @@ overlay/widget behavior still needs an Android device pass.
   then Week, Day, and Year with `stepFailed=false`. Reviewed
   `captures/after-calendar-surfaces-polish/32-calendar-{month,week,day,year}.png`
   show the real meeting without clipped chrome or occurrence duplication.
+## Advanced collection views continuation
+
+- Native Pivot and Gantt join the shared collection view switcher. Pivot groups
+  effective values on two axes with class/role/membership/property dimensions,
+  count/sum/average measures, and the 20-distinct Other bucket. Gantt resolves
+  start/end dates over effective properties, draws a padded month axis and today
+  line, and opens nodes from bars, names, and the Unscheduled lane.
+- Search metadata merges available class/task schemas with the schema-table and
+  effective reads, so system date properties remain available even when their
+  standalone schema rows are absent. A generation guard prevents stale search
+  reads from replacing current metadata. Gantt requires a non-null datetime
+  value, and timeline positions use calendar-day ordinals across DST changes.
+- Seven model and five widget regressions cover grouping, measures, defaults,
+  overflow buckets, availability, DST, range dates, node opening, advanced-axis
+  dispatch, and the short-screen view sheet. `flutter analyze` is clean; the
+  full 1,980-test Flutter suite and complete repository landing gate are green.
+- The strict real walk creates disposable timeline tasks, drives the actual
+  view/picker controls at 390x844, 768x1024, and 1440x900, opens a Gantt node,
+  and finishes with `stepFailed=false`. Reviewed
+  `captures/advanced-collections/09p1-pivot{,-tablet,-desktop}.png` and
+  `09p2-gantt{,-tablet,-desktop}.png` show full-width Pivot grids, compact
+  Gantt controls/bars, and no wide-mode bars. The short mode sheet now scrolls
+  rather than overflowing, and the compact timeline keeps current bars in view.

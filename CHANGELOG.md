@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file. Add new entries
 
 ## [Unreleased]
 
+### Added
+
+- **feat(flutter): add Pivot and Gantt collection views.** Collections now offer two-axis effective-property Pivot grids with class/role/membership/property dimensions and count/sum/average measures, plus responsive Gantt timelines with start/end pickers, month ticks, colored bars, node opening, and an Unscheduled lane. Search merges available class/task schemas with effective metadata and rejects stale async reads; Gantt requires a valued datetime and uses DST-safe calendar-day positions. The expanded view sheet scrolls on short screens.
+  - Verification: full monorepo build, typecheck, docs checks, gate self-tests, and workspace tests green; `flutter analyze` clean; full `flutter test` green (1,980 tests, including 12 advanced-view regressions); strict real Pivot/Gantt walk with reviewed 390x844, 768x1024, and 1440x900 captures and `stepFailed=false`.
+
 ### Changed
 
 - **docs(changelog): switch to Keep a Changelog in root `CHANGELOG.md` and summarize fragments.** Retired the per-change fragment system (`docs/changelog/entries/`, generated monthly pages/index, `pnpm changelog:build`, and fragment-sync CI step); historical fragments were condensed into `## YYYY-MM` monthly summary sections below (full original detail remains in git history at pre-fold commit `7652c0808`), with no separate `.archive` files. New entries are written under `## [Unreleased]` in `Added`/`Changed`/`Deprecated`/`Removed`/`Fixed`/`Security` groups and promoted to `## [X.Y.Z] - YYYY-MM-DD` on core `v*` release commits; separately tagged clients keep their `clients/<name>/CHANGELOG.md` version files. `scripts/gates/check-changelog.mjs` is now a Keep a Changelog format gate inside `pnpm docs:check` and CI `docs-and-changelog`.

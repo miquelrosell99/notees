@@ -2,13 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 
 /// Available ways to display a collection of nodes in the mobile app.
-enum NodeViewMode {
-  list,
-  card,
-  table,
-  kanban,
-  calendar,
-}
+enum NodeViewMode { list, card, table, kanban, calendar, pivot, gantt }
 
 extension NodeViewModeExt on NodeViewMode {
   String get label {
@@ -18,6 +12,8 @@ extension NodeViewModeExt on NodeViewMode {
       NodeViewMode.table => 'Table',
       NodeViewMode.kanban => 'Kanban',
       NodeViewMode.calendar => 'Calendar',
+      NodeViewMode.pivot => 'Pivot',
+      NodeViewMode.gantt => 'Gantt',
     };
   }
 
@@ -28,6 +24,8 @@ extension NodeViewModeExt on NodeViewMode {
       NodeViewMode.table => MdiIcons.tableRow,
       NodeViewMode.kanban => MdiIcons.viewDashboardVariant,
       NodeViewMode.calendar => MdiIcons.calendarMonth,
+      NodeViewMode.pivot => MdiIcons.tablePivot,
+      NodeViewMode.gantt => MdiIcons.chartGantt,
     };
   }
 }

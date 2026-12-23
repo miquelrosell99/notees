@@ -92,6 +92,8 @@ import 'package:notees/features/sources/screens/sources_screen.dart';
 import 'package:notees/features/shares/widgets/shares_bottom_sheet.dart';
 import 'package:notees/shared/views/collection_grouped_view.dart';
 import 'package:notees/shared/views/node_list_view.dart';
+import 'package:notees/shared/views/node_gantt_view.dart';
+import 'package:notees/shared/views/node_pivot_view.dart';
 import 'package:notees/shared/views/node_table_view.dart';
 import 'package:notees/shared/widgets/skeletons.dart';
 import 'package:notees/shared/widgets/sync_status.dart';
@@ -464,9 +466,8 @@ Future<void> main() async {
           importDir.deleteSync(recursive: true);
         });
         const importedId = '01a29e00-0000-7000-8000-0000000000aa';
-        final importFile = await File(
-          '${importDir.path}/audit.md',
-        ).writeAsString(
+        final importFile = await File('${importDir.path}/audit.md')
+            .writeAsString(
           '---\n'
           'title: Markdown import audit\n'
           'uuid: $importedId\n'
@@ -511,7 +512,8 @@ Future<void> main() async {
         await tester.tap(find.byKey(const ValueKey('markdown-import-apply')));
         await waitUntil(
           tester,
-          () => tester.any(find.byKey(const ValueKey('markdown-import-report'))),
+          () =>
+              tester.any(find.byKey(const ValueKey('markdown-import-report'))),
           waitingFor: 'the Markdown import report',
         );
         expect(find.textContaining('1 values were skipped'), findsOneWidget);
@@ -565,10 +567,7 @@ Future<void> main() async {
           () => tester.any(find.byType(SearchScreen)),
           waitingFor: 'the Search route',
         );
-        await tester.enterText(
-          find.byType(TextField).first,
-          'Buy oat milk',
-        );
+        await tester.enterText(find.byType(TextField).first, 'Buy oat milk');
         await tester.pump(const Duration(milliseconds: 900));
         await waitUntil(
           tester,
@@ -631,9 +630,7 @@ Future<void> main() async {
         );
         final sharedExcel = sharePlatform.params[1];
         expect(sharedExcel.fileNameOverrides?.single, endsWith('.xlsx'));
-        final xlsx = await File(
-          sharedExcel.files!.single.path,
-        ).readAsBytes();
+        final xlsx = await File(sharedExcel.files!.single.path).readAsBytes();
         final matrix = parseXlsxTable(xlsx);
         expect(matrix.first.first, 'uuid');
         expect(matrix.first, contains('Name'));
@@ -651,7 +648,10 @@ Future<void> main() async {
           () => tester.any(find.byKey(const ValueKey('table-import-preview'))),
           waitingFor: 'the XLSX import preview',
         );
-        expect(find.textContaining('will update existing nodes'), findsOneWidget);
+        expect(
+          find.textContaining('will update existing nodes'),
+          findsOneWidget,
+        );
         await captureAt('29-table-xlsx-import', '390x844');
         await captureAt('29-table-xlsx-import-tablet', '768x1024');
         await captureAt('29-table-xlsx-import-wide', '1440x900');
@@ -678,6 +678,7 @@ Future<void> main() async {
 
     if (env['NOTEES_AUDIT_SOURCES_ONLY'] != '1' &&
         env['NOTEES_AUDIT_OCCURRENCE_ONLY'] != '1' &&
+        env['NOTEES_AUDIT_ADVANCED_ONLY'] != '1' &&
         env['NOTEES_AUDIT_PRESENCE_ONLY'] != '1' &&
         env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] != '1' &&
         env['NOTEES_AUDIT_LIVE_ONLY'] != '1' &&
@@ -857,6 +858,7 @@ Future<void> main() async {
 
     if (env['NOTEES_AUDIT_SOURCES_ONLY'] != '1' &&
         env['NOTEES_AUDIT_OCCURRENCE_ONLY'] != '1' &&
+        env['NOTEES_AUDIT_ADVANCED_ONLY'] != '1' &&
         env['NOTEES_AUDIT_PRESENCE_ONLY'] != '1' &&
         env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] != '1' &&
         env['NOTEES_AUDIT_LIVE_ONLY'] != '1' &&
@@ -1051,6 +1053,7 @@ Future<void> main() async {
     await step('Sources hub', () async {
       if (serverMode ||
           env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_ADVANCED_ONLY'] == '1' ||
           env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1' ||
           env['NOTEES_AUDIT_LIVE_ONLY'] == '1' ||
@@ -1918,6 +1921,7 @@ Future<void> main() async {
     await step('Assets hub', () async {
       if (serverMode ||
           env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_ADVANCED_ONLY'] == '1' ||
           env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1' ||
           env['NOTEES_AUDIT_LIVE_ONLY'] == '1' ||
@@ -2262,17 +2266,15 @@ Future<void> main() async {
           final manifestFile = zipArchive.firstWhere(
             (file) => file.name == 'notees-manifest.json',
           );
-          final manifest = jsonDecode(
-            utf8.decode(manifestFile.content as List<int>),
-          ) as Map<String, dynamic>;
-          final previewManifest = jsonDecode(zipPreview) as Map<String, dynamic>;
+          final manifest =
+              jsonDecode(utf8.decode(manifestFile.content as List<int>))
+                  as Map<String, dynamic>;
+          final previewManifest =
+              jsonDecode(zipPreview) as Map<String, dynamic>;
           expect(manifest['nodes'], previewManifest['nodes']);
           expect(manifest['format'], 'notees-markdown');
           expect(manifest['version'], 2);
-          expect(
-            zipArchive.any((file) => file.name.endsWith('.md')),
-            isTrue,
-          );
+          expect(zipArchive.any((file) => file.name.endsWith('.md')), isTrue);
           await Scrollable.ensureVisible(
             tester.element(find.byKey(const ValueKey('export-format'))),
             alignment: 0.1,
@@ -2292,7 +2294,10 @@ Future<void> main() async {
           await captureAt('27-export-pdf', '390x844');
           await captureAt('27-export-pdf-tablet', '768x1024');
           await captureAt('27-export-pdf-wide', '1440x900');
-          expect(find.byKey(const ValueKey('export-pdf-preview')), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('export-pdf-preview')),
+            findsOneWidget,
+          );
           expect(find.text('Copy'), findsNothing);
           await Scrollable.ensureVisible(
             tester.element(find.byKey(const ValueKey('export-share'))),
@@ -2431,7 +2436,8 @@ Future<void> main() async {
             sharedJson.files!.single.path,
           ).readAsString();
           final archive = jsonDecode(archiveBytes) as Map<String, dynamic>;
-          final previewArchive = jsonDecode(jsonPreview) as Map<String, dynamic>;
+          final previewArchive =
+              jsonDecode(jsonPreview) as Map<String, dynamic>;
           expect(archive['nodes'], previewArchive['nodes']);
           expect(archive['generatedAt'], isA<String>());
           expect(archive['format'], 'notees-json-archive');
@@ -3055,12 +3061,11 @@ Future<void> main() async {
           tester.element(find.byKey(const ValueKey('share-confirm-action'))),
         );
         await tester.tap(find.byKey(const ValueKey('share-confirm-action')));
-        await waitUntil(
-          tester,
-          () => revoked,
-          waitingFor: 'the revoked share',
+        await waitUntil(tester, () => revoked, waitingFor: 'the revoked share');
+        expect(
+          find.byKey(const ValueKey('unified-share-link-1')),
+          findsNothing,
         );
-        expect(find.byKey(const ValueKey('unified-share-link-1')), findsNothing);
       });
       expect(
         stepFailed,
@@ -3440,6 +3445,7 @@ Future<void> main() async {
     await step('RR5 repeat editor', () async {
       if (serverMode ||
           env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_ADVANCED_ONLY'] == '1' ||
           env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1' ||
           env['NOTEES_AUDIT_LIVE_ONLY'] == '1' ||
@@ -3598,7 +3604,7 @@ Future<void> main() async {
     });
 
     await step('occurrence deletion scopes', () async {
-      if (serverMode) return;
+      if (serverMode || env['NOTEES_AUDIT_ADVANCED_ONLY'] == '1') return;
       final repo = NodeRepository(
         dio: auth.dio!,
         syncService: auth.syncService,
@@ -3705,7 +3711,7 @@ Future<void> main() async {
     });
 
     await step('occurrence move scopes', () async {
-      if (serverMode) return;
+      if (serverMode || env['NOTEES_AUDIT_ADVANCED_ONLY'] == '1') return;
       final repo = NodeRepository(
         dio: auth.dio!,
         syncService: auth.syncService,
@@ -3849,7 +3855,7 @@ Future<void> main() async {
     });
 
     await step('agenda occurrences', () async {
-      if (serverMode) return;
+      if (serverMode || env['NOTEES_AUDIT_ADVANCED_ONLY'] == '1') return;
       final repo = NodeRepository(
         dio: auth.dio!,
         syncService: auth.syncService,
@@ -3930,6 +3936,157 @@ Future<void> main() async {
         stepFailed,
         isFalse,
         reason: 'the recurrence walk must complete every step',
+      );
+      return;
+    }
+
+    await step('advanced collection views', () async {
+      if (serverMode) return;
+      final repo = NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      );
+      final now = DateTime.now();
+      final today = await repo.getOrCreateDailyJournal(now);
+      final tomorrow = await repo.getOrCreateDailyJournal(
+        now.add(const Duration(days: 1)),
+      );
+      final deadline = await repo.getOrCreateDailyJournal(
+        now.add(const Duration(days: 5)),
+      );
+      Future<String> createProbe(String title) async {
+        final id = Uuid7.generate();
+        await auth.syncService!.emitLocal(
+          opType: 'object.create',
+          payload: OperationPayloads.objectCreate(
+            objectId: id,
+            classIds: const [SystemClassUuids.task],
+            name: title,
+          ),
+          affectedNodeIds: [id],
+        );
+        return id;
+      }
+
+      final alpha = await createProbe('Timeline probe Alpha');
+      final beta = await createProbe('Timeline probe Beta');
+      await createProbe('Timeline probe Unscheduled');
+      for (final (id, date) in [(alpha, today), (beta, tomorrow)]) {
+        await auth.syncService!.setPropertyValue(
+          objectId: id,
+          propertySchemaId: SystemPropertyUuids.taskScheduled,
+          value: {'nodeId': date.uuid},
+        );
+      }
+      await auth.syncService!.setPropertyValue(
+        objectId: alpha,
+        propertySchemaId: SystemPropertyUuids.taskDeadline,
+        value: {'nodeId': deadline.uuid},
+      );
+      Future<void> captureAdvanced(String name, String size) async {
+        await pause('$name-resize', size: size);
+        await tester.pump(const Duration(milliseconds: 1000));
+        await pause(name, size: size);
+        await capture(name);
+      }
+
+      await ensureNav(tester);
+      GoRouter.of(shellContext(tester)).push(Routes.search);
+      await waitUntil(tester, () => tester.any(find.byTooltip('Change view')));
+      await tester.enterText(find.byType(TextField).first, 'Timeline probe');
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('collection-sort'))),
+        maxSteps: 80,
+        waitingFor: 'the timeline probe collection',
+      );
+      await tester.tap(find.byTooltip('Change view'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.ensureVisible(find.text('Pivot'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('Pivot'));
+      await waitUntil(
+        tester,
+        () => tester.any(find.byType(NodePivotView)),
+        waitingFor: 'the pivot collection',
+      );
+      try {
+        await waitUntil(
+          tester,
+          () => tester.any(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is NodePivotView &&
+                  widget.propertySchemas.values.any(
+                    (schema) => schema.name == 'Scheduled',
+                  ),
+            ),
+          ),
+          waitingFor: 'the pivot property metadata',
+        );
+      } catch (_) {
+        final view = tester.widget<NodePivotView>(find.byType(NodePivotView));
+        debugPrint(
+          'Pivot received schemas: ${view.propertySchemas.values.map((schema) => schema.name).toList()}',
+        );
+        rethrow;
+      }
+      Future<void> chooseOption(String label) async {
+        await tester.scrollUntilVisible(
+          find.text(label),
+          300,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await Scrollable.ensureVisible(
+          tester.element(find.text(label)),
+          alignment: 0.5,
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.text(label));
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+
+      await tester.tap(find.byKey(const ValueKey('pivot-rows')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await chooseOption('Property: Scheduled');
+      expect(find.text('Property: Scheduled'), findsWidgets);
+      await captureAdvanced('09p1-pivot', '390x844');
+      await captureAdvanced('09p1-pivot-tablet', '768x1024');
+      await captureAdvanced('09p1-pivot-desktop', '1440x900');
+
+      await tester.tap(find.byTooltip('Change view'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.ensureVisible(find.text('Gantt'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('Gantt'));
+      await waitUntil(
+        tester,
+        () => tester.any(find.byType(NodeGanttView)),
+        waitingFor: 'the gantt collection',
+      );
+      await tester.tap(find.byKey(const ValueKey('gantt-start')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await chooseOption('Scheduled');
+      await tester.tap(find.byKey(const ValueKey('gantt-end')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await chooseOption('Deadline');
+      expect(find.byKey(ValueKey('gantt-bar-$alpha')), findsOneWidget);
+      expect(find.text('Unscheduled'), findsWidgets);
+      await captureAdvanced('09p2-gantt', '390x844');
+      await captureAdvanced('09p2-gantt-tablet', '768x1024');
+      await captureAdvanced('09p2-gantt-desktop', '1440x900');
+      await tester.tap(find.byKey(ValueKey('gantt-bar-$alpha')));
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(find.text('Timeline probe Alpha'), findsWidgets);
+      await popTop(tester);
+      await popTop(tester);
+    });
+
+    if (env['NOTEES_AUDIT_ADVANCED_ONLY'] == '1') {
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the advanced collection walk must complete every step',
       );
       return;
     }

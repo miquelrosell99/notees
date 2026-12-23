@@ -7,20 +7,29 @@ import './bottom_sheet_drag_handle.dart';
 
 /// Bottom sheet for selecting a node collection view mode.
 class ViewModeSheet extends StatelessWidget {
-  const ViewModeSheet({super.key, required this.selected});
+  const ViewModeSheet({
+    super.key,
+    required this.selected,
+    this.modes = NodeViewMode.values,
+  });
 
   final NodeViewMode selected;
+  final Iterable<NodeViewMode> modes;
 
   static Future<NodeViewMode?> show(
     BuildContext context,
-    NodeViewMode selected,
-  ) {
+    NodeViewMode selected, {
+    Iterable<NodeViewMode>? modes,
+  }) {
     return showModalBottomSheet<NodeViewMode>(
       context: context,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      builder: (context) => ViewModeSheet(selected: selected),
+      builder: (context) => ViewModeSheet(
+        selected: selected,
+        modes: modes ?? NodeViewMode.values,
+      ),
     );
   }
 
@@ -44,29 +53,38 @@ class ViewModeSheet extends StatelessWidget {
                 ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
               ),
             ),
-            ...NodeViewMode.values.map((mode) {
-              final isSelected = mode == selected;
-              return ListTile(
-                leading: Icon(
-                  mode.icon,
-                  color: isSelected ? colors.primary : colors.onSurfaceVariant,
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: modes.map((mode) {
+                    final isSelected = mode == selected;
+                    return ListTile(
+                      leading: Icon(
+                        mode.icon,
+                        color: isSelected
+                            ? colors.primary
+                            : colors.onSurfaceVariant,
+                      ),
+                      title: Text(
+                        mode.label,
+                        style: TextStyle(
+                          color: isSelected ? colors.primary : null,
+                          fontWeight: isSelected ? FontWeight.w600 : null,
+                        ),
+                      ),
+                      trailing: isSelected
+                          ? Icon(MdiIcons.check, color: colors.primary)
+                          : null,
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        Navigator.of(context).pop(mode);
+                      },
+                    );
+                  }).toList(),
                 ),
-                title: Text(
-                  mode.label,
-                  style: TextStyle(
-                    color: isSelected ? colors.primary : null,
-                    fontWeight: isSelected ? FontWeight.w600 : null,
-                  ),
-                ),
-                trailing: isSelected
-                    ? Icon(MdiIcons.check, color: colors.primary)
-                    : null,
-                onTap: () {
-                  HapticFeedback.lightImpact();
-                  Navigator.of(context).pop(mode);
-                },
-              );
-            }),
+              ),
+            ),
           ],
         ),
       ),

@@ -12,6 +12,8 @@ import './node_calendar_view.dart';
 import './node_card_view.dart';
 import './node_kanban_view.dart';
 import './node_list_view.dart';
+import './node_pivot_view.dart';
+import './node_gantt_view.dart';
 import './node_table_view.dart';
 import './node_view_mode.dart';
 
@@ -31,6 +33,7 @@ class NodeCollection extends StatefulWidget {
     this.dateFormat,
     this.propertySchemas = const {},
     this.nodeIndex = const {},
+    this.effectiveValues = const {},
     this.surfaceKey = 'collection',
     this.onEnsureRankSchema,
     this.onMoveCard,
@@ -55,6 +58,7 @@ class NodeCollection extends StatefulWidget {
 
   final Map<String, Property> propertySchemas;
   final Map<String, Node> nodeIndex;
+  final Map<String, Map<String, dynamic>> effectiveValues;
   final String surfaceKey;
   final BoardRankSchemaLoader? onEnsureRankSchema;
   final BoardCardMove? onMoveCard;
@@ -75,7 +79,9 @@ class _NodeCollectionState extends State<NodeCollection> {
     if (widget.nodes.isEmpty) {
       return Center(child: Text(widget.emptyMessage));
     }
-    if (widget.mode == NodeViewMode.kanban) {
+    if (widget.mode == NodeViewMode.kanban ||
+        widget.mode == NodeViewMode.pivot ||
+        widget.mode == NodeViewMode.gantt) {
       return _buildView(widget.nodes);
     }
 
@@ -232,6 +238,20 @@ class _NodeCollectionState extends State<NodeCollection> {
         favoriteUuids: widget.favoriteUuids,
         onFavoriteToggle: widget.onFavoriteToggle,
         dateFormat: widget.dateFormat,
+      ),
+      NodeViewMode.pivot => NodePivotView(
+        nodes: nodes,
+        onNodeTap: widget.onNodeTap,
+        propertySchemas: widget.propertySchemas,
+        nodeIndex: {...?widget.classIndex, ...widget.nodeIndex},
+        classIndex: widget.classIndex ?? const {},
+        effectiveValues: widget.effectiveValues,
+      ),
+      NodeViewMode.gantt => NodeGanttView(
+        nodes: nodes,
+        onNodeTap: widget.onNodeTap,
+        propertySchemas: widget.propertySchemas,
+        effectiveValues: widget.effectiveValues,
       ),
     };
   }

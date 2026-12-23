@@ -6,6 +6,12 @@ is where history goes; those stay static guidance. Before implementing a
 change, skim this file for recent related work. Anything before 2026-10-06
 lives in git history.
 
+## 2026-12-23
+
+- **feat(collections): add native Pivot and Gantt views.** Pivot groups effective values on two axes with count/sum/average measures and an Other overflow bucket. Gantt resolves start/end effective dates over a responsive month timeline with colored bars, direct node opening, and an Unscheduled lane. Search merges class/task schema fallbacks with effective metadata and ignores stale async reads; the expanded view sheet scrolls on short screens.
+  - Verification: full monorepo build, typecheck, docs checks, gate self-tests, and workspace tests green; `flutter analyze` clean; full `flutter test` green (1,980 tests, including 12 advanced-view regressions); strict real Pivot/Gantt walk with reviewed 390x844, 768x1024, and 1440x900 captures and `stepFailed=false`.
+  - Files: `lib/domain/services/{pivot_model,gantt_model}.dart`, `lib/shared/{views/node_pivot_view,views/node_gantt_view,views/node_collection,views/node_view_mode,widgets/view_mode_sheet}.dart`, `lib/features/search/screens/search_screen.dart`, `test/advanced_collection_{models,views}_test.dart`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/views.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 ## 2026-12-22
 
 - **feat(calendar): add day, week, month, and year occurrence surfaces.** `/calendar` and the Journal Calendar action open native period navigation over the existing RRULE/range projection. Day opens source events, Week groups occurrence cards, Month shows per-day counts and drills into Day, and Year shows twelve months with event counts and drills into Month. Today controls, loading/retry/empty states, compact phone titles, and point-time labels are included. Occurrences remain virtual; no occurrence nodes are created.

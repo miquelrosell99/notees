@@ -14,6 +14,7 @@ import '../../../data/models/node.dart';
 import '../../../data/models/property.dart';
 import '../../../data/repositories/node_repository.dart';
 import '../../../domain/services/query_service.dart';
+import '../../../domain/services/gantt_model.dart';
 import '../../../domain/models/search_filters.dart';
 import '../../../domain/query/query_dsl.dart';
 import '../../auth/providers/auth_provider.dart';
@@ -75,7 +76,9 @@ class _SearchScreenState extends State<SearchScreen> {
   Map<String, ResolvedClassStyle> _classStyles = {};
   Map<String, Property> _propertySchemas = {};
   Map<String, Node> _nodeIndex = {};
+  Map<String, Map<String, dynamic>> _effectiveValues = {};
   Set<String> _carriedPropertyKeys = {};
+  int _resultGeneration = 0;
 
   @override
   void initState() {
@@ -111,6 +114,9 @@ class _SearchScreenState extends State<SearchScreen> {
     if (!mounted) return;
     setState(() => _viewMode = mode);
   }
+
+  bool get _ganttAvailable =>
+      hasGanttDateValue(_results, _propertySchemas, _effectiveValues);
 
   Future<void> _loadSuggestions() async {
     final auth = context.read<AuthProvider>();
@@ -248,12 +254,13 @@ class _SearchScreenState extends State<SearchScreen> {
     _debounceTimer = Timer(const Duration(milliseconds: 300), _search);
   }
 
-  Future<void> _loadSortMetadata() async {
+  Future<void> _loadSortMetadata(int generation) async {
+    final nodes = List<Node>.of(_results);
     final auth = context.read<AuthProvider>();
     if (auth.dio == null) return;
     final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
     final referenceIds = <String>{};
-    for (final node in _results) {
+    for (final node in nodes) {
       final pageId = node.pageUuid;
       final parentId = node.parentUuid;
       if (pageId != null) referenceIds.add(pageId);
@@ -268,25 +275,64 @@ class _SearchScreenState extends State<SearchScreen> {
       final schemas = await repo.fetchPropertySchemas();
       final references = await repo.fetchNodesByUuids(referenceIds.toList());
       final carried = <String>{};
-      for (final node in _results) {
+      final effective = <String, Map<String, dynamic>>{};
+      final schemasById = {for (final schema in schemas) schema.uuid: schema};
+      for (final node in nodes) {
+        for (final schema in await repo.fetchAvailableProperties(node.uuid)) {
+          schemasById.putIfAbsent(schema.uuid, () => schema);
+        }
         final rows = await repo.fetchEffectiveProperties(node.uuid);
-        carried.addAll(rows.map((row) => row.propertySchemaId));
+        final values = <String, dynamic>{};
+        for (final row in rows) {
+          carried.add(row.propertySchemaId);
+          final effectiveSchema = row.schema;
+          if (effectiveSchema != null &&
+              !schemasById.containsKey(row.propertySchemaId)) {
+            schemasById[row.propertySchemaId] = Property(
+              id: row.propertySchemaId.hashCode,
+              uuid: row.propertySchemaId,
+              name: effectiveSchema.name,
+              type: effectiveSchema.type,
+              multi: effectiveSchema.multi,
+              scopeClassIds: effectiveSchema.scopeClassIds,
+              defaultValue: effectiveSchema.defaultValue,
+            );
+          }
+          if (!values.containsKey(row.propertySchemaId) ||
+              values[row.propertySchemaId] == null) {
+            values[row.propertySchemaId] = row.value;
+          } else if (row.value != null) {
+            final current = values[row.propertySchemaId];
+            final incoming = row.value is List
+                ? row.value as List<dynamic>
+                : <dynamic>[row.value];
+            values[row.propertySchemaId] = current is List
+                ? <dynamic>[...current, ...incoming]
+                : <dynamic>[current, ...incoming];
+          }
+        }
+        effective[node.uuid] = values;
       }
-      if (!mounted) return;
+      if (!mounted || generation != _resultGeneration) return;
       setState(() {
-        _propertySchemas = {for (final schema in schemas) schema.uuid: schema};
+        _propertySchemas = schemasById;
+        _effectiveValues = effective;
         _carriedPropertyKeys = carried;
         _nodeIndex = {
           ..._classIndex,
           for (final node in references) node.uuid: node,
         };
       });
+      if (_viewMode == NodeViewMode.gantt && !_ganttAvailable) {
+        await _setViewMode(NodeViewMode.list);
+      }
     } catch (error) {
       debugPrint('Search sort metadata failed: $error');
     }
   }
 
   Future<void> _search({bool append = false}) async {
+    final generation = ++_resultGeneration;
     final queryService = context.read<QueryService>();
     final query = _controller.text.trim();
 
@@ -340,7 +386,7 @@ class _SearchScreenState extends State<SearchScreen> {
         _hasMore = page * searchFilters.limit < all.length;
         _error = null;
       });
-      unawaited(_loadSortMetadata());
+      unawaited(_loadSortMetadata(generation));
       if (query.isNotEmpty) {
         await _addSearchHistory(query);
       }
@@ -417,7 +463,13 @@ class _SearchScreenState extends State<SearchScreen> {
             icon: Icon(_viewMode.icon),
             tooltip: 'Change view',
             onPressed: () async {
-              final mode = await ViewModeSheet.show(context, _viewMode);
+              final mode = await ViewModeSheet.show(
+                context,
+                _viewMode,
+                modes: NodeViewMode.values.where(
+                  (mode) => mode != NodeViewMode.gantt || _ganttAvailable,
+                ),
+              );
               if (!mounted) return;
               if (mode != null) await _setViewMode(mode);
             },
@@ -526,6 +578,7 @@ class _SearchScreenState extends State<SearchScreen> {
       classIndex: _classIndex,
       propertySchemas: _propertySchemas,
       nodeIndex: _nodeIndex,
+      effectiveValues: _effectiveValues,
       dateFormat: context.read<SettingsProvider>().dateFormat,
       surfaceKey: 'search',
       onEnsureRankSchema: repository?.ensureBoardRankSchema,
