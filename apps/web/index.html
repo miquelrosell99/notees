@@ -63,7 +63,7 @@
           typeof accentRaw === "string" && accentRaw in LEGACY_ACCENTS
             ? LEGACY_ACCENTS[accentRaw]
             : accentRaw;
-        const ACCENT_VALUES = ["moss", "monochrome", "coffee", "sea"];
+        const ACCENT_VALUES = ["moss", "monochrome", "coffee", "sea", "azure"];
         document.documentElement.dataset.accent =
           typeof migrated === "string" && ACCENT_VALUES.indexOf(migrated) !== -1
             ? migrated

@@ -88,14 +88,14 @@
 
   /* ==================== Background & Surface (app complements) ==================== */
 
-  /* The ladder itself is GENERATED law (variables.css, both modes tinted
-     per ruling); the app file carries the complements the law
-     does not emit: surface-bright, the active-container press, and the
-     inverse pair. */
-  --md-sys-color-surface-bright: color-mix(in oklab, var(--md-sys-color-primary) 6%, #fff);
+  /* The surface ladder and surface-bright are GENERATED law (variables.css,
+     accent-neutral palette roles in both modes); the app file carries the
+     complements the color-only emission does not emit. */
   --md-sys-color-surface-container-active: color-mix(in srgb, var(--md-sys-color-surface-container) 75%, black);
   --md-sys-color-inverse-surface: #221a13;
   --md-sys-color-inverse-on-surface: #f7f4ec;
+  --highlight-bg: #f3e3a1;
+  --highlight-text: #221a13;
 
   /* The sidebar cards' fill: the nodeview sidebars wear
      the main card's element nested inside it — light keeps the identical
@@ -804,20 +804,15 @@
   --md-sys-color-success-container: #14532d;
   --md-sys-color-on-success-container: #d1fae5;
 
-  /* Background & Surface — the night is accent-tinted: a neutral dark family
-     washed with ~4–13% of the active seed (color-mix resolves per accent
-     preset, monochrome included). The monochrome accent is near-achromatic,
-     so its dark mode lands on untinted graphite. The light ground stays the
-     brand paper regardless of accent.
-     The container ladder ASCENDS from `surface` (M3 dark tonal elevation,
-    ): every surface-container step is LIGHTER than
-     the content surface, so elevated chrome — menus, popups, modal cards,
-     panels — reads against the flat night. The pre- values sat at
-     or below `surface` (low was darker, container was identical), which
-     made every dark popup the same color as the content behind it. */
-  --md-sys-color-surface-bright: color-mix(in oklab, var(--md-sys-color-primary) 10%, #212120);
+  /* Background & Surface — the dark ladder is GENERATED law from
+     clients/flutter/identity/palette.json: warm matte ink, accent-neutral,
+     with ascending container steps above `surface` so elevated chrome
+     separates from flat night cards. Only inverse roles and app complements
+     live here. */
   --md-sys-color-inverse-surface: #f4f3f1;
-  --md-sys-color-inverse-on-surface: color-mix(in oklab, var(--md-sys-color-primary) 6%, #141414);
+  --md-sys-color-inverse-on-surface: #161412;
+  --highlight-bg: #6b541b;
+  --highlight-text: #f7f0dc;
 
   /* The sidebar cards' fill: one tone lighter than the main surface so the
      nested cards read against the near-black card (light keeps the same
@@ -851,18 +846,19 @@
 
 /* ==================== OLED Pure-Black Overrides ==================== */
 [data-oled="true"] {
-  --md-sys-color-background: #000;
+  --md-sys-color-background: #000000;
   --md-sys-color-on-background: #f4f3f1;
-  --md-sys-color-surface: #000;
-  --md-sys-color-surface-variant: #0a0a0a;
-  --md-sys-color-surface-dim: #000;
-  --md-sys-color-surface-bright: #111;
-  --md-sys-color-surface-container: #131312;
-  --md-sys-color-surface-container-low: #0e0e0d;
-  --md-sys-color-surface-container-high: #191917;
-  --md-sys-color-surface-container-highest: #1f1f1b;
-  --md-sys-color-surface-container-lowest: #000;
-  --md-sys-color-outline-variant: #221c15;
+  --md-sys-color-surface: #000000;
+  --md-sys-color-surface-variant: #121110;
+  --md-sys-color-surface-dim: #000000;
+  --md-sys-color-surface-bright: #1c1a18;
+  --md-sys-color-surface-container: #131211;
+  --md-sys-color-surface-container-low: #0d0c0b;
+  --md-sys-color-surface-container-high: #1a1917;
+  --md-sys-color-surface-container-highest: #22201d;
+  --md-sys-color-surface-container-lowest: #000000;
+  --md-sys-color-outline: #2e2a24;
+  --md-sys-color-outline-variant: #221f1a;
 
   /* Presentation stage — dark in every theme (see the light block). */
   --md-sys-color-presentation-stage: #000;

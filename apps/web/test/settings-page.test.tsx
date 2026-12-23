@@ -657,10 +657,10 @@ describe("SettingsPage", () => {
 });
 
 describe("accent swatch group (skill §9)", () => {
-  it("the four swatches expose their selection via aria-pressed, exactly one pressed", () => {
+  it("the five swatches expose their selection via aria-pressed, exactly one pressed", () => {
     renderPage({ section: "appearance" });
-    const swatches = screen.getAllByRole("button", { name: /^(Moss|Monochrome|Coffee|Sea)$/ });
-    expect(swatches).toHaveLength(4);
+    const swatches = screen.getAllByRole("button", { name: /^(Moss|Monochrome|Coffee|Sea|Azure)$/ });
+    expect(swatches).toHaveLength(5);
     const pressed = swatches.filter((swatch) => swatch.getAttribute("aria-pressed") === "true");
     expect(pressed).toHaveLength(1);
     expect(pressed[0]!.getAttribute("aria-label")).toBe("Moss");

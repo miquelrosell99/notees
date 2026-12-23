@@ -170,8 +170,6 @@ export type { FilterMenuProps, FilterMenuOption } from './FilterMenu.js';
 export { Input } from './Input.js';
 export type { InputProps, InputSize } from './Input.js';
 
-export { FloatingButtonArray, ToolbarDivider } from './FloatingButtonArray.js';
-export type { FloatingButtonArrayProps, ToolbarDividerProps } from './FloatingButtonArray.js';
 
 export { FloatingToolbar } from './FloatingToolbar.js';
 export type { FloatingToolbarProps } from './FloatingToolbar.js';

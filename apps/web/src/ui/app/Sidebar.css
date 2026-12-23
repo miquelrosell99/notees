@@ -282,6 +282,10 @@
   opacity: var(--opacity-80);
 }
 
+.nt-sidebar-scrim {
+  display: none;
+}
+
 /* Sidebar visibility is state-driven at every width (topbar hamburger). */
 .nt-sidebar {
   display: none;
@@ -295,8 +299,19 @@
     top: var(--topbar-height);
     bottom: 0;
     left: 0;
-    z-index: var(--z-50);
+    z-index: var(--z-popover);
     box-shadow: var(--shadow-elevation-2);
+  }
+
+  .nt-sidebar-open .nt-sidebar-scrim {
+    display: block;
+    position: fixed;
+    top: var(--topbar-height);
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: var(--md-sys-color-scrim);
+    z-index: calc(var(--z-fixed) + 1);
   }
 }
 

@@ -173,3 +173,32 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+@media (width <= 600px) {
+  .nt-topbar {
+    gap: var(--spacing-1);
+    padding: 0 var(--spacing-2);
+  }
+
+  .nt-topbar-left {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: var(--spacing-1);
+  }
+
+  .nt-topbar-center {
+    display: none;
+  }
+
+  .nt-topbar-left .workspace-switcher {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  /* Specificity above kit Button's Tailwind inline-flex class so the phone
+     compaction rule wins regardless of stylesheet import order. */
+  .nt-topbar .nt-topbar-aux,
+  .nt-topbar .nt-topbar-forward {
+    display: none;
+  }
+}

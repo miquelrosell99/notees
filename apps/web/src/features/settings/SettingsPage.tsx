@@ -141,21 +141,31 @@ export function AccentColorPicker() {
   const [accentColor, setAccentColor] = useDeviceSetting<AccentColor>("accentColor", "moss");
   return (
     <div className="settings-accent-options" role="group" aria-label="Accent Color">
-      {ACCENT_COLOR_OPTIONS.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          className={`settings-accent-swatch ${option.value === "monochrome" ? "settings-accent-swatch--monochrome" : ""} ${accentColor === option.value ? "settings-accent-swatch--active" : ""}`}
-          style={{ backgroundColor: option.value === "monochrome" ? undefined : option.hex }}
-          onClick={() => {
-            setAccentColor(option.value);
-            applyAppearance();
-          }}
-          aria-label={option.label}
-          aria-pressed={accentColor === option.value}
-          title={option.label}
-        />
-      ))}
+      {ACCENT_COLOR_OPTIONS.map((option) => {
+        const selected = accentColor === option.value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            className={`settings-accent-swatch ${selected ? "settings-accent-swatch--active" : ""}`}
+            onClick={() => {
+              setAccentColor(option.value);
+              applyAppearance();
+            }}
+            aria-label={option.label}
+            aria-pressed={selected}
+            title={option.label}
+          >
+            <span
+              className={`settings-accent-dot ${option.value === "monochrome" ? "settings-accent-dot--monochrome" : ""}`}
+              style={option.value === "monochrome" ? undefined : { backgroundColor: option.hex }}
+              aria-hidden="true"
+            />
+            <span className="settings-accent-name">{option.label}</span>
+            {selected && <Icon path="mdi-check" size="0.95em" className="settings-accent-check" />}
+          </button>
+        );
+      })}
     </div>
   );
 }

@@ -79,6 +79,7 @@ afterEach(() => {
   while (clients.length > 0) clients.pop()!.close();
   vi.restoreAllMocks();
   window.localStorage.clear();
+  vi.unstubAllGlobals();
 });
 
 async function seedClient(): Promise<WorkspaceClient> {
@@ -119,10 +120,11 @@ interface HarnessBag {
 }
 
 /** The App-shaped state harness: AppBody's props wired like App wires them. */
-function renderAppBody(client: WorkspaceClient, initialQuery: SourcesQueryState) {
+function renderAppBody(client: WorkspaceClient, initialQuery: SourcesQueryState, initialSidebarOpen = false) {
   const bag: HarnessBag = { pushNav: vi.fn(), resetCalendarRoute: vi.fn(), calls: [] };
   function Harness() {
     const [nav, setNav] = useState<NavKey>("sources");
+    const [sidebarOpen, setSidebarOpen] = useState(initialSidebarOpen);
     const [query, setQuery] = useState(initialQuery);
     const clientRef: RefObject<AnyClient | null> = useRef(client);
     const noop = () => {};
@@ -140,6 +142,8 @@ function renderAppBody(client: WorkspaceClient, initialQuery: SourcesQueryState)
         selectedPageId={null}
         activeNav={nav}
         setActiveNav={setNav}
+        sidebarOpen={sidebarOpen}
+        setSidebarOpen={setSidebarOpen}
         setSettingsSection={noop}
         setSearchOpen={noop}
         setSelectedPageId={noop}
@@ -254,5 +258,19 @@ describe("AppBody — the hub-switch reset (review finding 1)", () => {
     await waitFor(() => {
       expect(screen.getByLabelText("Search sources")).toHaveValue("");
     });
+  });
+});
+
+describe("AppBody — narrow drawer behavior", () => {
+  it("mounts the drawer scrim and closes the drawer when a sidebar hub is picked on a narrow viewport", async () => {
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, media: "", addEventListener: () => {}, removeEventListener: () => {} })));
+    const client = await seedClient();
+    const { bag, unmount } = renderAppBody(client, { ...DEFAULT_SOURCES_QUERY }, true);
+
+    expect(document.querySelector(".nt-sidebar-scrim")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Pages" }));
+    await waitFor(() => expect(bag.pushNav).toHaveBeenCalled());
+    expect(document.querySelector(".nt-sidebar-scrim")).toBeNull();
+    unmount();
   });
 });

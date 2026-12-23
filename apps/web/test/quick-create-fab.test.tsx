@@ -16,7 +16,7 @@ import { MemoryRelay, MemoryTransport } from "@notees/sync";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
 import { QuickCreateFab } from "../src/features/block-editor/QuickCreateFab.js";
-import { drawerDismissHandler } from "../src/ui/app/keymap.js";
+import { drawerDismissHandler, drawerEscapeHandler, runDrawerNavigation } from "../src/ui/app/keymap.js";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -138,5 +138,88 @@ describe("drawerDismissHandler (tap-outside drawer dismissal)", () => {
     const closeSidebar = vi.fn();
     tap(drawerDismissHandler({ isSidebarOpen: () => true, closeSidebar }), document.body);
     expect(closeSidebar).not.toHaveBeenCalled();
+  });
+
+  it("tapping the drawer scrim closes an open narrow drawer", () => {
+    stubMatchMedia(true);
+    const { body } = mountShell();
+    const scrim = document.createElement("div");
+    scrim.className = "nt-sidebar-scrim";
+    body.appendChild(scrim);
+    const closeSidebar = vi.fn();
+    tap(drawerDismissHandler({ isSidebarOpen: () => true, closeSidebar }), scrim);
+    expect(closeSidebar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("drawer keyboard and navigation dismissal", () => {
+  function stubNarrow(matches: boolean): void {
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches, media: "", addEventListener: () => {}, removeEventListener: () => {} })));
+  }
+
+  function pressEscape(): KeyboardEvent {
+    const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    document.dispatchEvent(event);
+    return event;
+  }
+
+  it("Escape closes an open narrow drawer and marks the event handled", () => {
+    stubNarrow(true);
+    const closeSidebar = vi.fn();
+    const handler = drawerEscapeHandler({ isSidebarOpen: () => true, closeSidebar });
+    document.addEventListener("keydown", handler);
+    const event = pressEscape();
+    document.removeEventListener("keydown", handler);
+    expect(closeSidebar).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("Escape leaves the drawer alone on desktop, when closed, or while a fleet popup is open", () => {
+    const closeSidebar = vi.fn();
+    const handler = drawerEscapeHandler({ isSidebarOpen: () => true, closeSidebar });
+    document.addEventListener("keydown", handler);
+
+    stubNarrow(false);
+    pressEscape();
+    expect(closeSidebar).not.toHaveBeenCalled();
+
+    stubNarrow(true);
+    const popup = document.createElement("div");
+    popup.setAttribute("data-fleet-popup", "");
+    document.body.appendChild(popup);
+    pressEscape();
+    expect(closeSidebar).not.toHaveBeenCalled();
+    popup.remove();
+
+    const modalScrim = document.createElement("div");
+    modalScrim.className = "modal-backdrop";
+    document.body.appendChild(modalScrim);
+    pressEscape();
+    expect(closeSidebar).not.toHaveBeenCalled();
+    modalScrim.remove();
+
+    document.removeEventListener("keydown", handler);
+    const closedHandler = drawerEscapeHandler({ isSidebarOpen: () => false, closeSidebar });
+    closedHandler(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(closeSidebar).not.toHaveBeenCalled();
+  });
+
+  it("drawer navigation runs and closes an open narrow drawer, never a desktop sidebar", () => {
+    const run = vi.fn();
+    const closeSidebar = vi.fn();
+
+    stubNarrow(true);
+    runDrawerNavigation({ isSidebarOpen: () => true, run, closeSidebar });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(closeSidebar).toHaveBeenCalledTimes(1);
+
+    runDrawerNavigation({ isSidebarOpen: () => false, run, closeSidebar });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(closeSidebar).toHaveBeenCalledTimes(1);
+
+    stubNarrow(false);
+    runDrawerNavigation({ isSidebarOpen: () => true, run, closeSidebar });
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(closeSidebar).toHaveBeenCalledTimes(1);
   });
 });

@@ -27,6 +27,8 @@ const css = readFile(`${process.cwd()}/src/ui/app/ResponsivePass.css`, "utf8");
 const frameCss = readFile(`${process.cwd()}/src/ui/MainContentFrame.css`, "utf8");
 // The FAB's base (desktop) rule rides the hub-surfaces chunk.
 const hubCss = readFile(`${process.cwd()}/src/ui/app/HubSurfaces.css`, "utf8");
+const sideCss = readFile(`${process.cwd()}/src/ui/app/Sidebar.css`, "utf8");
+const topCss = readFile(`${process.cwd()}/src/ui/app/TopBar.css`, "utf8");
 
 /** The responsive block: from its banner comment to the next top-level rule. */
 function responsiveBlock(): string {
@@ -88,6 +90,23 @@ describe("mobile layout (app.css responsive pass)", () => {
     const baseRule = hubCss.match(/\.nt-quick-fab\s*\{[^}]*\}/);
     expect(baseRule).not.toBeNull();
     expect(baseRule![0]).toContain("display: none");
+  });
+
+  it("dims and gates the narrow drawer with a scrim below the drawer and above fixed chrome", () => {
+    expect(sideCss).toMatch(/\.nt-sidebar-scrim\s*\{[^}]*display:\s*none/);
+    expect(sideCss).toMatch(/@media \(width <= 768px\)\s*\{[^]*?\.nt-sidebar-open \.nt-sidebar-scrim\s*\{[^}]*display:\s*block/s);
+    expect(sideCss).toMatch(/\.nt-sidebar-open \.nt-sidebar-scrim\s*\{[^}]*background:\s*var\(--md-sys-color-scrim\)/s);
+    expect(sideCss).toMatch(/\.nt-sidebar-open \.nt-sidebar-scrim\s*\{[^}]*top:\s*var\(--topbar-height\)/s);
+  });
+
+  it("compacts phone topbar secondary actions and lets the workspace switcher shrink", () => {
+    const phone = topCss.slice(topCss.indexOf("@media (width <= 600px)"));
+    expect(phone).not.toBe("");
+    expect(phone).toContain(".nt-topbar-aux");
+    expect(phone).toContain(".nt-topbar-forward");
+    expect(phone).toMatch(/\.nt-topbar \.nt-topbar-aux,\s*\.nt-topbar \.nt-topbar-forward\s*\{[^}]*display:\s*none/s);
+    expect(phone).toMatch(/\.nt-topbar-left\s*\{[^}]*min-width:\s*0/s);
+    expect(phone).toMatch(/\.nt-topbar-left \.workspace-switcher\s*\{[^}]*min-width:\s*0/s);
   });
 
   it("uses token-only values inside the block (no hex, no bare px)", () => {

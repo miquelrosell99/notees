@@ -254,15 +254,24 @@ describe("appearance controls (the quick-tweaks modal's survivors)", () => {
     expect(localStorage.getItem("notees.settings.accentColor")).toBe('"sea"');
   });
 
-  it("offers exactly the four curated presets — no custom swatch", () => {
+  it("offers exactly five labeled curated presets — brand, Monochrome, and three hues, with a non-color active cue", () => {
     render(<AccentColorPicker />);
     const group = screen.getByRole("group", { name: "Accent Color" });
     const swatches = within(group).getAllByRole("button");
-    expect(swatches).toHaveLength(4);
-    for (const label of ["Moss", "Monochrome", "Coffee", "Sea"]) {
-      expect(within(group).getByRole("button", { name: label })).toBeInTheDocument();
+    expect(swatches).toHaveLength(5);
+    for (const label of ["Moss", "Monochrome", "Coffee", "Sea", "Azure"]) {
+      const btn = within(group).getByRole("button", { name: label });
+      expect(btn).toBeInTheDocument();
+      expect(btn.textContent).toContain(label);
     }
     expect(within(group).queryByRole("button", { name: /custom/i })).toBeNull();
+
+    fireEvent.click(within(group).getByRole("button", { name: "Azure" }));
+    for (const swatch of swatches) {
+      const isAzure = swatch.getAttribute("aria-label") === "Azure";
+      expect(swatch.getAttribute("aria-pressed")).toBe(String(isAzure));
+      expect(swatch.querySelector(".settings-accent-check") !== null).toBe(isAzure);
+    }
   });
 });
 

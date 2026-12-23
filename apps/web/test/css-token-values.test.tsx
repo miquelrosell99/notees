@@ -38,7 +38,7 @@ for (const [name, value] of declarations) {
 }
 
 // The full-map hash: any value change, addition, or removal lands here.
-const HASH = "d3184f6ef19625b23fcb6064f7a211487ead7cd2154fc9e4c0f0a418d884f1c7"; // re-pinned at the generator split (law file generated; three derivations adopted their canonical formulas)
+const HASH = "d404e6c7618f754697d3f18e54dac7f68830161201a0ced605e70aa545e3f1ca"; // re-pinned for accent-independent palette.json surfaces, five curated accents, and highlight tokens
 
 describe("variables.css token values are pinned", () => {
   it("the full declaration set is unchanged (sha256)", () => {

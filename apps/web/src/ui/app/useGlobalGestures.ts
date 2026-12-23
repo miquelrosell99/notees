@@ -2,8 +2,8 @@
  * useGlobalGestures — the App's document-level gesture wiring: the global
  * key chords (quick add, present, today, search, history back/forward, the
  * keymap-breadth chords, undo/redo, history popup, focus mode + Esc exit,
- * Ctrl/Cmd+Alt+P add-property) and the narrow-width tap-outside drawer
- * dismissal. The handler factories live in keymap.ts (unit-tested); this
+ * Ctrl/Cmd+Alt+P add-property) and the narrow-width drawer dismissal
+ * (tap-outside + Escape). The handler factories live in keymap.ts (unit-tested); this
  * hook just wires them to the App's state and unwires on cleanup. Effect
  * deps are the originals.
  */
@@ -17,6 +17,7 @@ import { rendersWithDocumentChrome } from "@notees/domain";
 import {
   addPropertyKeyHandler,
   drawerDismissHandler,
+  drawerEscapeHandler,
   focusModeExitHandler,
   focusModeKeyHandler,
   historyKeyHandler,
@@ -80,8 +81,16 @@ export function useGlobalGestures(deps: GlobalGestureDeps): void {
       isSidebarOpen: () => sidebarOpen,
       closeSidebar: () => setSidebarOpen(false),
     });
+    const onKeyDown = drawerEscapeHandler({
+      isSidebarOpen: () => sidebarOpen,
+      closeSidebar: () => setSidebarOpen(false),
+    });
     document.addEventListener("pointerdown", onPress);
-    return () => document.removeEventListener("pointerdown", onPress);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPress);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [sidebarOpen]);
 
   // Ctrl/Cmd+Shift+N — the global quick-capture shortcut (Quick Add).

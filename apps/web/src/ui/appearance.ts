@@ -24,7 +24,7 @@ export const APPEARANCE_KEYS = {
 export const LEGACY_THEME_KEY = "notees.theme";
 
 /** The curated accent picker values (the [data-accent] blocks in variables.css). */
-export const ACCENT_VALUES = ["moss", "monochrome", "coffee", "sea"] as const;
+export const ACCENT_VALUES = ["moss", "monochrome", "coffee", "sea", "azure"] as const;
 
 export interface AppearanceAttributes {
   theme: "light" | "dark";

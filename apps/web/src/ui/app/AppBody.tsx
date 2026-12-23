@@ -18,6 +18,7 @@ import type { NavKey } from "./Sidebar.js";
 import { pathForNav } from "./routing.js";
 import type { CalendarRoute, CalendarZoom } from "./routing.js";
 import { Sidebar } from "./Sidebar.js";
+import { runDrawerNavigation } from "./keymap.js";
 import { NodeLinkMenuHost } from "../../features/node-menu/NodeLinkContextMenu.js";
 import { FloatingEditorHost } from "../../features/block-editor/FloatingEditor.js";
 import { NodeHoverPreviewHost } from "../../features/node-menu/NodeHoverPreview.js";
@@ -59,6 +60,8 @@ export interface AppBodyProps {
   setAdminSettingsOpen: Dispatch<SetStateAction<boolean>>;
   selectedPageId: string | null;
   activeNav: NavKey;
+  sidebarOpen: boolean;
+  setSidebarOpen: Dispatch<SetStateAction<boolean>>;
   setActiveNav: Dispatch<SetStateAction<NavKey>>;
   setSettingsSection: Dispatch<SetStateAction<SettingsSection | null>>;
   setSearchOpen: Dispatch<SetStateAction<boolean>>;
@@ -180,6 +183,7 @@ export function AppBody(props: AppBodyProps) {
   } = props;
   /** The rail top bar's add-picker anchor (viewport coords); null = closed. */
   const [addPicker, setAddPicker] = useState<{ top: number; left: number } | null>(null);
+  const { sidebarOpen, setSidebarOpen } = props;
   return (
     <>
     <RecordingSaveHost client={client} />
@@ -198,6 +202,7 @@ export function AppBody(props: AppBodyProps) {
           BLOCK drop target only. */}
       <WorkspaceDndHost>
       <FloatingEditorHost client={client} openNode={openPage} openInSidebar={openInSidebar}>
+      {sidebarOpen && <div className="nt-sidebar-scrim" aria-hidden="true" />}
       <Sidebar
         client={client}
         user={user}
@@ -214,33 +219,40 @@ export function AppBody(props: AppBodyProps) {
         }
         selectedPageId={selectedPageId}
         activeNav={settingsSection !== null ? null : activeNav}
-        onSelectNav={(key) => {
-          // Today is a page, not a hub: ensure the chain and open the day page.
-          if (key === "today") {
-            const live = clientRef.current;
-            // The journal toggle gates Today-page management: while it is off the Today writer stays silent —
-            // no chain auto-creation. The sidebar hides the entry too; this
-            // guard covers palette/deep-link routes.
-            if (live !== null && live.isFeatureEnabled("journal")) {
-              void live.ensureDateChain(todayIsoLocal()).then(({ day }) => openPage(day));
-            }
-            return;
-          }
-          setSettingsSection(null);
-          setSearchOpen(false);
-          setQueryBuilderOpen(false);
-          setActiveNav(key);
-          setSelectedPageId(null);
-          resetCalendarRoute();
-          resetCardsReview();
-          // Law 9 state/URL parity: the sidebar's hub switch leaves the
-          // sources query with the hub — the bare /sources path the push
-          // below lands on carries no filter state (the calendar route
-          // precedent).
-          onSourcesQueryChange(DEFAULT_SOURCES_QUERY, "replace");
-          pushNav(pathForNav(key), { node: null, nav: key });
-        }}
-        onOpenPage={openPage}
+        onSelectNav={(key) =>
+          runDrawerNavigation({
+            isSidebarOpen: () => sidebarOpen,
+            closeSidebar: () => setSidebarOpen(false),
+            run: () => {
+              // Today is a page, not a hub: ensure the chain and open the day page,
+              // gated on the journal feature toggle like the sidebar entry itself.
+              if (key === "today") {
+                const live = clientRef.current;
+                if (live !== null && live.isFeatureEnabled("journal")) {
+                  void live.ensureDateChain(todayIsoLocal()).then(({ day }) => openPage(day));
+                }
+                return;
+              }
+              setSettingsSection(null);
+              setSearchOpen(false);
+              setQueryBuilderOpen(false);
+              setActiveNav(key);
+              setSelectedPageId(null);
+              resetCalendarRoute();
+              resetCardsReview();
+              // Law 9 state/URL parity: the bare hub path carries no stale query state.
+              onSourcesQueryChange(DEFAULT_SOURCES_QUERY, "replace");
+              pushNav(pathForNav(key), { node: null, nav: key });
+            },
+          })
+        }
+        onOpenPage={(nodeId) =>
+          runDrawerNavigation({
+            isSidebarOpen: () => sidebarOpen,
+            closeSidebar: () => setSidebarOpen(false),
+            run: () => openPage(nodeId),
+          })
+        }
         onSignOut={() => void handleSignOut()}
         onOpenInSidebar={openInSidebar}
       />

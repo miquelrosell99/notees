@@ -17,6 +17,11 @@
   outline: none;
 }
 
+.nt-sources-table:focus-visible {
+  outline: var(--border-width-thick) solid var(--md-sys-color-primary);
+  outline-offset: calc(-1 * var(--border-width-thick));
+}
+
 /* The projection cells (the custom column renderers). the cells ride the SHARED table's typography register (the
    td's own font/padding — TableView.css) so the library reads as the
    standard table; only true projection chrome stays (the muted type lane

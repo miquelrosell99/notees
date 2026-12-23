@@ -317,6 +317,14 @@ export function addPropertyKeyHandler(opts: {
   };
 }
 
+export function narrowDrawerMatches(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(width <= 768px)").matches
+  );
+}
+
 /**
  * Tap-outside drawer dismissal: at narrow
  * widths the sidebar is a floating drawer — a pointer press that lands
@@ -331,12 +339,35 @@ export function drawerDismissHandler(opts: {
 }): (event: PointerEvent) => void {
   return (event) => {
     if (!opts.isSidebarOpen()) return;
-    if (typeof window.matchMedia !== "function") return;
-    if (!window.matchMedia("(width <= 768px)").matches) return;
+    if (!narrowDrawerMatches()) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
     if (target.closest(".nt-sidebar") !== null) return;
     if (target.closest(".nt-topbar") !== null) return;
     opts.closeSidebar();
   };
+}
+
+/** Escape closes the narrow drawer unless a popup or another layer already claimed it. */
+export function drawerEscapeHandler(opts: {
+  isSidebarOpen: () => boolean;
+  closeSidebar: () => void;
+}): (event: KeyboardEvent) => void {
+  return (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (!opts.isSidebarOpen() || !narrowDrawerMatches()) return;
+    if (document.querySelector('[data-fleet-popup], .modal-backdrop') !== null) return;
+    event.preventDefault();
+    opts.closeSidebar();
+  };
+}
+
+/** A drawer navigation always runs, and closes an open narrow drawer behind it. */
+export function runDrawerNavigation(opts: {
+  isSidebarOpen: () => boolean;
+  run: () => void;
+  closeSidebar: () => void;
+}): void {
+  opts.run();
+  if (opts.isSidebarOpen() && narrowDrawerMatches()) opts.closeSidebar();
 }

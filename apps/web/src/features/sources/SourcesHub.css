@@ -10,13 +10,18 @@
  */
 
 /* The detail pane's keyboard-nav focus target (Enter from the items
-   table hands the focus here — the task-3 wiring; the detail body lands
-   with the detail task). Programmatic-focus only, no tab stop. */
+   table hands the focus here). Programmatic-focus only, no tab stop —
+   keyboard focus shows the accent ring on :focus-visible. */
 .nt-sources-hub__detail-focus {
   outline: none;
   height: 100%;
   display: flex;
   flex-direction: column;
+}
+
+.nt-sources-hub__detail-focus:focus-visible {
+  outline: var(--border-width-thick) solid var(--md-sys-color-primary);
+  outline-offset: calc(-1 * var(--border-width-thick));
 }
 
 /* The bar's horizontal inset: the hub rides the frame's

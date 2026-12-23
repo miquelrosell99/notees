@@ -200,6 +200,7 @@ export function TopBar({
               variant="ghost"
               size="sm"
               icon="mdi mdi-arrow-right"
+              className="nt-topbar-forward"
               disabled={!canGoForward}
               title="Forward (Alt+→)"
               aria-label="Forward"
@@ -213,6 +214,7 @@ export function TopBar({
             variant="ghost"
             size="sm"
             icon="mdi mdi-crop-free"
+            className="nt-topbar-aux"
             active={focusMode}
             title={focusMode ? "Exit focus mode (Esc)" : "Focus mode (Ctrl+Alt+F)"}
             aria-label={focusMode ? "Exit focus mode" : "Focus mode"}
@@ -226,6 +228,7 @@ export function TopBar({
             variant="ghost"
             size="sm"
             icon="mdi mdi-unfold-less-horizontal"
+            className="nt-topbar-aux"
             active={condensedActive}
             title={condensedActive ? "Condensed: exit" : "Condensed: enter"}
             aria-label={condensedActive ? "Exit condensed mode" : "Condensed mode"}
@@ -239,6 +242,7 @@ export function TopBar({
             variant="ghost"
             size="sm"
             icon={sectionsLayout ? "mdi mdi-view-agenda-outline" : "mdi mdi-view-split-vertical"}
+            className="nt-topbar-aux"
             active={sectionsLayout}
             title={sectionsLayout ? "Switch to sidebar layout" : "Switch to sections layout"}
             aria-label={sectionsLayout ? "Switch to sidebar layout" : "Switch to sections layout"}
@@ -247,7 +251,7 @@ export function TopBar({
           />
         )}
         {undoState !== undefined && (
-          <span className="nt-topbar-undo ui-hover-reveal-group" role="group" aria-label="Undo and redo">
+          <span className="nt-topbar-undo ui-hover-reveal-group nt-topbar-aux" role="group" aria-label="Undo and redo">
             <Button
               type="button"
               variant="ghost"
@@ -287,6 +291,7 @@ export function TopBar({
             variant="ghost"
             size="sm"
             icon="mdi mdi-calendar-month-outline"
+            className="nt-topbar-aux"
             active={calendarOpen}
             title={calendarOpen ? "Close calendar" : "Open calendar"}
             aria-label="Toggle calendar"
@@ -299,6 +304,7 @@ export function TopBar({
           variant="ghost"
           size="sm"
           icon="mdi mdi-dock-right"
+          className="nt-topbar-aux"
           title={rightPanelOpen ? "Hide right sidebar" : "Show right sidebar"}
           aria-label="Toggle right sidebar"
           aria-pressed={rightPanelOpen}

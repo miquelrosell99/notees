@@ -23,22 +23,12 @@ import 'package:material_ui/material_ui.dart';
 // ============================================================================
 
 
-/// The palette's dark neutrals — the semantic inks and the OLED fallback
-/// and the OLED fallback inks (the dark LADDER is seed-tinted per
-/// [_kDarkRecipe], not taken from here).
-const Map<String, String> _kPaletteDark = {'background': '#161412', 'onSurface': '#f4f3f1', 'onBackground': '#f4f3f1'};
+/// Neutral surface roles per theme. Accent selection never changes these maps.
+const Map<String, String> _kDarkSurfaces = {'surfaceDim': '#12100e', 'surfaceBright': '#322e29', 'surfaceContainerLowest': '#12100e', 'surfaceContainerLow': '#24211d', 'background': '#161412', 'onBackground': '#f4f3f1', 'surface': '#1e1b17', 'onSurface': '#f4f3f1', 'surfaceVariant': '#2a2723', 'onSurfaceVariant': '#b3aca2', 'surfaceContainer': '#2a2723', 'surfaceContainerHigh': '#322e29', 'surfaceContainerHighest': '#3a3630', 'outline': '#3d3830', 'outlineVariant': '#2c2823'};
+const Map<String, String> _kLightSurfaces = {'surfaceDim': '#ece8de', 'surfaceBright': '#ffffff', 'surfaceContainerLowest': '#ffffff', 'surfaceContainerLow': '#fcfaf8', 'background': '#f7f4ec', 'onBackground': '#221a13', 'surface': '#ffffff', 'onSurface': '#221a13', 'surfaceVariant': '#edeae2', 'onSurfaceVariant': '#5c544c', 'surfaceContainer': '#f5f2ea', 'surfaceContainerHigh': '#edeae2', 'surfaceContainerHighest': '#e8e6e3', 'outline': '#d8d3c7', 'outlineVariant': '#e8e6e3'};
 
-/// The OLED pure-black ladder (untinted by ruling — an energy contract).
-const Map<String, String> _kPaletteOled = {'background': '#000000', 'surface': '#0a0a0a', 'surfaceVariant': '#131211', 'surfaceContainer': '#0a0a0a', 'surfaceContainerHigh': '#131211', 'outlineVariant': '#221c15'};
-
-/// The dark surface recipe: role → [seed percentage, graphite base].
-/// Percentages are LAW (law/spec.md §3, ruling 2026-12-09).
-const Map<String, List<Object>> _kDarkRecipe = {'background': [6, '#141414'], 'onBackground': [3, '#f4f3f1'], 'surface': [8, '#1b1b1a'], 'onSurface': [3, '#f4f3f1'], 'surfaceVariant': [10, '#212120'], 'onSurfaceVariant': [7, '#a9a59f'], 'surfaceDim': [4, '#100f0e'], 'surfaceContainerLowest': [4, '#100f0e'], 'surfaceContainerLow': [6, '#1e1e1d'], 'surfaceContainer': [8, '#222221'], 'surfaceContainerHigh': [10, '#262624'], 'surfaceContainerHighest': [13, '#2c2c28'], 'outline': [13, '#292925'], 'outlineVariant': [10, '#212120']};
-
-/// The light surface recipe: role → [seed percentage, paper base]. Light is
-/// seed-tinted too — same ruling, smaller percentages (tints read more
-/// readily on light surfaces).
-const Map<String, List<Object>> _kLightRecipe = {'background': [8, '#f7f4ec'], 'onBackground': [5, '#221a13'], 'surface': [6, '#ffffff'], 'onSurface': [5, '#221a13'], 'surfaceVariant': [10, '#edeae2'], 'onSurfaceVariant': [7, '#5c544c'], 'surfaceDim': [6, '#e8e6e3'], 'surfaceContainerLowest': [4, '#ffffff'], 'surfaceContainerLow': [7, '#f4f3f1'], 'surfaceContainer': [8, '#fcfaf8'], 'surfaceContainerHigh': [10, '#edeae2'], 'surfaceContainerHighest': [12, '#e8e6e3'], 'outline': [10, '#d8d3c7'], 'outlineVariant': [8, '#e8e6e3']};
+/// OLED is a theme mode with a pure-black neutral ladder.
+const Map<String, String> _kPaletteOled = {'surfaceDim': '#000000', 'surfaceBright': '#1c1a18', 'surfaceContainerLowest': '#000000', 'surfaceContainerLow': '#0d0c0b', 'background': '#000000', 'onBackground': '#f4f3f1', 'surface': '#000000', 'onSurface': '#f4f3f1', 'surfaceVariant': '#121110', 'onSurfaceVariant': '#b3aca2', 'surfaceContainer': '#131211', 'surfaceContainerHigh': '#1a1917', 'surfaceContainerHighest': '#22201d', 'outline': '#2e2a24', 'outlineVariant': '#221f1a'};
 
 /// Primary derived-role percentages per mode (srgb derivation).
 const Map<String, Map<String, int>> _kPrimaryDerived = {'dark': {'containerPct': 20, 'onContainerPct': 72, 'hoverPct': 85, 'pressedPct': 68, 'inversePct': 50}, 'light': {'containerPct': 11, 'onContainerPct': 25, 'hoverPct': 85, 'pressedPct': 68}};
@@ -46,7 +36,7 @@ const Map<String, Map<String, int>> _kPrimaryDerived = {'dark': {'containerPct':
 /// The curated accent picker — per-app identity, 5 swatches max, labeled.
 /// Monochrome resolves from the palette (its seed IS the neutral); explicit
 /// entries carry [seed, onSeed] per mode.
-const Map<String, Map<String, Object>> _kAccents = {'monochrome': {'name': 'Monochrome', 'light': ['#1c1a16', '#f7f4ec'], 'dark': ['#f4f3f1', '#161412']}, 'moss': {'name': 'Moss', 'light': ['#2e5e46', '#ffffff'], 'dark': ['#6da789', '#140e08']}, 'coffee': {'name': 'Coffee', 'light': ['#a16b45', '#000000'], 'dark': ['#caa082', '#140e08']}, 'sea': {'name': 'Sea', 'light': ['#1fbdad', '#140e08'], 'dark': ['#5de5d7', '#140e08']}};
+const Map<String, Map<String, Object>> _kAccents = {'monochrome': {'name': 'Monochrome', 'light': ['#1c1a16', '#f7f4ec'], 'dark': ['#f4f3f1', '#161412']}, 'moss': {'name': 'Moss', 'light': ['#2e5e46', '#ffffff'], 'dark': ['#6da789', '#140e08']}, 'coffee': {'name': 'Coffee', 'light': ['#865030', '#ffffff'], 'dark': ['#caa082', '#140e08']}, 'sea': {'name': 'Sea', 'light': ['#0e6e64', '#ffffff'], 'dark': ['#5de5d7', '#140e08']}, 'azure': {'name': 'Azure', 'light': ['#196aaf', '#ffffff'], 'dark': ['#66b2fd', '#140e08']}};
 
 /// Fixed semantic colors — never derived from the seed.
 const Map<String, String> _kSemanticDark = {'error': '#ef5550', 'warning': '#f28b3f', 'success': '#29b672', 'info': '#7ab5e3'};
@@ -264,10 +254,8 @@ class FleetScheme {
   }
 }
 
-/// Resolves the scheme for one (accent × mode) — the same math as the
-/// generator's `resolveRoles` (law/spec.md §3, ruling 2026-12-09):
-/// dark ladders are seed-tinted via the oklab night recipe; light keeps the
-/// palette's constant paper; OLED overrides with the pure-black ladder.
+/// Resolves one accent and theme mode. Neutral roles come only from the
+/// palette's light/dark/OLED maps; accent affects primary-derived roles only.
 FleetScheme resolveFleetScheme(
   FleetAccentSeed accent,
   Brightness mode, {
@@ -280,37 +268,14 @@ FleetScheme resolveFleetScheme(
   final derived = _kPrimaryDerived[mode == Brightness.dark ? 'dark' : 'light']!;
 
   if (mode == Brightness.dark && !oled) {
-    // Dark: seed-tinted at the DARK_RECIPE percentages over graphite bases.
-    for (final entry in _kDarkRecipe.entries) {
-      final recipe = entry.value;
-      roles[entry.key] = Oklab.mixOklab(accent.seed, recipe[0] as int, recipe[1] as String);
-    }
-    roles['primaryContainer'] = Oklab.mixSrgb(accent.seed, derived['containerPct']!, roles['surface']!);
-    roles['onPrimaryContainer'] = Oklab.mixSrgb(accent.seed, derived['onContainerPct']!, roles['onSurface']!);
+    roles.addAll(_kDarkSurfaces);
   } else if (oled) {
-    // OLED: the pure-black ladder, untinted (an energy contract). Fill the
-    // roles the sparse ladder doesn't carry from the palette neutrals.
     roles.addAll(_kPaletteOled);
-    roles.putIfAbsent('surfaceContainerLowest', () => _kPaletteOled['background']!);
-    roles.putIfAbsent('surfaceContainerLow', () => _kPaletteOled['surface']!);
-    roles.putIfAbsent('surfaceContainerHighest', () => _kPaletteOled['surfaceVariant']!);
-    roles.putIfAbsent('surfaceDim', () => _kPaletteOled['background']!);
-    roles.putIfAbsent('onBackground', () => _kPaletteDark['onBackground']!);
-    roles.putIfAbsent('onSurface', () => _kPaletteDark['onSurface']!);
-    roles.putIfAbsent('onSurfaceVariant', () => _kPaletteDark['onSurface']!);
-    roles.putIfAbsent('outline', () => '#3a3a38');
-    roles['primaryContainer'] = Oklab.mixSrgb(accent.seed, derived['containerPct']!, roles['surface']!);
-    roles['onPrimaryContainer'] = Oklab.mixSrgb(accent.seed, derived['onContainerPct']!, roles['onSurface']!);
   } else {
-    // Light: seed-tinted too — paper stays the BASE, the seed tints it at
-    // the LIGHT_RECIPE percentages.
-    for (final entry in _kLightRecipe.entries) {
-      final recipe = entry.value;
-      roles[entry.key] = Oklab.mixOklab(accent.seed, recipe[0] as int, recipe[1] as String);
-    }
-    roles['primaryContainer'] = Oklab.mixSrgb(accent.seed, derived['containerPct']!, roles['surface']!);
-    roles['onPrimaryContainer'] = Oklab.mixSrgb(accent.seed, derived['onContainerPct']!, roles['onSurface']!);
+    roles.addAll(_kLightSurfaces);
   }
+  roles['primaryContainer'] = Oklab.mixSrgb(accent.seed, derived['containerPct']!, roles['surface']!);
+  roles['onPrimaryContainer'] = Oklab.mixSrgb(accent.seed, derived['onContainerPct']!, roles['onSurface']!);
 
   return FleetScheme(
     brightness: mode,

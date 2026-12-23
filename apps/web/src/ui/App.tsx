@@ -1240,6 +1240,8 @@ export function App() {
         setAdminSettingsOpen={setAdminSettingsOpen}
         selectedPageId={selectedPageId}
         activeNav={activeNav}
+        sidebarOpen={sidebarOpen}
+        setSidebarOpen={setSidebarOpen}
         focusMode={focusMode}
         setActiveNav={setActiveNav}
         setSettingsSection={setSettingsSection}

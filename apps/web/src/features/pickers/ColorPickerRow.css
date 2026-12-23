@@ -27,14 +27,16 @@
   border-radius: var(--shape-small);
   border: var(--border-width-thick) solid transparent;
   cursor: pointer;
-  transition: all var(--motion-duration-short) var(--motion-easing-standard);
+  transition:
+    border-color var(--motion-duration-short) var(--motion-easing-standard),
+    box-shadow var(--motion-duration-short) var(--motion-easing-standard);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .context-menu-color-swatch:hover {
-  transform: scale(1.15);
+  border-color: var(--md-sys-color-outline);
 }
 
 .context-menu-color-swatch.selected {

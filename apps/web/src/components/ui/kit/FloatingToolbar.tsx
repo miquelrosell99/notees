@@ -3,7 +3,7 @@
  *
  * The floating panel for transient toolbars — the selection formatting
  * bar, floating action rows. One elevated panel hosting a single row of
- * fleet `Button`s (compose `ToolbarDivider` between button groups).
+ * fleet `Button`s.
  *
  * Presentational only: positioning and anchoring stay with the caller.
  * The editor's selection toolbar portals itself to document.body and
@@ -16,7 +16,7 @@ import { cn } from './cn.js';
 import './FloatingToolbar.css';
 
 export interface FloatingToolbarProps extends HTMLAttributes<HTMLDivElement> {
-  /** Toolbar actions — fleet `Button`s and `ToolbarDivider`s. */
+  /** Toolbar actions — fleet `Button`s. */
   children: ReactNode;
 }
 

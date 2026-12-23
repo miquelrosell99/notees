@@ -276,3 +276,27 @@ describe("the final sweep notes close (2026-10-16)", () => {
     expect(trashCss).not.toMatch(/nt-trash-hub__empty/);
   });
 });
+
+describe("color swatch hover register and programmatic focus rings", () => {
+  const colorRowCss = readCss("features", "pickers", "ColorPickerRow.css");
+  const sourcesHubCss = readCss("features", "sources", "SourcesHub.css");
+  const sourcesTableCss = readCss("features", "sources", "SourcesTable.css");
+
+  it("context-menu color swatches transition explicit properties only and never hover-scale", () => {
+    expect(colorRowCss).not.toContain("transition: all");
+    const hover = /\.context-menu-color-swatch:hover \{([^}]*)\}/.exec(colorRowCss);
+    expect(hover).not.toBeNull();
+    expect(hover![1]).not.toContain("transform");
+    expect(hover![1]).toContain("border-color: var(--md-sys-color-outline)");
+    // Selected border survives hover by cascade order.
+    expect(colorRowCss.indexOf(".context-menu-color-swatch.selected")).toBeGreaterThan(
+      colorRowCss.indexOf(".context-menu-color-swatch:hover"),
+    );
+  });
+
+  it("programmatically focused table/detail containers show an accent focus-visible ring", () => {
+    for (const css of [sourcesHubCss, sourcesTableCss]) {
+      expect(css).toMatch(/:focus-visible \{[^}]*outline: var\(--border-width-thick\) solid var\(--md-sys-color-primary\)/s);
+    }
+  });
+});

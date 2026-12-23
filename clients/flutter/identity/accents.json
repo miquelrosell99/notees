@@ -24,8 +24,8 @@
   "coffee": {
     "name": "Coffee",
     "light": [
-      "#a16b45",
-      "#000000"
+      "#865030",
+      "#ffffff"
     ],
     "dark": [
       "#caa082",
@@ -35,11 +35,22 @@
   "sea": {
     "name": "Sea",
     "light": [
-      "#1fbdad",
-      "#140e08"
+      "#0e6e64",
+      "#ffffff"
     ],
     "dark": [
       "#5de5d7",
+      "#140e08"
+    ]
+  },
+  "azure": {
+    "name": "Azure",
+    "light": [
+      "#196aaf",
+      "#ffffff"
+    ],
+    "dark": [
+      "#66b2fd",
       "#140e08"
     ]
   }

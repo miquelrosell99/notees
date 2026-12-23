@@ -280,3 +280,37 @@ describe("HistoryMenuPopup — browsable history with jump-to", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 });
+
+describe("TopBar phone compaction hooks", () => {
+  it("marks secondary desktop controls and Forward with the classes the phone media rule hides", () => {
+    render(
+      <TopBar
+        sidebarOpen={false}
+        rightPanelOpen={false}
+        canGoBack
+        canGoForward
+        onGoBack={() => {}}
+        onGoForward={() => {}}
+        onToggleFocusMode={() => {}}
+        onToggleCondensed={() => {}}
+        onToggleLayout={() => {}}
+        undoState={EMPTY_UNDO_STATE}
+        onUndo={() => {}}
+        onRedo={() => {}}
+        onToggleHistory={() => {}}
+        onToggleCalendar={() => {}}
+        onToggleSidebar={() => {}}
+        onToggleRightPanel={() => {}}
+      />,
+    );
+    for (const name of ["Focus mode", "Condensed mode", "Switch to sections layout", "Toggle calendar", "Toggle right sidebar"]) {
+      expect(screen.getByRole("button", { name }).className).toContain("nt-topbar-aux");
+    }
+    expect(screen.getByRole("button", { name: "Undo" }).closest(".nt-topbar-aux")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Forward" }).className).toContain("nt-topbar-forward");
+    // Core navigation controls stay outside the hidden set.
+    expect(screen.getByRole("button", { name: "Back" }).className).not.toContain("nt-topbar-aux");
+    expect(screen.getByRole("button", { name: "Back" }).className).not.toContain("nt-topbar-forward");
+    expect(screen.getByRole("button", { name: "Toggle right sidebar" }).className).toContain("nt-topbar-aux");
+  });
+});
