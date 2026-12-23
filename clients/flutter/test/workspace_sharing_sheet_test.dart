@@ -1,9 +1,17 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:notees/core/crypto/crypto_custody.dart';
 import 'package:notees/features/auth/widgets/workspace_sharing_sheet.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUp(() {
+    clearCryptoCustody();
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  tearDown(clearCryptoCustody);
   Dio fakeApi({bool failMembers = false}) {
     final dio = Dio(BaseOptions(baseUrl: 'https://notees.example.com/api'));
     dio.interceptors.add(
@@ -125,5 +133,37 @@ void main() {
       ),
     );
     expect(invite.onPressed, isNotNull);
+  });
+
+  testWidgets('padding persists before workspace custody is available', (
+    tester,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WorkspaceSharingSheet(
+            dio: fakeApi(),
+            workspaceId: 'ws',
+            workspaceName: 'Research',
+            prefs: prefs,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(DropdownButtonFormField<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('4 KiB buckets').last);
+    await tester.pumpAndSettle();
+
+    expect(prefs.getInt('paddingBucket.ws'), 4096);
+    expect(
+      find.text(
+        'Padding preference saved — it applies when this workspace finishes unlocking.',
+      ),
+      findsOneWidget,
+    );
   });
 }

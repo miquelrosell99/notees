@@ -49,6 +49,15 @@ void main() {
             );
             return;
           }
+          if (options.path == '/workspaces/$workspaceId/key') {
+            handler.resolve(
+              Response(
+                requestOptions: options,
+                data: {'wrappedKey': await wrapWorkspaceKey(master, epoch0)},
+              ),
+            );
+            return;
+          }
           if (options.path == '/workspaces/$workspaceId/keys') {
             handler.resolve(
               Response(
@@ -157,6 +166,31 @@ void main() {
     expect(sync.keyringCrypto, isNull);
     expect(await RelayOutboxRepository(database).pending(), isEmpty);
     expect(activeWorkspaceKeyring, isNull);
+  });
+
+  test('padding upgrades single-key custody into a live keyring', () async {
+    await ensureWorkspaceKey(dio, workspaceId);
+
+    final updated = setWorkspacePaddingBucket(workspaceId, 4096)!;
+
+    expect(updated.activeEpoch, 0);
+    expect(updated.keyring.paddingBucket, 4096);
+    expect(updated.keyring.epochKeys[0], isNotNull);
+  });
+
+  test('padding updates preserve epoch and subtree custody', () async {
+    noteActiveWorkspace(workspaceId);
+    final updated = setWorkspacePaddingBucket(workspaceId, 1024)!;
+
+    expect(updated.activeEpoch, 0);
+    expect(updated.keyring.paddingBucket, 1024);
+    expect(updated.keyring.subtreeKeys, contains('subtree-key'));
+    expect(updated.keyring.writeCapabilityFor('subtree-key'), 'write-token');
+    expect(activeWorkspaceKeyring?.paddingBucket, 1024);
+    expect(
+      () => setWorkspacePaddingBucket(workspaceId, 123),
+      throwsArgumentError,
+    );
   });
 
   test('workspace deletion drops every cached key', () async {

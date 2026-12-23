@@ -143,7 +143,7 @@ overlay/widget behavior still needs an Android device pass.
 | Shares hub/inbox | All kinds + audit + incoming | Unified outgoing list, aggregated inbox, lifecycle actions, and on-demand audit | Shipped in this branch |
 | Import | JSON/Markdown/Logseq/vCard/table | Current-workspace Markdown file, typed CSV/XLSX table, BibTeX/CSL-JSON, and vCard | Broader workspace/Logseq imports open |
 | Export | Rich multi-format/batch/workspace | Rich Markdown/HTML, Markdown ZIP, PDF, DOCX, LaTeX, JSON archive, and CSV/XLSX with native sharing and live preview where applicable | Shipped in this branch |
-| Workspace admin | Members/roles/key rotation/security | Active-workspace invites, live rotation adoption/marker, confirmed removal and owner deletion; retirement, padding open | Rotation and deletion shipped in this branch |
+| Workspace admin | Members/roles/key rotation/security | Active-workspace invites, live rotation adoption/marker, confirmed removal/deletion, per-device padding; retirement open | Rotation, deletion, and padding shipped in this branch |
 | Workflow vocabulary | Settings enable/disable with keep-data semantics | Shipped native Research workflow administration | Shipped in this branch |
 | Plugin registry | Inert manifests, validation, enable, uninstall | Shipped native administrator Settings | Shipped in this branch |
 | Automation rules/console | CRUD, validation, enable, run audit | Shipped native Settings → Automation; on-device evaluation remains separate | Admin surface shipped in this branch |
@@ -1431,3 +1431,18 @@ overlay/widget behavior still needs an Android device pass.
   `37-workspace-deleted.png` show full names, no stale-key banner, and the
   deleted workspace absent. Old-key retirement and envelope-padding controls
   remain separate parity slices.
+
+## Envelope padding continuation
+
+- Workspace security now offers exact-size and 256 B / 1 KiB / 4 KiB / 16 KiB
+  envelope buckets. `paddingBucket.<workspaceId>` persists per device; changing
+  it preserves every epoch, subtree key, and write capability, adopts into the
+  live sync keyring, and survives both manual and member-removal rotations.
+- The first real selection exposed single-key legacy custody with no keyring
+  object yet, so the preference saved without live adoption. The setter now
+  upgrades that custody into a padded keyring; a focused regression proves it,
+  and the fresh real walk passes with `stepFailed=false`.
+- Reviewed `captures/workspace-security/36-workspace-padding.png` shows the
+  selected 4 KiB bucket and immediate feedback without layout overflow. The
+  full two-epoch lifecycle, invitation/removal, and workspace deletion still
+  pass. Old-key retirement remains the final security-parity gap in this area.

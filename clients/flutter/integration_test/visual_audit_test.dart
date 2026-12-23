@@ -661,6 +661,14 @@ Future<void> main() async {
         await captureAt('36-workspace-security-tablet', '768x1024');
         await captureAt('36-workspace-security-desktop', '1440x900');
 
+        await tester.tap(find.byType(DropdownButtonFormField<int>));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('4 KiB buckets').last);
+        await tester.pumpAndSettle();
+        expect(auth.syncService!.keyringCrypto!.keyring.paddingBucket, 4096);
+        expect(auth.prefs.getInt('paddingBucket.$workspaceId'), 4096);
+        await captureAt('36-workspace-padding', '390x844');
+
         await tester.tap(find.text('Rotate workspace key'));
         await waitUntil(
           tester,
@@ -673,6 +681,7 @@ Future<void> main() async {
         );
         expect((members.data!['activeEpoch'] as num).toInt(), 1);
         expect(auth.syncService!.keyringCrypto!.activeEpoch, 1);
+        expect(auth.syncService!.keyringCrypto!.keyring.paddingBucket, 4096);
         await waitUntil(
           tester,
           () => tester.any(find.text('Rotated to epoch 1.')),
@@ -707,6 +716,7 @@ Future<void> main() async {
           waitingFor: 'member removal and epoch-2 rotation',
         );
         expect(auth.syncService!.keyringCrypto!.activeEpoch, 2);
+        expect(auth.syncService!.keyringCrypto!.keyring.paddingBucket, 4096);
         expect(await auth.syncService!.pendingOutboxCount(), 0);
         final remaining = await auth.dio!.get<Map<String, dynamic>>(
           '/workspaces/$workspaceId/members',

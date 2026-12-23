@@ -372,6 +372,7 @@ class _WorkspaceManagementScreenState extends State<WorkspaceManagementScreen> {
                           workspaceId: workspace.uuid,
                           workspaceName: workspace.displayName,
                           syncService: auth.syncService,
+                          prefs: auth.prefs,
                         ),
                       );
                     }

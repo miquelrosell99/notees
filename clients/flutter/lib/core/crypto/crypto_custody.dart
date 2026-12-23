@@ -166,6 +166,29 @@ void deleteWorkspaceCustody(String workspaceId) {
   _workspaceKeyrings.remove(workspaceId);
 }
 
+KeyringCrypto? setWorkspacePaddingBucket(
+  String workspaceId,
+  int paddingBucket,
+) {
+  if (paddingBucket != 0 && !paddingBucketSizes.contains(paddingBucket)) {
+    throw ArgumentError.value(paddingBucket, 'paddingBucket');
+  }
+  final current = _workspaceKeyrings[workspaceId];
+  final legacy = _workspaceKeys[workspaceId];
+  if (current == null && legacy == null) return null;
+  final next = KeyringCrypto(
+    WorkspaceKeyring(
+      activeEpoch: current?.activeEpoch ?? 0,
+      epochKeys: current?.epochKeys ?? {0: legacy!},
+      subtreeKeys: current?.subtreeKeys,
+      writeCapabilities: current?.writeCapabilities,
+      paddingBucket: paddingBucket,
+    ),
+  );
+  adoptWorkspaceKeyring(workspaceId, next);
+  return next;
+}
+
 /// Whether this session holds an account master key.
 bool get hasMasterKey => _masterKey != null;
 

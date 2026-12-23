@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/crypto/crypto_custody.dart';
 import '../../../data/repositories/relay_client.dart';
@@ -82,6 +83,7 @@ class WorkspaceSharingSheet extends StatefulWidget {
     required this.workspaceName,
     this.syncService,
     this.rotateAction,
+    this.prefs,
   });
 
   final Dio dio;
@@ -89,6 +91,7 @@ class WorkspaceSharingSheet extends StatefulWidget {
   final String workspaceName;
   final SyncV2Service? syncService;
   final WorkspaceRotateAction? rotateAction;
+  final SharedPreferences? prefs;
 
   @override
   State<WorkspaceSharingSheet> createState() => _WorkspaceSharingSheetState();
@@ -102,12 +105,18 @@ class _WorkspaceSharingSheetState extends State<WorkspaceSharingSheet> {
   String? _selfId;
   String? _message;
   bool _busy = false;
+  late int _paddingBucket;
 
   RelayClient get _relay => RelayClient(dio: widget.dio);
 
   @override
   void initState() {
     super.initState();
+    _paddingBucket = widget.prefs?.getInt(
+          'paddingBucket.${widget.workspaceId}',
+        ) ??
+        activeWorkspaceKeyring?.paddingBucket ??
+        0;
     _load();
   }
 
@@ -150,6 +159,25 @@ class _WorkspaceSharingSheetState extends State<WorkspaceSharingSheet> {
       if (mounted) setState(() => _message = message);
     } catch (error) {
       if (mounted) setState(() => _message = '$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _setPadding(int value) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final updated = setWorkspacePaddingBucket(widget.workspaceId, value);
+      if (updated != null) widget.syncService?.keyringCrypto = updated;
+      await widget.prefs?.setInt('paddingBucket.${widget.workspaceId}', value);
+      if (!mounted) return;
+      setState(() {
+        _paddingBucket = value;
+        _message = updated == null
+            ? 'Padding preference saved — it applies when this workspace finishes unlocking.'
+            : 'Envelope padding set to ${value == 0 ? 'Off (exact size)' : value < 1024 ? '$value B buckets' : '${value ~/ 1024} KiB buckets'}. Applies to new envelopes on this device.';
+      });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -340,6 +368,23 @@ class _WorkspaceSharingSheetState extends State<WorkspaceSharingSheet> {
               onPressed: _busy ? null : () => _run(_rotate),
               icon: Icon(MdiIcons.refresh),
               label: const Text('Rotate workspace key'),
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<int>(
+              initialValue: _paddingBucket,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Envelope size padding',
+                border: OutlineInputBorder(),
+              ),
+              items: const [
+                DropdownMenuItem(value: 0, child: Text('Off (exact size)')),
+                DropdownMenuItem(value: 256, child: Text('256 B buckets')),
+                DropdownMenuItem(value: 1024, child: Text('1 KiB buckets')),
+                DropdownMenuItem(value: 4096, child: Text('4 KiB buckets')),
+                DropdownMenuItem(value: 16384, child: Text('16 KiB buckets')),
+              ],
+              onChanged: _busy ? null : (value) => _setPadding(value!),
             ),
             if (_busy) const LinearProgressIndicator(),
             if (_message != null)
