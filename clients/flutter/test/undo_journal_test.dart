@@ -370,6 +370,84 @@ void main() {
     );
   });
 
+  test('class bindings restore their flags and redundant writes stay unjournaled', () async {
+    await sync.emitLocal(
+      opType: 'class.create',
+      payload: OperationPayloads.classCreate(classId: _a),
+      affectedNodeIds: [_a],
+    );
+    await sync.emitLocal(
+      opType: 'propertySchema.create',
+      payload: OperationPayloads.propertySchemaCreate(
+        propertySchemaId: _b,
+        name: 'Binding note',
+        type: 'text',
+      ),
+      affectedNodeIds: [_b],
+    );
+    sync.undoJournal.clear();
+
+    await repository.setClassProperty(
+      _a,
+      _b,
+      active: true,
+      pinned: true,
+      showInNodeRows: true,
+    );
+    const enabledSnapshot = (
+      active: true,
+      pinned: true,
+      showInNodeRows: true,
+    );
+    expect(sync.undoJournal.undoLabel, 'Undo set class property');
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(await sync.cache.classPropertyBindingSnapshot(_a, _b), isNull);
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(
+      await sync.cache.classPropertyBindingSnapshot(_a, _b),
+      enabledSnapshot,
+    );
+
+    await repository.setClassProperty(_a, _b, pinned: false);
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(
+      await sync.cache.classPropertyBindingSnapshot(_a, _b),
+      enabledSnapshot,
+    );
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(
+      await sync.cache.classPropertyBindingSnapshot(_a, _b),
+      (active: true, pinned: false, showInNodeRows: true),
+    );
+
+    sync.undoJournal.clear();
+    await repository.setClassProperty(_a, _b);
+    expect(sync.undoJournal.canUndo, isFalse);
+
+    await repository.setClassProperty(
+      _a,
+      _b,
+      active: false,
+      pinned: true,
+      showInNodeRows: false,
+    );
+    sync.undoJournal.clear();
+    await repository.unsetClassProperty(_a, _b);
+    expect(sync.undoJournal.undoLabel, 'Undo remove class property');
+    expect(await sync.cache.classPropertyBindingSnapshot(_a, _b), isNull);
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(
+      await sync.cache.classPropertyBindingSnapshot(_a, _b),
+      (active: false, pinned: true, showInNodeRows: false),
+    );
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(await sync.cache.classPropertyBindingSnapshot(_a, _b), isNull);
+
+    sync.undoJournal.clear();
+    await repository.unsetClassProperty(_a, _b);
+    expect(sync.undoJournal.canUndo, isFalse);
+  });
+
   test('asset attach and detach restore exact metadata', () async {
     await create(_a, 'Asset carrier');
     Map<String, dynamic> payload({

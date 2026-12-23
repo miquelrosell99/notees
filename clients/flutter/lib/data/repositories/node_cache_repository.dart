@@ -4826,6 +4826,25 @@ class NodeCacheRepository {
     );
   }
 
+  Future<({bool active, bool pinned, bool showInNodeRows})?>
+  classPropertyBindingSnapshot(String classId, String schemaId) async {
+    final db = await _database.executor;
+    final rows = await db.query(
+      'class_property',
+      columns: ['active', 'pinned', 'show_in_node_rows'],
+      where: 'class_id = ? AND property_schema_id = ?',
+      whereArgs: [classId, schemaId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.first;
+    return (
+      active: (row['active'] as num? ?? 1) == 1,
+      pinned: (row['pinned'] as num? ?? 0) == 1,
+      showInNodeRows: (row['show_in_node_rows'] as num? ?? 0) == 1,
+    );
+  }
+
   /// The op-log binding's active flag for [classId]/[schemaId]; null when
   /// no binding row exists (never bound, or unset — the row is deleted on
   /// unset). Absent column reads as active (the column defaults to 1).

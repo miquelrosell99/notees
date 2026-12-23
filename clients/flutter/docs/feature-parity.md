@@ -24,7 +24,7 @@ not mean a feature is complete.
 | Inline marks, links, mentions, class pills | Block editor | Shipped — shared page/block pills, add/remove/reorder, inline-link dedup + dissolution, overflow management, locks, open/edit/shelve |
 | List styles (numbered/alpha/roman) | Block context menu | Shipped |
 | Multi-line paste | Block editor | Shipped |
-| Session undo/redo | Operation-inverse journal | Shipped for text/structure, class/tag membership, class ordering/inheritance, property values, property declarations, and asset attachments; class binding/schema/admin inverse families in progress |
+| Session undo/redo | Operation-inverse journal | Shipped for text/structure, class/tag membership, class ordering/inheritance, class property bindings, property values, property declarations, and asset attachments; schema/admin inverse families in progress |
 | Drag/drop with previews and selection stacks | Outliner DnD | Shipped — ordered multi-block sessions, nested-selection dedupe, N-block feedback, before/after/child targets, cycle guards, stable drag lifecycle, and save/reopen persistence |
 | Prose and condensed layers | View transforms | Shipped — flattened live editing, one-line excerpts with dedicated stretch mark, per-page mode/stretch persistence |
 | Query result execution and aggregation | QueryNodeSection | Shipped |

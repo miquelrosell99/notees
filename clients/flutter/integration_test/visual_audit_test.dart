@@ -6008,6 +6008,24 @@ Future<void> main() async {
           )).direct.map((binding) => binding.propertyUuid),
           [bindingProperty.uuid],
         );
+        await tester.tap(find.byTooltip('Undo set class property'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          await auth.syncService!.cache.classPropertyBindingSnapshot(
+            childClassId,
+            bindingProperty.uuid,
+          ),
+          isNull,
+        );
+        await tester.tap(find.byTooltip('Redo set class property'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          await auth.syncService!.cache.classPropertyBindingSnapshot(
+            childClassId,
+            bindingProperty.uuid,
+          ),
+          (active: true, pinned: false, showInNodeRows: false),
+        );
 
         final bindingRow = find.byKey(
           ValueKey('class-binding-${bindingProperty.uuid}'),
@@ -6046,6 +6064,28 @@ Future<void> main() async {
         expect(updatedBinding.active, isFalse);
         expect(updatedBinding.pinned, isTrue);
         expect(updatedBinding.showInNodeRows, isTrue);
+        for (var i = 0; i < 3; i++) {
+          await tester.tap(find.byTooltip('Undo set class property'));
+          await tester.pump(const Duration(milliseconds: 700));
+        }
+        expect(
+          await auth.syncService!.cache.classPropertyBindingSnapshot(
+            childClassId,
+            bindingProperty.uuid,
+          ),
+          (active: true, pinned: false, showInNodeRows: false),
+        );
+        for (var i = 0; i < 3; i++) {
+          await tester.tap(find.byTooltip('Redo set class property'));
+          await tester.pump(const Duration(milliseconds: 700));
+        }
+        expect(
+          await auth.syncService!.cache.classPropertyBindingSnapshot(
+            childClassId,
+            bindingProperty.uuid,
+          ),
+          (active: false, pinned: true, showInNodeRows: true),
+        );
         await revealBlock(find.text('Inherited'));
         await tester.tap(find.text('Inherited'));
         await tester.pump(const Duration(milliseconds: 400));
@@ -6066,6 +6106,34 @@ Future<void> main() async {
           (await scopeRepo.fetchClassBindingDefinitions(childClassId)).direct,
           isEmpty,
         );
+        await tester.tap(find.byTooltip('Undo remove class property'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          await auth.syncService!.cache.classPropertyBindingSnapshot(
+            childClassId,
+            bindingProperty.uuid,
+          ),
+          (active: false, pinned: true, showInNodeRows: true),
+        );
+        await tester.tap(find.byTooltip('Redo remove class property'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          await auth.syncService!.cache.classPropertyBindingSnapshot(
+            childClassId,
+            bindingProperty.uuid,
+          ),
+          isNull,
+        );
+        await tester.tap(find.byTooltip('More options'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Undo history'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Undo set class property'), findsWidgets);
+        expect(find.text('Undo remove class property'), findsWidgets);
+        await captureAt('02h5o-class-binding-undo-history', '390x844');
+        await captureAt('02h5p-class-binding-undo-history-desktop', '1440x900');
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pump(const Duration(milliseconds: 300));
         await scopeRepo.unsetClassProperty(
           parentClassId,
           inheritedProperty.uuid,
@@ -6078,6 +6146,14 @@ Future<void> main() async {
             ),
             affectedNodeIds: [property.uuid],
           );
+        }
+        if (env['NOTEES_AUDIT_CLASS_BINDING_UNDO_ONLY'] == '1') {
+          expect(
+            stepFailed,
+            isFalse,
+            reason: 'the class binding undo walk must complete',
+          );
+          return;
         }
         await scopeRepo.setClassExtends(grandchildClassId, [childClassId]);
         final extenderRoots = await scopeRepo.fetchClassExtenders(

@@ -1590,3 +1590,21 @@ overlay/widget behavior still needs an Android device pass.
   Reviewed `captures/undo-asset/02h6a-asset-undo-history.png` and
   `02h6c-asset-undo-history-desktop.png` show both asset verbs in the live
   history sheet without phone or desktop clipping.
+
+
+## Class property binding undo continuation
+
+- `class.property.set` now inverts a first bind to unset and restores only the
+  touched `active`, `pinned`, and `showInNodeRows` fields on an existing row.
+  Fieldless patches stay unjournaled. `class.property.unset` restores the full
+  captured binding, while a redundant unset stays unjournaled.
+- The real-store regression covers first-bind, partial flag edits, full unset,
+  undo/redo, and both redundant-write exclusions. Full analysis is clean, all
+  2,045 Flutter tests pass, and gate self-tests plus docs checks pass.
+- The isolated real class-editor walk finishes with `stepFailed=false`. The
+  native Bind property action is removed and restored, all three option
+  toggles reverse and replay through toolbar controls, and confirmed removal
+  restores the exact inactive/pinned/preview row before redo removes it.
+  Reviewed `captures/undo-class-binding/02h5o-class-binding-undo-history.png`
+  and `02h5p-class-binding-undo-history-desktop.png` show the live set/remove
+  verbs without phone or desktop clipping.

@@ -222,6 +222,62 @@ Future<UndoEntry?> invertEnvelope(
         ),
       ]);
 
+    case 'class.property.set':
+      final classId = payload['classId'] as String;
+      final schemaId = payload['propertySchemaId'] as String;
+      final prior = await cache.classPropertyBindingSnapshot(classId, schemaId);
+      if (prior == null) {
+        return entry('set class property', [
+          _spec(
+            'class.property.unset',
+            OperationPayloads.classPropertyUnset(
+              classId: classId,
+              propertySchemaId: schemaId,
+            ),
+            [classId],
+          ),
+        ]);
+      }
+      if (!payload.keys.any(
+        (key) => const {'active', 'pinned', 'showInNodeRows'}.contains(key),
+      )) {
+        return null;
+      }
+      return entry('set class property', [
+        _spec(
+          'class.property.set',
+          OperationPayloads.classPropertySet(
+            classId: classId,
+            propertySchemaId: schemaId,
+            active: payload.containsKey('active') ? prior.active : null,
+            pinned: payload.containsKey('pinned') ? prior.pinned : null,
+            showInNodeRows: payload.containsKey('showInNodeRows')
+                ? prior.showInNodeRows
+                : null,
+          ),
+          [classId],
+        ),
+      ]);
+
+    case 'class.property.unset':
+      final classId = payload['classId'] as String;
+      final schemaId = payload['propertySchemaId'] as String;
+      final prior = await cache.classPropertyBindingSnapshot(classId, schemaId);
+      if (prior == null) return null;
+      return entry('remove class property', [
+        _spec(
+          'class.property.set',
+          OperationPayloads.classPropertySet(
+            classId: classId,
+            propertySchemaId: schemaId,
+            active: prior.active,
+            pinned: prior.pinned,
+            showInNodeRows: prior.showInNodeRows,
+          ),
+          [classId],
+        ),
+      ]);
+
     case 'asset.attach':
       final assetId = payload['assetId'] as String;
       final prior = await cache.assetSnapshot(objectId, assetId);
