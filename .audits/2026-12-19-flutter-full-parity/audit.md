@@ -146,7 +146,7 @@ overlay/widget behavior still needs an Android device pass.
 | Workspace admin | Members/roles/key rotation/security | Active-workspace invites, live rotation adoption/marker, confirmed removal/deletion, per-device padding, checkpoint-gated retirement | Security surfaces shipped in this branch |
 | Workflow vocabulary | Settings enable/disable with keep-data semantics | Shipped native Research workflow administration | Shipped in this branch |
 | Plugin registry | Inert manifests, validation, enable, uninstall | Shipped native administrator Settings | Shipped in this branch |
-| Automation rules/console | CRUD, validation, enable, run audit | Shipped native Settings → Automation; on-device evaluation remains separate | Admin surface shipped in this branch |
+| Automation rules/console | CRUD, validation, enable, evaluation, run audit | Native Settings → Automation plus post-apply on-device evaluation with durable actions and loop/depth guards | Shipped in this branch |
 | Offline/sync | Derived store + WS + status/activity | Local-first + WS + native status | Strong parity |
 | Capture | Web quick add | QS tiles, bubble, shortcuts, share intake | Mobile leads |
 | Home-screen widgets | Not applicable | Tasks/favorites/Inbox providers | Mobile leads; device pass needed |
@@ -1463,3 +1463,51 @@ overlay/widget behavior still needs an Android device pass.
   `38-workspace-retired.png` show the destructive warning, restore guidance,
   and successful retirement feedback without clipping. Rotation, member
   removal, workspace deletion, and per-device padding still pass.
+
+
+## Native automation-rule execution continuation
+
+- Flutter now ports the web evaluator over its derived SQLite projection:
+  create/property/class-carrier triggers, QueryAST criteria probes, ordinary
+  `rules-engine` action envelopes, acknowledged-id run rows, disabled and
+  non-match no-ops, `skipped_loop`, `skipped_depth_cap`, and `actions_failed`.
+  Rule actions enter the durable outbox, apply locally, and flush through the
+  existing sealed relay path. Evaluation batches serialize and workspace
+  switches await them before replacing rule/cache custody.
+- Nine evaluator scenarios, strict run-upload repository coverage, and a
+  sealed remote-trigger sync regression pass with clean full analysis. The
+  sync regression proves the action payload/provenance, relay acknowledgement,
+  strict audit upload, and local property effect.
+- The first live execution also exposed duplicate actions when an idempotent
+  relay replay re-presented the trigger. A second-pull regression failed with
+  two pushed action envelopes before the fix. Evaluation now consumes only
+  newly applied, state-changing envelopes from deterministic apply, matching
+  the web fresh-apply boundary; the same regression passes with one action and
+  one audit row, and the focused sync/evaluator/switch suites remain green.
+- A subsequent real run exposed the same re-fire during historical rebuild
+  replay. The pull's existing `replaying` flag now reaches deterministic apply
+  and suppresses evaluation for wipe/rebuild pages while leaving the live tail
+  eligible. The sync regression now also forces `rebuildPending` and proves
+  both replay classes leave exactly one action and one audit row.
+- Snapshot restoration can re-present a tail as fresh applies, so the
+  evaluator additionally dedupes each rule/trigger-envelope/node identity for
+  its session. A direct repeated-batch regression proves one action and one
+  run; workspace reset clears that identity set with the causal chains.
+
+- The real teardown also exposed an offline-banner collapse overflow: the
+  icon and long text remained in a row as animated width approached zero.
+  A render-tree dump isolated that row after empty Automation and Home captures
+  were clean. The banner now uses width-aware wrapping and hides below 40 px;
+  its regression passes at 310 px and zero width, alongside the narrow
+  Automation regression.
+
+- The final isolated real walk creates, edits, pauses/resumes, executes, audits,
+  and deletes a native rule with `stepFailed=false`. It verifies one real
+  property effect and one `actions_written` row, then finishes on the empty
+  Automation state with no rendering exception. Reviewed
+  `captures/automation-execution/35-automation-{editor,rule,audit,empty}.png`
+  plus tablet/desktop rule captures show reachable controls, responsive rows,
+  and the real last-run outcome without clipping. The full-flow render probe
+  identified the accent swatch row as the original 14 px overflow; it now wraps
+  at narrow widths, and both offline/sync banners use the shared responsive
+  content layout.

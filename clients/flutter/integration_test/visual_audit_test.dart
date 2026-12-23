@@ -851,6 +851,17 @@ Future<void> main() async {
 
         final repository = WorkflowRuleRepository(dio: auth.dio!);
         expect(await repository.list(), isEmpty);
+        final actionSchemaId = Uuid7.generate();
+        await auth.syncService!.emitLocal(
+          opType: 'propertySchema.create',
+          payload: OperationPayloads.propertySchemaCreate(
+            propertySchemaId: actionSchemaId,
+            name: 'Automation review',
+            type: 'text',
+          ),
+          affectedNodeIds: [actionSchemaId],
+        );
+        expect(await auth.syncService!.flush(), isEmpty);
         GoRouter.of(shellContext(tester)).push(Routes.settings);
         await reveal(find.byKey(const ValueKey('workflow-new-rule')));
         await tester.tap(find.byKey(const ValueKey('workflow-new-rule')));
@@ -865,7 +876,7 @@ Future<void> main() async {
         );
         await tester.enterText(
           find.byKey(const ValueKey('workflow-action-property-0')),
-          SystemPropertyUuids.taskStatus,
+          actionSchemaId,
         );
         await tester.enterText(
           find.byKey(const ValueKey('workflow-action-value-0')),
@@ -946,21 +957,44 @@ Future<void> main() async {
         await tester.tap(find.byKey(enabled));
         await tester.pump(const Duration(milliseconds: 700));
         expect((await repository.list()).single.enabled, isTrue);
+        auth.syncService!.invalidateWorkflowRuleCache();
 
-        await auth.dio!.post(
-          '/workflows/$ruleId/runs',
-          data: {
-            'runs': [
-              {
-                'triggerEnvelopeId': 'audit-trigger',
-                'nodeId': 'audit-node',
-                'actionsWritten': [
-                  {'opType': 'object.create', 'envelopeId': 'audit-action'},
-                ],
-                'outcome': 'actions_written',
-              },
+        final triggeredNodeId = Uuid7.generate();
+        await auth.syncService!.emitLocal(
+          opType: 'object.create',
+          payload: OperationPayloads.objectCreate(
+            objectId: triggeredNodeId,
+            contentAst: const [
+              {'type': 'text', 'text': 'Automation trigger'},
             ],
-          },
+          ),
+          affectedNodeIds: [triggeredNodeId],
+        );
+        final execution = await auth.syncService!.syncCycle();
+        expect(execution.push.errors, isEmpty);
+        expect(execution.pullError, isNull);
+        await auth.syncService!.settleWorkflowEvaluations();
+        var executed = false;
+        for (var attempt = 0; attempt < 40 && !executed; attempt++) {
+          final runs = await repository.runs(ruleId);
+          executed = runs.any(
+            (run) =>
+                run.nodeId == triggeredNodeId &&
+                run.outcome == 'actions_written' &&
+                run.actionsWritten.isNotEmpty,
+          );
+          if (!executed) {
+            await tester.pump(const Duration(milliseconds: 250));
+          }
+        }
+        expect(executed, isTrue, reason: 'the native evaluator posts its real run');
+        final automatedProperties = await auth.syncService!.cache
+            .getEffectiveProperties(triggeredNodeId);
+        expect(
+          automatedProperties.singleWhere(
+            (row) => row.propertySchemaId == actionSchemaId,
+          ).value,
+          'review',
         );
         await reveal(find.byKey(const ValueKey('workflow-refresh')));
         await tester.tap(find.byKey(const ValueKey('workflow-refresh')));
@@ -990,7 +1024,7 @@ Future<void> main() async {
           waitingFor: 'the empty rule list',
         );
         expect(await repository.list(), isEmpty);
-        await popTop(tester);
+        await captureAt('35-automation-empty', '390x844');
       });
       expect(
         stepFailed,

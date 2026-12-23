@@ -1177,17 +1177,17 @@ class _AccentRow extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 4),
-          Row(
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
             children: [
-              for (final e in entries) ...[
+              for (final e in entries)
                 _AccentSwatch(
                   color: e.swatch,
                   selected: e.selected,
                   label: e.label,
                   onTap: e.onTap,
                 ),
-                const SizedBox(width: 6),
-              ],
             ],
           ),
         ],

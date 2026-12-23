@@ -115,6 +115,17 @@ writes; `RemotePullHaltException('decrypt_failed')` tags decrypt halts. WS gaps
 never jump cursor (HTTP pull fills); `ProjectionHealth` is `behind` with parks,
 `quarantined` with dispositions at head, `fresh` when clean at target head.
 
+**Workflow evaluation consumes only fresh state-changing applies.** Never feed
+the whole decrypted page to `WorkflowEvaluator`: idempotent relay deliveries
+and historical wipe/rebuild replay would author duplicate actions. Filter to
+`out.applied` entries with `changed == true`, suppress evaluation when the
+pull's `replaying` flag is set, and keep the evaluator's session-scoped
+rule/trigger/node identity dedupe so checkpoint restores cannot repeat a
+match. `test/workflow_sync_test.dart` proves an ordinary second pull and a
+forced `rebuildPending` replay each leave one action and one audit row.
+Evaluating the raw page was the ruled-out failure path found by the real relay
+walk.
+
 **sqflite rule:** repositories use `AppDatabase.executor` (zone override from
 `runWithDatabaseExecutor`) and `runExecutorTransaction` — inside a remote unit
 always wrap work in `rootDb.transaction((txn) => runWithDatabaseExecutor(txn, ...))`

@@ -41,6 +41,13 @@ class WorkflowRuleRepository {
     await dio.delete<void>('/workflows/$id');
   }
 
+  Future<void> recordRuns(
+    String ruleId,
+    List<Map<String, dynamic>> runs,
+  ) async {
+    await dio.post<void>('/workflows/$ruleId/runs', data: {'runs': runs});
+  }
+
   Future<List<WorkflowRun>> runs(String ruleId) async {
     final response = await dio.get<Map<String, dynamic>>(
       '/workflows/$ruleId/runs',

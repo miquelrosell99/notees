@@ -6,6 +6,7 @@ import '../../core/api/error_reporter.dart';
 import '../../core/utils/sync_error_message.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/home/providers/sync_status_provider.dart';
+import 'responsive_banner_content.dart';
 
 /// The non-interrupting sync chrome: a thin progress bar below the status
 /// bar / display cutout while sync runs, a slim retry banner when the last
@@ -35,12 +36,7 @@ class SyncStatusHost extends StatelessWidget {
           right: 0,
           child: SafeArea(
             bottom: false,
-            child: Column(
-              children: [
-                SyncProgressBar(),
-                SyncErrorBanner(),
-              ],
-            ),
+            child: Column(children: [SyncProgressBar(), SyncErrorBanner()]),
           ),
         ),
       ],
@@ -107,8 +103,7 @@ class SyncProgressBar extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.bodySmall?.copyWith(
-                                    color:
-                                        theme.colorScheme.onPrimaryContainer,
+                                    color: theme.colorScheme.onPrimaryContainer,
                                     fontWeight: FontWeight.w500,
                                   ),
                                 ),
@@ -127,8 +122,7 @@ class SyncProgressBar extends StatelessWidget {
                             // M3 flat linear register: 4dp rounded track in
                             // primaryContainer with the accent indicator.
                             color: theme.colorScheme.primary,
-                            backgroundColor:
-                                theme.colorScheme.primaryContainer,
+                            backgroundColor: theme.colorScheme.primaryContainer,
                             borderRadius: BorderRadius.circular(2),
                           ),
                         ),
@@ -152,59 +146,46 @@ class SyncErrorBanner extends StatelessWidget {
     final theme = Theme.of(context);
     final error = status.rawError;
 
-    return AnimatedCrossFade(
-      firstChild: const SizedBox.shrink(),
-      secondChild: Container(
-        width: double.infinity,
-        color: theme.colorScheme.errorContainer,
-        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
-        child: SafeArea(
-          bottom: false,
-          child: Row(
-            children: [
-              Icon(
-                MdiIcons.cloudAlertOutline,
-                size: 18,
-                color: theme.colorScheme.onErrorContainer,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  humanizeSyncError(error ?? ''),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onErrorContainer,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-              TextButton(
-                onPressed: () =>
-                    context.read<AuthProvider>().retryWorkspacePull(),
-                child: Text(
-                  'Retry',
-                  style: TextStyle(color: theme.colorScheme.onErrorContainer),
-                ),
-              ),
-              Semantics(
-                label: 'Dismiss',
-                button: true,
-                child: IconButton(
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(
-                    MdiIcons.close,
-                    size: 18,
-                    color: theme.colorScheme.onErrorContainer,
-                  ),
-                  onPressed: status.dismissError,
-                ),
-              ),
-            ],
+    if (error == null) return const SizedBox.shrink();
+    return Container(
+      width: double.infinity,
+      color: theme.colorScheme.errorContainer,
+      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
+      child: SafeArea(
+        bottom: false,
+        child: ResponsiveBannerContent(
+          icon: MdiIcons.cloudAlertOutline,
+          message: humanizeSyncError(error),
+          color: theme.colorScheme.onErrorContainer,
+          textStyle: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onErrorContainer,
+            fontWeight: FontWeight.w500,
           ),
+          actions: [
+            TextButton(
+              onPressed: () =>
+                  context.read<AuthProvider>().retryWorkspacePull(),
+              child: Text(
+                'Retry',
+                style: TextStyle(color: theme.colorScheme.onErrorContainer),
+              ),
+            ),
+            Semantics(
+              label: 'Dismiss',
+              button: true,
+              child: IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: Icon(
+                  MdiIcons.close,
+                  size: 18,
+                  color: theme.colorScheme.onErrorContainer,
+                ),
+                onPressed: status.dismissError,
+              ),
+            ),
+          ],
         ),
       ),
-      crossFadeState:
-          error != null ? CrossFadeState.showSecond : CrossFadeState.showFirst,
-      duration: const Duration(milliseconds: 250),
     );
   }
 }
@@ -232,30 +213,30 @@ class SyncStatusSheet extends StatelessWidget {
 
     final (icon, discColor, iconColor) = switch (status.phase) {
       SyncPhase.upToDate => (
-          MdiIcons.cloudCheckOutline,
-          theme.colorScheme.primaryContainer,
-          theme.colorScheme.onPrimaryContainer,
-        ),
+        MdiIcons.cloudCheckOutline,
+        theme.colorScheme.primaryContainer,
+        theme.colorScheme.onPrimaryContainer,
+      ),
       SyncPhase.syncing => (
-          MdiIcons.cloudSyncOutline,
-          theme.colorScheme.primaryContainer,
-          theme.colorScheme.onPrimaryContainer,
-        ),
+        MdiIcons.cloudSyncOutline,
+        theme.colorScheme.primaryContainer,
+        theme.colorScheme.onPrimaryContainer,
+      ),
       SyncPhase.waiting => (
-          MdiIcons.cloudUploadOutline,
-          theme.colorScheme.primaryContainer,
-          theme.colorScheme.onPrimaryContainer,
-        ),
+        MdiIcons.cloudUploadOutline,
+        theme.colorScheme.primaryContainer,
+        theme.colorScheme.onPrimaryContainer,
+      ),
       SyncPhase.attention => (
-          MdiIcons.cloudAlertOutline,
-          theme.colorScheme.errorContainer,
-          theme.colorScheme.onErrorContainer,
-        ),
+        MdiIcons.cloudAlertOutline,
+        theme.colorScheme.errorContainer,
+        theme.colorScheme.onErrorContainer,
+      ),
       SyncPhase.degraded => (
-          MdiIcons.cloudAlertOutline,
-          theme.colorScheme.tertiaryContainer,
-          theme.colorScheme.onTertiaryContainer,
-        ),
+        MdiIcons.cloudAlertOutline,
+        theme.colorScheme.tertiaryContainer,
+        theme.colorScheme.onTertiaryContainer,
+      ),
     };
 
     return SafeArea(
@@ -276,15 +257,17 @@ class SyncStatusSheet extends StatelessWidget {
             const SizedBox(height: 16),
             Text(
               status.headline,
-              style: theme.textTheme.titleMedium
-                  ?.copyWith(fontWeight: FontWeight.w600),
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 6),
             Text(
               status.supportingLine,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
               textAlign: TextAlign.center,
             ),
             if (status.syncing && status.fraction != null) ...[
@@ -308,8 +291,9 @@ class SyncStatusSheet extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               'Rebuild and checkpoint controls live in Settings → Sync',
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
               textAlign: TextAlign.center,
             ),
           ],

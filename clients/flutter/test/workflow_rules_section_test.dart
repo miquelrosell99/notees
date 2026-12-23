@@ -156,4 +156,32 @@ void main() {
     expect(deleted, 'rule-1');
     expect(find.text('No rules yet.'), findsOneWidget);
   });
+
+  testWidgets('empty automation fits a narrow settings column', (tester) async {
+    tester.view.physicalSize = const Size(310, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: WorkflowRulesSection(
+              rulesLoader: () async => const [],
+              creator: (_) => throw UnimplementedError(),
+              patcher: (_, _) => throw UnimplementedError(),
+              deleter: (_) => throw UnimplementedError(),
+              runsLoader: (_) async => const [],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('No rules yet.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

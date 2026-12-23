@@ -15,12 +15,14 @@ import '../../core/utils/uuid7.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/canonical_snapshot.dart';
 import '../../data/models/node.dart';
+import '../../data/models/workflow_rule.dart';
 import '../../data/repositories/node_cache_repository.dart';
 import '../../data/repositories/relay_client.dart';
 import '../../data/repositories/relay_outbox_repository.dart';
 import '../../data/repositories/sync_lease_repository.dart';
 import '../../data/repositories/relay_ws_client.dart';
 import '../../data/repositories/sync_watermark_repository.dart';
+import '../../data/repositories/workflow_rule_repository.dart';
 import '../models/node_history_entry.dart';
 import '../models/relay/hlc.dart';
 import '../models/relay/operation_envelope.dart';
@@ -38,6 +40,7 @@ import './remote_deterministic_apply.dart';
 import './store_change_bus.dart';
 import './undo_capture.dart';
 import './undo_journal.dart';
+import './workflow_evaluator.dart';
 
 /// Exception thrown when the sync protocol encounters an unrecoverable error.
 class SyncV2Exception implements Exception {
@@ -150,6 +153,12 @@ class SyncV2Service {
     _cache,
     _remoteApplyMutex,
   );
+  late final WorkflowRuleRepository _workflowRuleRepository =
+      WorkflowRuleRepository(dio: dio);
+  WorkflowEvaluator? _workflowEvaluator;
+  String? _workflowEvaluatorWorkspaceId;
+  ({int at, List<WorkflowRule> rules})? _workflowRulesCache;
+  Future<void> _workflowEvaluationTail = Future.value();
   bool _restoreInProgress = false;
   int? _lastObservedRestoreEpoch;
   int? _lastObservedHeadSeq;
@@ -305,6 +314,11 @@ class SyncV2Service {
         await inFlight;
       } catch (_) {}
     }
+    await _workflowEvaluationTail;
+    _workflowEvaluator?.reset();
+    _workflowEvaluator = null;
+    _workflowEvaluatorWorkspaceId = null;
+    _workflowRulesCache = null;
     final db = await _database.database;
     await db.insert('sync_state', {
       'key': _workspaceIdKey,
@@ -389,6 +403,88 @@ class SyncV2Service {
   /// restored): notify the change bus so live query views re-run
   /// (StoreChangeBus — the web workspace client's subscribe notify twin).
   void _notifyStoreChanged() => StoreChangeBus.instance.notify();
+
+  WorkflowEvaluator _workflowEvaluatorFor(String workspaceId) {
+    final existing = _workflowEvaluator;
+    if (existing != null && _workflowEvaluatorWorkspaceId == workspaceId) {
+      return existing;
+    }
+    final created = WorkflowEvaluator(
+      database: _database,
+      workspaceId: workspaceId,
+      rules: _fetchWorkflowRules,
+      writeActions: _writeWorkflowActions,
+      makeEnvelope: ({
+        required opType,
+        required payload,
+        required affectedNodeIds,
+      }) => _buildEnvelope(
+        opType: opType,
+        payload: payload,
+        affectedNodeIds: affectedNodeIds,
+        client: rulesEngineClient,
+      ),
+      recordRun: (run) {
+        unawaited(_postWorkflowRun(run));
+      },
+    );
+    _workflowEvaluator = created;
+    _workflowEvaluatorWorkspaceId = workspaceId;
+    return created;
+  }
+
+  void invalidateWorkflowRuleCache() {
+    _workflowRulesCache = null;
+  }
+
+  Future<List<WorkflowRule>> _fetchWorkflowRules() async {
+    if (serverless) return const [];
+    final cached = _workflowRulesCache;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (cached != null && now - cached.at < 30000) return cached.rules;
+    final rules = await _workflowRuleRepository.list();
+    _workflowRulesCache = (at: now, rules: rules);
+    return rules;
+  }
+
+  Future<Set<String>> _writeWorkflowActions(
+    List<OperationEnvelope> envelopes,
+  ) async {
+    for (final envelope in envelopes) {
+      OperationPayloads.validatePayload(envelope.opType, envelope.payload);
+      await _outbox.enqueue(envelope);
+      await _applyAndRecordLocal([envelope]);
+    }
+    final report = await flushDetailed();
+    final acknowledged = report.acknowledgedIds.toSet();
+    return envelopes
+        .map((envelope) => envelope.id)
+        .where(acknowledged.contains)
+        .toSet();
+  }
+
+  Future<void> _postWorkflowRun(WorkflowEvaluationRun run) async {
+    try {
+      await _workflowRuleRepository.recordRuns(run.ruleId, [run.toJson()]);
+    } catch (_) {}
+  }
+
+  void _scheduleWorkflowEvaluation(List<OperationEnvelope> envelopes) {
+    if (serverless || envelopes.isEmpty) return;
+    final previous = _workflowEvaluationTail;
+    _workflowEvaluationTail = () async {
+      try {
+        await previous;
+        final workspaceId = envelopes.first.workspaceId;
+        await _workflowEvaluatorFor(workspaceId).evaluate(envelopes);
+      } catch (error) {
+        debugPrint('SyncV2Service: workflow evaluation skipped: $error');
+      }
+    }();
+  }
+
+  @visibleForTesting
+  Future<void> settleWorkflowEvaluations() => _workflowEvaluationTail;
 
   /// Opens one relay page without advancing the workspace's normal sync cursor.
   /// Shared-space mirroring keeps its own independent cursor.
@@ -1234,6 +1330,7 @@ class SyncV2Service {
           final stats = await _applyRemoteBatchDeterministic(
             opened,
             seqs: legacySeqs,
+            replay: replaying,
           );
           appliedOps += stats.applied;
           if (stats.maxHlc.compareTo(maxHlc) > 0) maxHlc = stats.maxHlc;
@@ -1322,6 +1419,7 @@ class SyncV2Service {
           final stats = await _applyRemoteBatchDeterministic(
             subPlain,
             seqs: subSeqs,
+            replay: replaying,
           );
           appliedOps += stats.applied;
           if (stats.maxHlc.compareTo(maxHlc) > 0) maxHlc = stats.maxHlc;
@@ -1417,6 +1515,7 @@ class SyncV2Service {
     List<OperationEnvelope> plain, {
     required Map<String, int> seqs,
     bool advanceCursor = false,
+    bool replay = false,
   }) async {
     if (plain.isEmpty) {
       return (applied: 0, maxHlc: const Hlc(physical: 0, logical: 0));
@@ -1479,6 +1578,12 @@ class SyncV2Service {
           _lastObservedHeadSeq = maxSeq;
         }
       }
+    }
+    if (!replay) {
+      _scheduleWorkflowEvaluation([
+        for (final item in out.applied)
+          if (item.changed) item.envelope,
+      ]);
     }
     _clock.update(maxHlc);
     return (applied: changedCount, maxHlc: maxHlc);
@@ -2476,6 +2581,7 @@ class SyncV2Service {
     required String opType,
     required Map<String, dynamic> payload,
     required List<String> affectedNodeIds,
+    String client = 'flutter',
   }) async {
     final workspaceId = await getWorkspaceId();
     if (workspaceId == null) {
@@ -2486,7 +2592,7 @@ class SyncV2Service {
       workspaceId: workspaceId,
       actorId: actorId,
       deviceId: _clientId,
-      client: 'flutter',
+      client: client,
       hlc: _clock.advance(),
       affectedNodeIds: await _authorAffectedNodeIds(
         opType,

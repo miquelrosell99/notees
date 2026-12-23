@@ -42,6 +42,7 @@ void main() {
                   'rule': {...rule, 'enabled': false},
                 },
                 ('DELETE', '/workflows/rule-1') => {'ok': true},
+                ('POST', '/workflows/rule-1/runs') => {'ok': true, 'count': 1},
                 ('GET', '/workflows/rule-1/runs') => {
                   'runs': [
                     {
@@ -83,6 +84,16 @@ void main() {
       isFalse,
     );
     await repository.delete('rule-1');
+    final uploadedRun = {
+      'triggerEnvelopeId': 'envelope-1',
+      'nodeId': 'node-1',
+      'actionsWritten': [
+        {'opType': 'object.create', 'envelopeId': 'action-1'},
+      ],
+      'outcome': 'actions_written',
+      'detail': null,
+    };
+    await repository.recordRuns('rule-1', [uploadedRun]);
     final runs = await repository.runs('rule-1');
     expect(runs.single.outcome, 'actions_written');
     expect(runs.single.actionsWritten.single['envelopeId'], 'action-1');
@@ -92,9 +103,13 @@ void main() {
       'POST',
       'PATCH',
       'DELETE',
+      'POST',
       'GET',
     ]);
     expect(requests[1].data, body);
     expect(requests[2].data, {'enabled': false});
+    expect(requests[4].data, {
+      'runs': [uploadedRun],
+    });
   });
 }

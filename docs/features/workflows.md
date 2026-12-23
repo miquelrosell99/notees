@@ -8,7 +8,7 @@ A **workflow rule** watches operations applied to a workspace and reacts: *when 
 
 A rule's effects are evaluated once more, but a match there is recorded as `skipped_depth_cap` rather than executed, so one batch fires at most one hop. A rule's own actions never re-trigger that rule; a causal loop is recorded as `skipped_loop`. Triggers cover creates and property/class writes, not moves, deletes, or restores. Every firing attempt lands in an append-only run audit (`GET /api/workflows/:id/runs`); a failed action is audited and does not block the triggering write. Rules live in the server's coordination database, not the operation log. Any signed-in principal can read rules and runs, while only the owner/admin or operator key can create, change, or delete them.
 
-The native Flutter surface creates and edits rules with strict local QueryAST and action validation, pauses/resumes them, shows the newest run outcome, refreshes the audit, and confirms deletion. On-device rule evaluation is a separate engine concern; the administration surface does not claim to evaluate rules itself.
+The native Flutter surface creates and edits rules with strict local QueryAST and action validation, pauses/resumes them, shows the newest run outcome, refreshes the audit, and confirms deletion. Flutter evaluates freshly applied remote envelopes on-device, writes actions through its durable outbox with `rules-engine` provenance, enforces the same loop/depth policy, and uploads acknowledged-action run rows.
 
 Example — flag every new Paper for review:
 
