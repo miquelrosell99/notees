@@ -84,7 +84,7 @@ Root `CHANGELOG.md` is the single changelog, following [Keep a Changelog](https:
 
 2. `node scripts/gates/check-changelog.mjs` (part of `pnpm docs:check` and CI job `docs-and-changelog`) rejects non-standard groups, empty groups, stray bullets outside groups, malformed version/date headings, or leftover `docs/changelog/entries/`.
 3. On rebase conflicts inside `[Unreleased]`, keep both sides' bullets (append to your group rather than editing others' entries).
-4. **Core release promotion:** on a core `vX.Y.Z` release commit (`chore(release): vX.Y.Z`), move the filled `## [Unreleased]` entries under `## [X.Y.Z] - YYYY-MM-DD` and leave a fresh empty `## [Unreleased]` above it. Historical entries below the archive divider (`## YYYY-MM-DD` date sections) are frozen — never edit or delete them.
+4. **Core release promotion:** on a core `vX.Y.Z` release commit (`chore(release): vX.Y.Z`), move the filled `## [Unreleased]` entries under `## [X.Y.Z] - YYYY-MM-DD` and leave a fresh empty `## [Unreleased]` above it. Historical `## YYYY-MM` monthly sections are condensed summaries of the retired fragment archive (full detail in git history) — never edit or delete them or past version entries.
 
 Record boundaries:
 

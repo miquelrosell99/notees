@@ -277,8 +277,8 @@ At core `v*` release time, promote the filled `## [Unreleased]` entries into
 `## [X.Y.Z] - YYYY-MM-DD` in a `chore(release): vX.Y.Z` commit and leave a fresh
 empty `## [Unreleased]` above it. Client releases with prefixed tags
 (`cli-v*`, `flutter-v*`, etc.) also update their `clients/<name>/CHANGELOG.md`.
-Entries below the archive divider under `## YYYY-MM-DD` date headings are frozen
-history from the retired fragment archive — never edit or delete them. Never
+The `## YYYY-MM` monthly sections below are condensed summaries of the retired
+fragment archive (full detail in git history) — never edit or delete them. Never
 create fragment files, `docs/changelog/` pages, or a `changelog:build` script.
 On rebase conflict in `[Unreleased]`, keep both sides' bullets. `pnpm docs:check` runs
 `scripts/gates/check-docs-links.mjs` and `scripts/gates/check-changelog.mjs`
