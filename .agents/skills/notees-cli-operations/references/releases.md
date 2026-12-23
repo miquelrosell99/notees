@@ -36,7 +36,7 @@ operate that stack with the root `notees-operations` skill, not this one.
 
 ## Cutting a release
 
-1. Land the change on `main` with its changelog fragment (`docs/changelog/entries/YYYY-MM/` + `pnpm changelog:build` month pages) and a green gate.
+1. Land the change on `main` with its entry under `## [Unreleased]` in root `CHANGELOG.md` and its release notes in `clients/cli/CHANGELOG.md` (Keep a Changelog), with `pnpm docs:check` green.
 2. Bump `CLI_VERSION` in `src/cli.ts` to match the server train version.
 3. `pnpm -r --workspace-concurrency=1 build` (the full recursive build, the
    exact command CI runs — a CLI-only `pnpm build` against stale

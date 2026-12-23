@@ -1,3 +1,0 @@
-- **feat(web): generate and copy strong passphrases for confidential shares.** The confidential-share form now starts with a 130-bit passphrase in unambiguous five-character groups, supports regeneration and custom passwords, and keeps the last successfully sealed password available through **Copy password** for separate delivery. The password still goes only through the local scrypt → AES-GCM path.
-  - Verification: confidential crypto 5 tests + Share modal 11 tests green, including the generated-format and clipboard pins; `@notees/web` typecheck clean.
-  - Files: `apps/web/src/features/sharing/{confidentialCrypto.ts,ConfidentialSection.tsx}`, `apps/web/test/{confidential-crypto.test.ts,share-modal.test.tsx}`, `docs/features/sharing.md`, `CHANGELOG.md`.

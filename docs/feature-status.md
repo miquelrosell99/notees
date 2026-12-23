@@ -1,6 +1,6 @@
 # Feature status
 
-Honesty, up front — every feature below is labeled. **Today** means it ships and works as described in these docs; **Designed** means the model or specification is settled but the surface is not built yet. Each row summarizes and links to the feature's canonical page, where full contracts live. The shipped-work record is in the [changelog](changelog/README.md).
+Honesty, up front — every feature below is labeled. **Today** means it ships and works as described in these docs; **Designed** means the model or specification is settled but the surface is not built yet. Each row summarizes and links to the feature's canonical page, where full contracts live. The shipped-work record is in root [CHANGELOG.md](../CHANGELOG.md).
 
 | Feature | State |
 |---|---|
@@ -35,4 +35,4 @@ Honesty, up front — every feature below is labeled. **Today** means it ships a
 | Word add-in (`clients/word` + `notees word serve` + `notees serve`) | **Today** — Office.js task pane with source search, field-code citations, in-place refresh, and bibliography, served locally by `notees word serve` (loopback gateway + rendered sideload manifest + same-origin `/api` proxy, default port 8471) and paired with the `notees serve` citation bridge. Sideload via Windows shared-folder catalog, Word for Mac `wef` folder, or Word on the web admin-center upload. Release zips on `word-v*` tags (e.g. [word-v0.1.2](https://github.com/miquelrosell99/notees/releases/tag/word-v0.1.2)). No store distribution or native COM plugin. Full setup and host caveats: [word](features/word.md), [clients/word README](../clients/word/README.md) |
 | MCP server (`notees mcp serve`) | **Today** — stdio JSON-RPC MCP server built into the CLI (Content-Length framing with LF/CRLF tolerance, private per-process projection per workspace, 16 tools covering reads/create/update/move/delete/property/tag/asset/import/merge/date, `dry_run` on every mutating tool, verified write ack + read-back, merge preview fingerprint guard). Setup: [cli.md](cli.md#mcp-server-notees-mcp-serve) |
 
-The documentation front door is [docs/README.md](README.md); the ideas behind the product are in [philosophy.md](philosophy.md); what shipped when is in the [changelog](changelog/README.md).
+The documentation front door is [docs/README.md](README.md); the ideas behind the product are in [philosophy.md](philosophy.md); what shipped when is in root [CHANGELOG.md](../CHANGELOG.md).

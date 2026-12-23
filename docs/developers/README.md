@@ -69,7 +69,7 @@ the sha256 identity of the corpus across `packages/protocol/fixtures/` and
 
 The normative model and wire spec live in
 [packages/protocol/SCHEMA.md](../../packages/protocol/SCHEMA.md); the
-shipped-work record lives in the [changelog](../changelog/README.md) (per-change fragments under `docs/changelog/entries/`,
-compiled monthly pages via `pnpm changelog:build`), and in-flight proposals live
+shipped-work record lives in root [CHANGELOG.md](../../CHANGELOG.md) (Keep a Changelog —
+`[Unreleased]` plus dated version sections), and in-flight proposals live
 in `.plans/YYYY-MM-DD-HHMM-<slug>/` folders (deleted once their implementable
 work ships — see [development.md](development.md) "Retire shipped plans").

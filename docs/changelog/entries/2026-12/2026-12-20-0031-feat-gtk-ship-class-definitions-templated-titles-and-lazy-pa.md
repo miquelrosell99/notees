@@ -1,3 +1,0 @@
-- **feat(gtk): ship class definitions, templated titles, and lazy page sections.** Class View edits class chrome, extends, binding flags, and schema definitions; class pills reorder natively. One cycle-safe displayTemplate resolver feeds navigation, collections, pickers, references, and backlinks. Lazy backlinks, unlinked mentions, and activity no longer reset open drafts during background refresh.
-  - Verification: full GTK gate 1,989 passed / 4 skipped, ruff and mypy clean across 96 source files; live custom class extends/binding/template/reorder and Research notes backlink/activity flows.
-  - Files: `clients/gtk/{src,tests,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.

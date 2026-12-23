@@ -1,3 +1,0 @@
-- **fix(flutter): hand off complete epoch history and bind snapshot watermarks.** Invitations now wrap every readable key epoch, acceptance opens the complete set before joining, and snapshot single-file/multipart uploads send the producer cursor as `upToSeq` on every request. A post-rotation live scenario proves a new member reconstructs both historical epochs before any snapshot exists.
-  - Verification: focused 50 tests + expanded live server scenario; full Flutter 1542 tests and analyze clean.
-  - Files: `clients/flutter/lib/{core/crypto/recipient_custody.dart,data/repositories/{recipient_repository.dart,relay_client.dart},domain/services/sync_v2_service.dart}`, affected Flutter tests, `clients/flutter/{docs/recipient-custody.md,CHANGELOG.md}`, `CHANGELOG.md`.

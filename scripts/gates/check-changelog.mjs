@@ -1,239 +1,243 @@
-// Changelog fragment gate: source of truth is one file per change under
-// docs/changelog/entries/<YYYY-MM>/, and docs/changelog/YYYY-MM.md plus
-// docs/changelog/README.md are generated from those fragments.
-// Default mode checks fragments and verifies generated pages are in sync.
-// `--write` regenerates the month pages + index and removes stale month pages.
+// Keep a Changelog gate (and retired-fragment archive folder helper).
+// Run from the repo root:
+//   node scripts/gates/check-changelog.mjs                         # check root CHANGELOG.md (Keep a Changelog)
+//   node scripts/gates/check-changelog.mjs --fold --write          # fold docs/changelog/ month pages into CHANGELOG.md
+// Flags: --root <dir> (default process.cwd()), --dir <relDir> (default docs/changelog).
+// Zero dependencies (Node 22+). --fold only writes CHANGELOG.md; remove docs/changelog/
+// with your VCS (`git rm -r docs/changelog`) after reviewing the folded file.
+
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
-const ENTRY_NAME = /^(\d{4})-(\d{2})-(\d{2})-(\d{4})-([a-z0-9][a-z0-9-]*)\.md$/;
-const MONTH_FILE = /^\d{4}-\d{2}\.md$/;
-const RECENT_COUNT = 15;
+export const CHANGELOG_GROUPS = ['Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security'];
+const GROUP_SET = new Set(CHANGELOG_GROUPS);
+const VERSION_HEADING = /^## \[([^\]]+)\] - (\d{4}-\d{2}-\d{2})$/;
+const DATE_HEADING = /^## (\d{4}-\d{2}-\d{2})$/;
+const SEMVER = /^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 
-function isValidDate(y, m, d) {
-  const dt = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
-  return dt.getUTCFullYear() === Number(y) && dt.getUTCMonth() === Number(m) - 1 && dt.getUTCDate() === Number(d);
+function isCalendarDate(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return false;
+  const [, y, mo, d] = m;
+  const dt = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
+  return dt.getUTCFullYear() === Number(y) && dt.getUTCMonth() === Number(mo) - 1 && dt.getUTCDate() === Number(d);
 }
 
-export function validateFragment(relDir, fileName, content) {
+// Strip fenced code blocks and HTML comments so example headings/bullets inside
+// entries never confuse section parsing.
+function significantLines(text) {
+  const out = [];
+  let fence = null;
+  let inComment = false;
+  for (const line of text.split('\n')) {
+    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (fenceMatch) {
+      const marker = fenceMatch[1][0];
+      if (!fence) fence = marker;
+      else if (fence === marker) fence = null;
+      out.push({ line: '', inCode: true });
+      continue;
+    }
+    if (fence) {
+      out.push({ line: '', inCode: true });
+      continue;
+    }
+    let rest = line;
+    if (inComment) {
+      const end = rest.indexOf('-->');
+      if (end === -1) { out.push({ line: '', inCode: false }); continue; }
+      rest = rest.slice(end + 3);
+      inComment = false;
+    }
+    while (rest.includes('<!--')) {
+      const start = rest.indexOf('<!--');
+      const end = rest.indexOf('-->', start + 4);
+      if (end === -1) {
+        rest = rest.slice(0, start);
+        inComment = true;
+        break;
+      }
+      rest = rest.slice(0, start) + rest.slice(end + 3);
+    }
+    out.push({ line: rest, inCode: false });
+  }
+  return out;
+}
+
+export function checkChangelog(rootDir, { relDir = 'docs/changelog' } = {}) {
   const problems = [];
-  const match = ENTRY_NAME.exec(fileName);
-  if (!match) {
-    return [`filename must match YYYY-MM-DD-NNNN-slug.md (lowercase slug): ${fileName}`];
+  const fileAbs = path.join(rootDir, 'CHANGELOG.md');
+  if (!fs.existsSync(fileAbs)) {
+    return { ok: false, problems: ['missing root CHANGELOG.md'], versionCount: 0 };
   }
-  const [, y, m, d, ,] = match;
-  const date = `${y}-${m}-${d}`;
-  const month = `${y}-${m}`;
-  if (!isValidDate(y, m, d)) problems.push(`invalid calendar date ${date}`);
-  if (path.basename(relDir) !== month || path.basename(path.dirname(relDir)) !== 'entries') {
-    problems.push(`folder must be entries/${month} for date ${date}`);
+  const entriesDir = path.join(rootDir, relDir, 'entries');
+  if (fs.existsSync(entriesDir)) {
+    problems.push(`${relDir}/entries/ still exists — Keep a Changelog uses only root CHANGELOG.md (fold and remove ${relDir}/)`);
   }
-  if (content.includes('\r')) problems.push('contains CRLF line endings (use LF)');
-  if (!content.startsWith('- ') && !content.startsWith('### ')) {
-    problems.push('must start with `- ` (one Markdown bullet) or a `### ` group label followed by bullets');
+  const raw = fs.readFileSync(fileAbs, 'utf8');
+  const lines = significantLines(raw);
+  const nonEmpty = lines.find((l) => l.line.trim() !== '');
+  if (!nonEmpty || nonEmpty.line.trim() !== '# Changelog') {
+    problems.push('first non-empty line of CHANGELOG.md must be "# Changelog"');
   }
-  if (!content.endsWith('\n')) problems.push('must end with a newline');
-  if (content.split('\n').some((line) => /^#{1,2}\s/.test(line))) {
-    problems.push('must not contain # or ## headings; the month title and date headings are generated (### group labels are allowed)');
-  }
-  return problems;
-}
 
-export function collectEntries(rootDir, relChangelogDir = 'docs/changelog') {
-  const entriesDir = path.join(rootDir, relChangelogDir, 'entries');
-  const entries = [];
-  const errors = [];
-  const seenSlots = new Set();
-  if (!fs.existsSync(entriesDir)) return { entries, errors: [`missing entries directory: ${relChangelogDir}/entries/`] };
-  const months = fs.readdirSync(entriesDir, { withFileTypes: true })
-    .filter((d) => d.isDirectory())
-    .map((d) => d.name)
-    .sort();
-  for (const month of months) {
-    const relDir = `${relChangelogDir}/entries/${month}`;
-    const absDir = path.join(rootDir, relDir);
-    const files = fs.readdirSync(absDir).filter((f) => !f.startsWith('.'));
-    for (const file of files) {
-      const absFile = path.join(absDir, file);
-      if (!fs.statSync(absFile).isFile()) {
-        errors.push(`unexpected non-file in entries folder: ${relDir}/${file}`);
-        continue;
-      }
-      const content = fs.readFileSync(absFile, 'utf8');
-      const fileErrors = validateFragment(relDir, file, content).map((msg) => `${relDir}/${file}: ${msg}`);
-      errors.push(...fileErrors);
-      if (fileErrors.length > 0) continue;
-      const m = ENTRY_NAME.exec(file);
-      const date = `${m[1]}-${m[2]}-${m[3]}`;
-      const seq = m[4];
-      const slot = `${date}#${seq}`;
-      if (seenSlots.has(slot)) {
-        errors.push(`${relDir}/${file}: duplicate date+sequence slot ${date}-${seq} (bump NNNN to a unique number)`);
-        continue;
-      }
-      seenSlots.add(slot);
-      entries.push({ fileName: file, date, month, seq, relPath: `${relDir}/${file}`, content: content.replace(/\n$/, '') });
+  const sections = [];
+  let current = null;
+  let inGroup = false;
+  for (const { line } of lines) {
+    const h2 = /^## (.+?)\s*$/.exec(line);
+    if (h2) {
+      current = { title: h2[1], raw: `## ${h2[1]}`, groups: [], bulletsOutsideGroup: 0 };
+      sections.push(current);
+      inGroup = false;
+      continue;
+    }
+    if (/^# /.test(line) || !current) continue;
+    const h3 = /^### (.+?)\s*$/.exec(line);
+    if (h3) {
+      current.groups.push({ title: h3[1], bullets: 0 });
+      inGroup = true;
+      continue;
+    }
+    if (/^\[[^\]]+\]:\s*\S+/.test(line.trim())) continue; // link reference definition
+    if (/^-\s+/.test(line)) {
+      if (inGroup && current.groups.length > 0) current.groups[current.groups.length - 1].bullets += 1;
+      else current.bulletsOutsideGroup += 1;
     }
   }
-  entries.sort((a, b) => a.month.localeCompare(b.month) || a.date.localeCompare(b.date) || a.seq.localeCompare(b.seq));
-  return { entries, errors };
-}
 
-export function headlineOf(content, maxLen = 110) {
-  const firstLine = content.split('\n')[0].replace(/^-\s+/, '');
-  const bold = /\*\*([^*]+)\*\*/.exec(firstLine);
-  let text = bold ? bold[1] : firstLine;
-  text = text.replace(/`/g, '').replace(/\*\*/g, '').trim();
-  if (text.length > maxLen) text = `${text.slice(0, maxLen - 1).trimEnd()}…`;
-  return text;
-}
-
-export function renderMonthPage(month, entriesForMonth) {
-  const byDate = new Map();
-  for (const e of entriesForMonth) {
-    if (!byDate.has(e.date)) byDate.set(e.date, []);
-    byDate.get(e.date).push(e.content);
+  const unreleased = sections.filter((s) => s.title === 'Unreleased' || s.title === '[Unreleased]');
+  if (unreleased.length !== 1 || !sections.some((s) => s.raw === '## [Unreleased]')) {
+    problems.push('CHANGELOG.md must contain exactly one "## [Unreleased]" heading');
   }
-  const dates = [...byDate.keys()].sort().reverse();
-  const blocks = dates.map((date) => {
-    const items = byDate.get(date);
-    let body = items[0];
-    for (let i = 1; i < items.length; i++) {
-      body += (items[i].startsWith('###') || items[i - 1].startsWith('###') ? '\n\n' : '\n') + items[i];
+
+  const seenVersions = new Set();
+  const seenDates = new Set();
+  let versionCount = 0;
+
+  for (const s of sections) {
+    if (s.raw === '## [Unreleased]') {
+      for (const g of s.groups) {
+        if (!GROUP_SET.has(g.title)) problems.push(`[Unreleased]: non-standard group "### ${g.title}" (use ${CHANGELOG_GROUPS.join(', ')})`);
+        if (g.bullets === 0) problems.push(`[Unreleased]: group "### ${g.title}" has no top-level "- " entries`);
+      }
+      if (s.bulletsOutsideGroup > 0) problems.push(`[Unreleased]: ${s.bulletsOutsideGroup} entry bullet(s) outside a "### Added/Changed/..." group`);
+      continue;
     }
-    return `## ${date}\n\n${body}`;
-  });
-  return [
-    `# Changelog — ${month}`,
-    '',
-    `Generated by \`pnpm changelog:build\` from \`docs/changelog/entries/${month}/\` — edit the fragment files, never this page.`,
-    '',
-    'Back to the [changelog index](README.md).',
-    '',
-    blocks.join('\n\n'),
-    '',
-  ].join('\n');
+    const vm = VERSION_HEADING.exec(s.raw);
+    if (vm) {
+      const [, ver, date] = vm;
+      versionCount += 1;
+      if (!SEMVER.test(ver)) problems.push(`${s.raw}: "${ver}" is not a semantic version`);
+      if (!isCalendarDate(date)) problems.push(`${s.raw}: "${date}" is not a real calendar date`);
+      const key = ver.replace(/^v/, '');
+      if (seenVersions.has(key)) problems.push(`duplicate version heading for ${ver}`);
+      seenVersions.add(key);
+      for (const g of s.groups) {
+        if (!GROUP_SET.has(g.title)) problems.push(`${s.raw}: non-standard group "### ${g.title}"`);
+        if (g.bullets === 0) problems.push(`${s.raw}: group "### ${g.title}" has no top-level "- " entries`);
+      }
+      if (s.bulletsOutsideGroup > 0) problems.push(`${s.raw}: entry bullets outside a "### Added/Changed/..." group`);
+      continue;
+    }
+    const dm = DATE_HEADING.exec(s.raw);
+    if (dm) {
+      const date = dm[1];
+      if (!isCalendarDate(date)) problems.push(`${s.raw}: "${date}" is not a real calendar date`);
+      if (seenDates.has(date)) problems.push(`duplicate date-archive heading "${s.raw}"`);
+      seenDates.add(date);
+      continue;
+    }
+    problems.push(`unexpected '## ${s.title}' heading (expected [Unreleased], [X.Y.Z] - YYYY-MM-DD, or a folded YYYY-MM-DD archive date)`);
+  }
+
+  return { ok: problems.length === 0, problems, versionCount };
 }
 
-export function renderIndex(entries, relChangelogDir = 'docs/changelog') {
-  const months = new Map();
-  for (const e of entries) {
-    if (!months.has(e.month)) months.set(e.month, { count: 0, dates: new Set() });
-    const m = months.get(e.month);
-    m.count += 1;
-    m.dates.add(e.date);
+export function foldFragmentArchive(rootDir, { relDir = 'docs/changelog', write = false } = {}) {
+  const problems = [];
+  const baseAbs = path.join(rootDir, relDir);
+  if (!fs.existsSync(baseAbs)) {
+    return { ok: false, problems: [`missing ${relDir}/ directory to fold`], fragmentCount: 0, dateCount: 0, content: '' };
   }
-  const monthLinks = [...months.keys()].sort().reverse().map((ym) => {
-    const info = months.get(ym);
-    return `- [${ym}](${ym}.md) — ${info.count} ${info.count === 1 ? 'entry' : 'entries'} across ${info.dates.size} ${info.dates.size === 1 ? 'day' : 'days'}`;
-  });
-  const recent = [...entries].sort((a, b) => {
-    return b.date.localeCompare(a.date) || b.seq.localeCompare(a.seq);
-  }).slice(0, RECENT_COUNT).map((e) => {
-    const href = e.relPath.slice(`${relChangelogDir}/`.length);
-    return `- ${e.date} — [${headlineOf(e.content).replace(/([[\]])/g, '\\$1')}](${href})`;
-  });
+  const monthFiles = fs.readdirSync(baseAbs)
+    .filter((f) => /^\d{4}-\d{2}\.md$/.test(f))
+    .sort()
+    .reverse();
 
-  return [
+  const fragments = [];
+  const entriesAbs = path.join(baseAbs, 'entries');
+  if (fs.existsSync(entriesAbs)) {
+    for (const month of fs.readdirSync(entriesAbs).filter((m) => /^\d{4}-\d{2}$/.test(m)).sort()) {
+      const dirAbs = path.join(entriesAbs, month);
+      if (!fs.statSync(dirAbs).isDirectory()) continue;
+      for (const f of fs.readdirSync(dirAbs).filter((x) => x.endsWith('.md')).sort()) {
+        fragments.push(fs.readFileSync(path.join(dirAbs, f), 'utf8').replace(/\n+$/, ''));
+      }
+    }
+  }
+
+  const chunks = [];
+  for (const mf of monthFiles) {
+    const raw = fs.readFileSync(path.join(baseAbs, mf), 'utf8');
+    const kept = raw.split('\n').filter((line) =>
+      !/^# Changelog — /.test(line)
+      && !/^Generated (from|by) /.test(line)
+      && line.trim() !== 'Back to the [changelog index](README.md).'
+    );
+    chunks.push(kept.join('\n').replace(/^\n+|\n+$/g, ''));
+  }
+  const archiveBody = chunks.filter(Boolean).join('\n\n');
+
+  const missing = fragments.filter((body) => !archiveBody.includes(body));
+  if (missing.length > 0) {
+    problems.push(`${missing.length} fragment(s) not found verbatim in compiled month pages (e.g. "${missing[0].split('\n')[0].slice(0, 80)}") — rebuild month pages before folding`);
+  }
+
+  const content = [
     '# Changelog',
     '',
-    'The record of shipped work. One source file per change lives in `entries/<YYYY-MM>/`, and this index plus the monthly pages (`YYYY-MM.md`) are generated from those files by `pnpm changelog:build`.',
+    'The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).',
+    'All notable changes to this project are documented in this file. Add new entries under `## [Unreleased]` using `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, or `Security` subsections; move them into a versioned section when cutting a release.',
     '',
-    'Record boundaries:',
+    '## [Unreleased]',
     '',
-    '- **App changes only.** Never record operations on a personal workspace or its specifics (workspace names or ids, data sizes, per-workspace counts, personal node samples).',
-    '- **State rules and facts directly.** No internal proposal or task numbers (`plan-07`, `slice 3 task 2`), no internal `.plans/` or `.audits/` pointers, and no narrative calendar dates inside prose — the date rides the entry filename and generated date heading. Version identifiers (`v4`, CLI `4.7.11`) are data.',
-    '- **What shipped and why.** Lead with `- **type(scope): what changed.**`, then mechanism and user impact; include a `  - Verification:` sub-bullet for test/gate evidence.',
-    '- Anything before 2026-10-06 lives in git history.',
+    '---',
     '',
-    '## Adding an entry',
+    '*Entries below are the date-ordered archive folded verbatim from the retired `docs/changelog/` monthly pages; historical headings and layout are preserved as recorded.*',
     '',
-    `1. Create one file in \`${relChangelogDir}/entries/YYYY-MM/\` named \`YYYY-MM-DD-NNNN-short-slug.md\` (for example \`2026-12-22-0001-fix-sync-cursor.md\`). Use the next unused number for today (one above the day's current highest \`NNNN\`, or \`0001\` for the day's first entry); higher \`NNNN\` sorts higher within the day.`,
-    '2. Write the entry as a single top-level `- ` bullet (continuation lines and `  - Verification:` sub-bullets indented by two spaces). Do not put `#` or `##` headings in a fragment.',
-    '3. Run `pnpm changelog:build` and stage your fragment together with the regenerated month page and index.',
-    '4. `node scripts/gates/check-changelog.mjs` fails CI when a fragment is malformed or the generated pages drift from the fragments.',
-    '',
-    '## Months',
-    '',
-    monthLinks.length > 0 ? monthLinks.join('\n') : '- No entries yet.',
-    '',
-    `## Latest ${RECENT_COUNT} entries`,
-    '',
-    recent.length > 0 ? recent.join('\n') : '- None yet.',
+    archiveBody,
     '',
   ].join('\n');
+
+  const dateCount = (archiveBody.match(/^## \d{4}-\d{2}-\d{2}$/gm) || []).length;
+  if (write && problems.length === 0) fs.writeFileSync(path.join(rootDir, 'CHANGELOG.md'), content);
+  return { ok: problems.length === 0, problems, fragmentCount: fragments.length, dateCount, content };
 }
 
-export function expectedGeneratedFiles(entries, relChangelogDir = 'docs/changelog') {
-  const files = new Map();
-  const months = [...new Set(entries.map((e) => e.month))].sort().reverse();
-  for (const month of months) {
-    const monthEntries = entries
-      .filter((e) => e.month === month)
-      .sort((a, b) => b.seq.localeCompare(a.seq));
-    files.set(`${relChangelogDir}/${month}.md`, renderMonthPage(month, monthEntries));
-  }
-  files.set(`${relChangelogDir}/README.md`, renderIndex(entries, relChangelogDir));
-  return files;
-}
-
-export function checkChangelog(rootDir, relChangelogDir = 'docs/changelog', { write = false } = {}) {
-  const { entries, errors } = collectEntries(rootDir, relChangelogDir);
-  const expected = expectedGeneratedFiles(entries, relChangelogDir);
-  const changelogAbs = path.join(rootDir, relChangelogDir);
-  const problems = [...errors];
-  if (!fs.existsSync(changelogAbs)) {
-    if (write) fs.mkdirSync(changelogAbs, { recursive: true });
-    else problems.push(`missing changelog directory ${relChangelogDir}`);
-  }
-  if (fs.existsSync(changelogAbs)) {
-    for (const name of fs.readdirSync(changelogAbs)) {
-      if (!MONTH_FILE.test(name)) continue;
-      const rel = `${relChangelogDir}/${name}`;
-      if (!expected.has(rel)) {
-        if (write) fs.rmSync(path.join(rootDir, rel));
-        else problems.push(`stale month page with no fragments: ${rel} (run pnpm changelog:build)`);
-      }
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const args = process.argv.slice(2);
+  const flag = (name) => {
+    const i = args.indexOf(name);
+    return i !== -1 ? args[i + 1] : null;
+  };
+  const root = path.resolve(flag('--root') || process.cwd());
+  const relDir = flag('--dir') || 'docs/changelog';
+  if (args.includes('--fold')) {
+    const res = foldFragmentArchive(root, { relDir, write: args.includes('--write') });
+    if (!res.ok) {
+      for (const p of res.problems) console.error(`error: ${p}`);
+      process.exit(1);
     }
-  }
-  for (const [rel, content] of expected) {
-    const abs = path.join(rootDir, rel);
-    if (!fs.existsSync(abs)) {
-      if (write) fs.writeFileSync(abs, content, 'utf8');
-      else problems.push(`missing generated file: ${rel} (run pnpm changelog:build)`);
-    } else if (fs.readFileSync(abs, 'utf8') !== content) {
-      if (write) fs.writeFileSync(abs, content, 'utf8');
-      else problems.push(`generated file out of sync: ${rel} (run pnpm changelog:build)`);
+    console.log(`changelog fold: OK (${res.fragmentCount} fragments across ${res.dateCount} date sections${args.includes('--write') ? ', wrote CHANGELOG.md' : ', dry run'} — remove ${relDir}/ with git rm -r next)`);
+  } else {
+    const res = checkChangelog(root, { relDir });
+    if (!res.ok) {
+      for (const p of res.problems) console.error(`error: ${p}`);
+      process.exit(1);
     }
+    console.log(`changelog gate: OK (Keep a Changelog, ${res.versionCount} released versions)`);
   }
-  return { entries, problems };
-}
-
-function parseArgs(argv) {
-  const opts = { write: false, root: null, dir: 'docs/changelog' };
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--write') opts.write = true;
-    else if (argv[i] === '--root') opts.root = argv[++i];
-    else if (argv[i] === '--dir') opts.dir = argv[++i];
-    else throw new Error(`unknown argument: ${argv[i]}`);
-  }
-  return opts;
-}
-
-function main() {
-  const defaultRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-  const opts = parseArgs(process.argv.slice(2));
-  const root = opts.root ? path.resolve(opts.root) : defaultRoot;
-  const { entries, problems } = checkChangelog(root, opts.dir, { write: opts.write });
-  if (problems.length > 0) {
-    for (const p of problems) console.error(`  ${p}`);
-    console.error(`changelog gate: FAIL (${problems.length} problem(s))`);
-    process.exit(1);
-  }
-  console.log(`changelog gate: OK (${entries.length} fragments in ${new Set(entries.map((e) => e.month)).size} months${opts.write ? ', rebuilt' : ''})`);
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  main();
 }

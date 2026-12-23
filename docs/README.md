@@ -1,6 +1,6 @@
 # Notees documentation
 
-Documentation for people — using the app, and developing or operating it. One page per feature, grouped by area; nothing here tracks implementation progress (the shipped-work record is the [changelog](changelog/README.md)), and [feature-status.md](feature-status.md) labels every feature Today vs Designed.
+Documentation for people — using the app, and developing or operating it. One page per feature, grouped by area; nothing here tracks implementation progress (the shipped-work record is root [CHANGELOG.md](../CHANGELOG.md)), and [feature-status.md](feature-status.md) labels every feature Today vs Designed.
 
 ## Getting started
 

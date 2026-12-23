@@ -1,3 +1,0 @@
-- **feat(web): persist device workspace keys by epoch.** Custody records now address `(workspaceId, keyEpoch)` while legacy epoch-0 records keep their original ids, restore every retained epoch for offline history, report the newest current epoch, and delete all epochs together on workspace removal. Existing single-key callers retain their defaults.
-  - Verification: custody/offline suites 24 tests + `@notees/web` typecheck green, including mixed-epoch restore and whole-workspace cleanup.
-  - Files: `apps/web/src/core/master-key-storage.ts`, `apps/web/test/workspace-key-custody-cleanup.test.tsx`, `CHANGELOG.md`.

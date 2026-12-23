@@ -100,9 +100,9 @@ jobs:
       - name: Web module boundaries
         run: node scripts/gates/check-web-module-boundaries.mjs
 
-  # Documentation link + changelog fragment gates: relative links and
-  # heading anchors resolve across root docs + docs/, and compiled
-  # changelog pages stay byte-identical to their per-change fragments.
+  # Documentation link + Keep a Changelog format gates: relative links and
+  # heading anchors resolve across root docs + docs/ (including CHANGELOG.md),
+  # and root CHANGELOG.md follows Keep a Changelog structure.
   # Dependency-free (self-tests run in gates-selftests too).
   docs-and-changelog:
     runs-on: ubuntu-22.04
@@ -115,7 +115,7 @@ jobs:
           node-version: 22
       - name: Documentation links
         run: node scripts/gates/check-docs-links.mjs
-      - name: Changelog fragment sync
+      - name: Changelog format (Keep a Changelog)
         run: node scripts/gates/check-changelog.mjs
 
   # Gate self-test sweep: every durable gate in scripts/gates/ carries a

@@ -80,16 +80,11 @@ test('HTML <img src> and <source srcset> paths are checked; external and /api li
   assert.ok(problems[0].includes('../img/missing-dark.png'));
 });
 
-test('default scan checks generated month pages, index links, and fragment links alike (catches broken links wherever they live)', (t) => {
+test('default scan checks root CHANGELOG.md links and rejects links into retired fragment paths (catches broken links)', (t) => {
   const root = tempRepo(t);
-  fs.mkdirSync(path.join(root, 'docs/changelog/entries/2026-12'), { recursive: true });
-  fs.writeFileSync(path.join(root, 'docs/changelog/entries/2026-12/2026-12-01-0001-old.md'), '- refs: `old-script.mjs` (code, not a link)\n', 'utf8');
-  fs.writeFileSync(path.join(root, 'docs/changelog/2026-12.md'), '[frag](entries/2026-12/2026-12-01-0001-old.md)\n', 'utf8');
+  fs.writeFileSync(path.join(root, 'CHANGELOG.md'), '# Changelog\n\n## [Unreleased]\n\n### Fixed\n\n- See [page](docs/features/pages.md) and [home](README.md).\n', 'utf8');
   assert.deepEqual(checkDocsLinks(root).problems, []);
-  fs.writeFileSync(path.join(root, 'docs/changelog/entries/2026-12/2026-12-01-0001-old.md'), '- [broken](../../../../missing.md)\n', 'utf8');
-  assert.equal(checkDocsLinks(root).problems.length, 1);
-  fs.writeFileSync(path.join(root, 'docs/changelog/entries/2026-12/2026-12-01-0001-old.md'), '- ok\n', 'utf8');
-  fs.writeFileSync(path.join(root, 'docs/changelog/2026-12.md'), '[frag](entries/2026-12/missing.md)\n', 'utf8');
+  fs.writeFileSync(path.join(root, 'CHANGELOG.md'), '# Changelog\n\n- [frag](docs/changelog/README.md)\n', 'utf8');
   assert.equal(checkDocsLinks(root).problems.length, 1);
 });
 

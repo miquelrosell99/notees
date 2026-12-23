@@ -1,3 +1,0 @@
-- **feat(gtk): add inline captures, pointer reorder, and atomic editor history.** GTK now inserts mentions, assigns tags/classes, and inserts class links through typed or toolbar capture pickers. Native pointer gestures reorder before/after siblings, while undo/redo restores content, class/tag membership, parentage, and embedding together.
-  - Verification: full GTK gate 2,032 passed, ruff and mypy clean across 111 source files; live captures, both drag anchors, class-link undo/redo, zero workspace outbox, and reviewed captures.
-  - Files: `clients/gtk/{src,tests,README.md,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.

@@ -66,19 +66,19 @@ summary here.
    restores it itself. Nothing may depend on execution order; a test that
    needs state seeds it in its own body. Canonical:
    `docs/developers/development.md` §6.
-3. **The changelog is the record — one file per change; shipped plans are deleted.** Before
-   implementing, skim the recent entries in `docs/changelog/README.md` (or the current
-   `docs/changelog/YYYY-MM.md`) and check `.plans/` for an in-flight proposal folder.
-   After shipping, add ONE fragment file at
-   `docs/changelog/entries/YYYY-MM/YYYY-MM-DD-NNNN-short-slug.md` (`NNNN` = next unused
-   4-digit number for today — higher sorts higher in the day), run
-   `pnpm changelog:build`, and stage the fragment together with the regenerated month
-   page and index (never hand-edit `YYYY-MM.md` or `docs/changelog/README.md`; root
-   `CHANGELOG.md` is a pointer). Entry body: `- **type(scope): what shipped.**` +
-   `  - Verification:` sub-bullet. A change without its fragment + rebuilt pages is not
-   done. `check-changelog.mjs` and CI job `docs-and-changelog` enforce sync. `.plans/`
+3. **The changelog is the record — one root `CHANGELOG.md` (Keep a Changelog); shipped plans are deleted.** Before
+   implementing, skim the recent entries under `## [Unreleased]` (and latest version
+   sections) in root `CHANGELOG.md` and check `.plans/` for an in-flight proposal folder.
+   In the same commit as the change, add an entry under `## [Unreleased]` in root
+   `CHANGELOG.md` inside `### Added` / `Changed` / `Deprecated` / `Removed` / `Fixed` /
+   `Security` (omit empty groups). Entry body: `- **type(scope): what shipped.**` +
+   `  - Verification:` sub-bullet. Never write fragment files or `docs/changelog/` pages.
+   A change without its `CHANGELOG.md` entry + doc updates is not done. Core `v*` releases
+   promote `[Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD`; separately tagged clients update
+   their `clients/<name>/CHANGELOG.md`. `scripts/gates/check-changelog.mjs` and CI job
+   `docs-and-changelog` enforce Keep a Changelog format. `.plans/`
    holds **in-flight proposals only**: when a proposal's implementable work has landed
-   (shipped slices in `docs/changelog/` + `docs/`, deferred leftovers dropped or moved
+   (shipped slices in root `CHANGELOG.md` + `docs/`, deferred leftovers dropped or moved
    to `.agents/parked-decisions.md`), **delete the proposal folder (`git rm -r
    .plans/<folder>`) in the same pass** — never leave completed plans in the tree or
    stamp them `Status: SHIPPED` (confirm with the owner before deleting a proposal
@@ -87,7 +87,7 @@ summary here.
    per-workspace counts, personal node samples); data work is reported to the owner, not
    recorded. State rules and facts **directly** — no internal plan/task numbers, no
    `(ruling …)`-style attributions, no narrative calendar dates in prose (the date rides
-   the fragment filename and generated date heading; version identifiers are data).
+   release date lives on the version heading; version identifiers are data).
 4. **Docs are part of the change — and follow the docs schema.** Same-pass updates to
    `docs/`, `packages/protocol/SCHEMA.md`/`WIRE.md`, `AGENTS.md` / `.agents/`, and the
    `docs/developers/` runbooks for anything behavior/model/wire/UX changes. Schema
@@ -178,8 +178,8 @@ summary here.
 
 ## Gate before declaring done
 
-- **Docs / changelog slices:** run `pnpm changelog:build` (after adding fragments),
-  then `pnpm docs:check` (link/anchor gate + changelog sync gate) and `pnpm gates`
+- **Docs / changelog slices:** edit root `CHANGELOG.md` under `[Unreleased]`, then run
+  `pnpm docs:check` (link/anchor gate + Keep a Changelog format gate) and `pnpm gates`
   (gate self-tests). All must pass before commit; CI job `docs-and-changelog` and
   `gates-selftests` enforce them.
 

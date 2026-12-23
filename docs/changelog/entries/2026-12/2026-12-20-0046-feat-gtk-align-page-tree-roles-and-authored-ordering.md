@@ -1,3 +1,0 @@
-- **feat(gtk): align page-tree roles and authored ordering.** GTK navigation now filters every block role through the document-chrome predicate and orders siblings from `node_child_order`, with native icons and readable fallback order. Inert standalone children and parentless block-role members no longer appear as pages.
-  - Verification: full GTK suite 2,081 passed, changed source/tests lint and mypy clean across 126 source files; live role-filtered journal/source navigation.
-  - Files: `clients/gtk/{src,tests,README.md,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.

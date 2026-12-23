@@ -1,3 +1,0 @@
-- **fix(sync): checkpoint mirror scope without re-entering the flush queue.** `SharedSpaceMirrorRunner.checkpointScope` persists incremental resolver progress while the runner already owns the flush, allowing live asset copies to become durable before conversion instead of deadlocking on an exclusive `refreshScope` call.
-  - Verification: shared-space runner 12 tests + sync typecheck green, including a resolver that checkpoints during an active flush.
-  - Files: `packages/sync/{src/shared-space-runner.ts,test/shared-space-runner.test.ts}`, `CHANGELOG.md`.

@@ -51,8 +51,7 @@ Dev-condition exports mean **vitest reads `src` while `tsc` and spawned bundles 
 | `pnpm typecheck` | `tsc` across workspace projects |
 | `pnpm test` | Every workspace vitest suite (all green = blocking gate) |
 | `pnpm gates` | Self-tests of every durable gate in `scripts/gates/` (pure Node + tsx) |
-| `pnpm docs:check` | Link/anchor gate over root docs + `docs/` and changelog fragment sync gate |
-| `pnpm changelog:build` | Regenerate `docs/changelog/YYYY-MM.md` and index from per-change fragments |
+| `pnpm docs:check` | Link/anchor gate over root docs + `docs/` (including `CHANGELOG.md`) + Keep a Changelog format gate |
 
 Run individual suites scoped while iterating (`pnpm --filter @notees/store test`). Full `pnpm install && pnpm typecheck && pnpm test` is required before landing, after a rebase onto moved main, or when touching protocol/store/query or cross-package public APIs. On memory-constrained machines run heavy suites sequentially rather than in parallel.
 
@@ -72,20 +71,20 @@ Multiple agent and human sessions work in this repo at the same time.
 - **Pull requests:** branches and PRs are welcome; CI (`ci.yml` and path-filtered component workflows) runs on pull requests. Pushing to a shared branch follows `git pull --rebase` on divergence — never force.
 - **Redeploy only runtime changes from the live checkout:** docs-only and repo-only changes need no redeploy or container rebuild.
 
-## Changelog ritual: one file per change
+## Changelog ritual: Keep a Changelog in root `CHANGELOG.md`
 
-Do **not** edit the generated monthly pages directly and do not append entries to `CHANGELOG.md` — that file is a pointer. Each change gets its own source file, so parallel slices never conflict on changelog text.
+Root `CHANGELOG.md` is the single changelog, following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). There are no fragment files or generated month pages.
 
-1. Create one file at `docs/changelog/entries/YYYY-MM/YYYY-MM-DD-NNNN-short-slug.md` using today's date and the next unused four-digit `NNNN` for that day (`0001` for the day's first entry; higher `NNNN` sorts higher in the day).
-2. Write the body as one Markdown bullet (no `#` or `##` headings):
+1. In the same commit as the change, add an entry under `## [Unreleased]` inside one of `### Added`, `### Changed`, `### Deprecated`, `### Removed`, `### Fixed`, or `### Security` (omit empty groups):
 
    ```markdown
    - **fix(store): child rows survive concurrent property edit.** Cause, fix, and user impact in plain declarative sentences.
      - Verification: `pnpm --filter @notees/store test` (all green) and targeted regression spec.
    ```
 
-3. Run `pnpm changelog:build` and stage your fragment **together with** the regenerated `docs/changelog/YYYY-MM.md` and `docs/changelog/README.md`.
-4. `node scripts/gates/check-changelog.mjs` (part of `pnpm docs:check` and CI) rejects malformed fragments or un-rebuilt month pages.
+2. `node scripts/gates/check-changelog.mjs` (part of `pnpm docs:check` and CI job `docs-and-changelog`) rejects non-standard groups, empty groups, stray bullets outside groups, malformed version/date headings, or leftover `docs/changelog/entries/`.
+3. On rebase conflicts inside `[Unreleased]`, keep both sides' bullets (append to your group rather than editing others' entries).
+4. **Core release promotion:** on a core `vX.Y.Z` release commit (`chore(release): vX.Y.Z`), move the filled `## [Unreleased]` entries under `## [X.Y.Z] - YYYY-MM-DD` and leave a fresh empty `## [Unreleased]` above it. Historical entries below the archive divider (`## YYYY-MM-DD` date sections) are frozen — never edit or delete them.
 
 Record boundaries:
 
@@ -112,8 +111,8 @@ Any change to behavior, the model, the wire, or UX updates its documentation **i
 Cross-cutting docs laws:
 
 - **One home per ruling:** a rule or behavior is stated in one canonical place; other pages link to it with at most one summary sentence. Never duplicate a spec into two pages that drift apart.
-- **Internal notes never go in `docs/`.** Proposals live in `.plans/YYYY-MM-DD-HHMM-<slug>/` while in flight, and their folder is **deleted** once shipped (after recording the slice in `docs/changelog/` and `docs/`, and moving deferred leftovers to `.agents/parked-decisions.md`). `.plans/` and `.audits/` are never Markdown-linked from `docs/` or `README.md`. Confirm with the owner before deleting a proposal folder you did not create.
-- **Relative links only, verified mechanically:** run `pnpm docs:check` before committing — it resolves files and GitHub heading anchors across all root docs, `docs/`, and changelog fragments, and rejects Markdown links into `.plans/`/`.audits/`.
+- **Internal notes never go in `docs/`.** Proposals live in `.plans/YYYY-MM-DD-HHMM-<slug>/` while in flight, and their folder is **deleted** once shipped (after recording the slice in `CHANGELOG.md` and `docs/`, and moving deferred leftovers to `.agents/parked-decisions.md`). `.plans/` and `.audits/` are never Markdown-linked from `docs/` or `README.md`. Confirm with the owner before deleting a proposal folder you did not create.
+- **Relative links only, verified mechanically:** run `pnpm docs:check` before committing — it resolves files and GitHub heading anchors across all root docs (including `CHANGELOG.md`) and `docs/`, and rejects Markdown links into `.plans/`/`.audits/`.
 - **Mermaid diagrams welcome where structure helps:** GitHub renders fenced ` ```mermaid ` blocks natively — keep diagrams small and accurate to code, never aspirational. No build step is used or required for diagrams.
 - When moving or deleting a doc file, update every inbound link in `README.md`, `docs/`, `AGENTS.md`, `.agents/skills/`, and code comments in the same pass.
 

@@ -1,3 +1,0 @@
-- **feat(gtk): add native class/property lifecycle editing and all-type schema creation.** Class membership, accessible pickers, all nine property types, searchable references, date-chain-backed ranges, assignment/empty/unset, and schema defaults/scope/target filters now use real local-first writes. Multi-select options expose explicit Add/Remove actions, and sidebar refreshes preserve active metadata drafts.
-  - Verification: full GTK gate 1,987 passed / 4 skipped, ruff and mypy clean across 93 source files; live membership, typed values, lifecycle, schema, reference, datetime, and multi-select flows with outbox assertions and reviewed captures.
-  - Files: `clients/gtk/{src,tests,README.md,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.

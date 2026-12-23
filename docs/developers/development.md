@@ -42,8 +42,7 @@ Run from the repo root:
 | `node scripts/gates/check-css-tokens.mjs` | the CSS token-drift gate — app CSS must reference `var(--*)` tokens; law-owned literals (colors, motion, spacing, z-index) fail CI. Dependency-free; self-tests at `node --test scripts/gates/check-css-tokens.test.mjs` |
 | `node scripts/gates/check-brand-assets.mjs` | the brand snapshot drift gate — `brand/` (the identity submodule) is the single source of truth (`brand/README.md`) and the tracked byte-copies of its logo assets (`apps/web/public/`, `clients/flutter/web/`) must stay sha256-identical to it; resize/re-encode derivatives (tauri icon variants, `pwa-*.png`, maskable icons, `.ico`/`.icns`) are tooling-regenerated and out of scope. Needs the submodule initialized; dependency-free; self-tests at `node --test scripts/gates/check-brand-assets.test.mjs` |
 | `pnpm gates` | self-tests for every durable gate in `scripts/gates/` (pure Node `.test.mjs` + tsx `.test.mts`) |
-| `pnpm docs:check` | docs link/anchor gate (`node scripts/gates/check-docs-links.mjs`) + changelog fragment sync gate (`node scripts/gates/check-changelog.mjs`) — both dependency-free and CI-enforced in `docs-and-changelog` |
-| `pnpm changelog:build` | `node scripts/gates/check-changelog.mjs --write` — regenerates `docs/changelog/YYYY-MM.md` and `docs/changelog/README.md` from per-change fragments in `docs/changelog/entries/` |
+| `pnpm docs:check` | docs link/anchor gate (`node scripts/gates/check-docs-links.mjs`) + Keep a Changelog format gate (`node scripts/gates/check-changelog.mjs`) — both dependency-free and CI-enforced in `docs-and-changelog` |
 | `node scripts/gates/check-web-module-boundaries.mjs` | the web module-boundary gate — `apps/web/src/features/*` dirs are grouped into bounded contexts (records: collection/classview/metadata/cards/record/query-dsl · outliner: block-editor/page-sections · calendar: calendar/date-pickers · sources · sharing · shell: modals/pickers/node-menu/settings/workspaces/command-palette/sidebar/trash/icon-picker/find-in-page/import/export/console/palette-batch/templates/archived/research-lint/connector/search-filters/search/contacts/workflows); imports within a module and INTO shell are free, any other cross-context edge must be in the gate's measured-baseline list — a NEW edge fails until the map is amended deliberately (ratchet). Platform areas (`src/core`, `src/ui`, `src/editor`, `src/worker`, `src/components`, `src/utils`) may import any module. Dependency-free; self-tests at `node --test scripts/gates/check-web-module-boundaries.test.mjs` |
 
 Per-package scripts (`packages/*`): `test` (vitest run), `typecheck` (tsc --noEmit). Apps
@@ -87,7 +86,7 @@ folder: a shared host accumulates checkouts otherwise, and forgotten
 siblings escape `git worktree list` hygiene.
 
 Commit and push when done: a finished slice — gate green,
-changelog fragment added and `pnpm changelog:build` run — is committed and pushed before the session moves
+entry added under `[Unreleased]` in root `CHANGELOG.md` — is committed and pushed before the session moves
 on. Uncommitted work in a shared repo is one rebase away from gone: commit
 coherent per-file snapshots early (Conventional Commits, verification noted
 in the body), rather than holding a batch of edits uncommitted while other
@@ -141,28 +140,28 @@ the session branch onto the freshest main, fast-forward merge, push. If main
 moved between your rebase and your merge — or `.git/index.lock` is present —
 another landing is in flight: wait, re-fetch, redo the rebase, try again.
 Land promptly after the gate is green; frequent small merges keep divergence
-small. Changelog fragments never conflict across parallel slices (each slice
-adds its own file under `docs/changelog/entries/`; regenerate month pages after
-rebase with `pnpm changelog:build`). When the slice has landed, clean up:
+small. Root `CHANGELOG.md` is a shared file — append to your `###` group under
+`## [Unreleased]` and keep both sides' bullets when resolving rebase conflicts.
+When the slice has landed, clean up:
 remove the worktree (`git worktree remove .worktrees/<slug>`) and delete the
 merged branch (`git branch -d <slug>` — the safe delete only succeeds once
 the slice is fully merged), so `git worktree list` stays truthful.
 
 **Retire shipped plans:** `.plans/` holds **in-flight proposals only**. When
 a proposal's implementable work has landed — every shipped slice recorded in
-`docs/changelog/` and `docs/`, and any deferred leftovers dropped or moved to
+root `CHANGELOG.md` and `docs/`, and any deferred leftovers dropped or moved to
 `.agents/parked-decisions.md` — **delete the proposal folder (`git rm -r
 .plans/<folder>`) in the same pass**. Never leave completed plans in the tree
 or stamp them `Status: SHIPPED`; git history keeps the proposal text,
-`docs/changelog/` keeps the shipped record. Confirm with the owner before
+root `CHANGELOG.md` keeps the shipped record. Confirm with the owner before
 deleting a proposal folder you did not create.
 
 Shared record files: `README.md`, `docs/README.md`, `docs/developers/development.md`,
 and `AGENTS.md` are touched by many slices — keep edits minimal and anchored
 (docs edits stay inside the section the change actually touches) and resolve
-conflicts by keeping BOTH blocks. Changelog entries never share a file:
-write a new fragment in `docs/changelog/entries/YYYY-MM/`, run `pnpm changelog:build`,
-and stage the fragment with its regenerated month page and index. Full
+conflicts by keeping BOTH blocks. Changelog entries share root `CHANGELOG.md`:
+append under `## [Unreleased]` in the matching `###` group (keep both sides' bullets
+on conflict), never create fragment files or `docs/changelog/` pages. Full
 documentation schema: `CONTRIBUTING.md` ("Documentation is part of the change")
 and the root `AGENTS.md` ("Working rules").
 
@@ -189,7 +188,7 @@ Detect at session start, and again before any shared-state operation:
   reflexively.
 - `docker compose ps` / already-bound dev ports — the shared stack (:8377,
   :8378) or dev servers may belong to another session.
-- `.plans/` and the newest fragments in `docs/changelog/entries/<YYYY-MM>/` —
+- `.plans/` and recent entries under `## [Unreleased]` in root `CHANGELOG.md` —
   in-flight proposals and freshly shipped slices you haven't seen yet.
 
 Handle:
@@ -229,7 +228,7 @@ run is done. Never create, edit, import, or delete anything in the live workspac
 an agent session.
 
 No transient-internal-doc pointers in the tree: code,
-tests, docs, and changelog fragments/monthly pages never reference `.plans/`
+tests, docs, and changelog entries never reference `.plans/`
 proposal folders, design docs, or other internal transient documentation — the
 durable text stands alone. Internal cross-references live inside the
 internal docs themselves. `scripts/gates/check-docs-links.mjs` enforces this for
@@ -420,7 +419,7 @@ workspaces (seeds shape new workspaces only — SCHEMA.md "System seed manifest"
    through the keyed session, idempotent. Run from the repo root with
    `pnpm --filter @notees/server exec tsx ../../scripts/migrations/<name>.mts …`.
 7. **Gate + records** — `pnpm typecheck && pnpm test` (scoped suites while iterating,
-   full gate pre-landing), a changelog fragment + `pnpm changelog:build`, the SCHEMA.md
+   full gate pre-landing), a `CHANGELOG.md` entry under `[Unreleased]`, the SCHEMA.md
    statement, and the migrations.md row when a migration script exists. Any live run
    uses a keyed client against the test workspace first and only with owner green-light.
 

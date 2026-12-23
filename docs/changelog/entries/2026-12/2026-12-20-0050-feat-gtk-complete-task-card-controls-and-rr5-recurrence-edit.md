@@ -1,3 +1,0 @@
-- **feat(gtk): complete task/card controls and RR5 recurrence editing.** Tasks adds search, open/closed filters, due/project/status grouping, list/card views, and shared undo. Memorization cards adds search, bucket/title grouping, list/card views, shared undo, and row opening. The native recurrence editor covers intervals, weekdays, month days, count/until, excluded dates, and completion preservation.
-  - Verification: full GTK suite 2,090 passed, changed source/tests lint and mypy clean across 132 source files; live four-occurrence weekly rule with an excluded date and zero pending/quarantined operations, plus fresh-card navigation.
-  - Files: `clients/gtk/{src,tests,README.md,AGENTS.md,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.

@@ -1,3 +1,0 @@
-- **feat(gtk): add workspace operations for features, Markdown transfer, trash, and sync.** General, Trash, and Sync pages cover feature toggles, Markdown import/export, archive/unarchive, restore/permanent delete, empty trash, outbox diagnostics, sync now, and verified rebuild.
-  - Verification: full GTK gate 1,991 passed / 4 skipped, ruff and mypy clean across 98 source files; live feature toggles, nested Markdown transfer, archive/unarchive, restore/delete, sync, and verified rebuild.
-  - Files: `clients/gtk/{src,tests,README.md,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.

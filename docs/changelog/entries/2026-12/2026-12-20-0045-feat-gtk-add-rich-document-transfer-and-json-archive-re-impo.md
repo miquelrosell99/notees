@@ -1,3 +1,0 @@
-- **feat(gtk): add rich document transfer and JSON archive re-import.** GTK exports Markdown, HTML, Unicode PDF through Pango/Cairo, DOCX with rich runs, LaTeX, CSV, and version-2 Notees JSON archives. Native import covers Markdown, HTML, DOCX, LaTeX, and JSON, creating fresh identities with ordered children, remapped references, forward-safe creation, and per-schema property slots.
-  - Verification: full GTK suite 2,079 passed, changed source/tests lint and mypy clean across 125 source files; live ten-property JSON export/import, DOCX title readback, and PDF text extraction with zero pending/quarantined operations.
-  - Files: `clients/gtk/{src,tests,README.md,AGENTS.md,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.

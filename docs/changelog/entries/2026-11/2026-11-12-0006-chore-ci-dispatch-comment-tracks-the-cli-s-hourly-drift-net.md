@@ -1,1 +1,0 @@
-- **chore(ci): dispatch comment tracks the CLI's hourly drift net.** The vendor-bump schedule moved weekly → hourly in `notees-cli` (the PAT can only be minted in GitHub's web UI, so polling carries convergence until the `VENDOR_DISPATCH_TOKEN` secret exists here).

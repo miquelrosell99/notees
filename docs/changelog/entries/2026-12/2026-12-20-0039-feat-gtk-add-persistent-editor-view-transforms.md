@@ -1,3 +1,0 @@
-- **feat(gtk): add persistent editor view transforms.** GTK editors now switch among Outline, Prose, Cards, and Table while preserving the same rich editable buffers. Independent Condensed mode clips and expands long rows. Per-page preferences persist on device and transforms always re-render from fresh store state.
-  - Verification: full GTK gate 2,033 passed, ruff and mypy clean across 111 source files; live switching, card/table chrome, long-block expansion, and restart persistence.
-  - Files: `clients/gtk/{src,tests,README.md,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.

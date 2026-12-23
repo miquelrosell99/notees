@@ -109,7 +109,7 @@ All clients sync through the same sealed envelope wire protocol and converge ove
 - **Scripting and automation:** [HTTP API reference](docs/api.md) (OpenAPI 3.1 served at `/api/openapi.json`, CI-gated against routes) · [MCP server](docs/cli.md#mcp-server-notees-mcp-serve)
 - **Self-hosters:** [Deployment runbook](docs/developers/deployment.md) (compose, env vars, backups, upgrades, HTTPS edge) · [Sharing threat model](docs/developers/sharing-threat-model.md)
 - **Developers:** [CONTRIBUTING.md](CONTRIBUTING.md) · [Developer runbooks](docs/developers/README.md) · [Architecture](docs/developers/architecture.md) · [Protocol model](packages/protocol/SCHEMA.md) · [Wire spec](packages/protocol/WIRE.md)
-- **Record:** [CHANGELOG](CHANGELOG.md) → [per-change entries and monthly pages](docs/changelog/README.md) (one Markdown file per change, zero merge conflicts) · [Feature status](docs/feature-status.md)
+- **Record:** [CHANGELOG.md](CHANGELOG.md) (Keep a Changelog — notable changes under `[Unreleased]` and per release version) · [Feature status](docs/feature-status.md)
 
 ## Project status
 
@@ -133,6 +133,6 @@ All clients sync through the same sealed envelope wire protocol and converge ove
 
 ## Contributing, security, and license
 
-- **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md) — worktree workflow, fixture gate + Flutter/CLI lockstep, dev-condition `dist/` builds, docs schema, and the per-change changelog ritual. Notees is developed with AI coding agents alongside human direction and review; contributions from people and agents follow the same gates.
+- **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md) — worktree workflow, fixture gate + Flutter/CLI lockstep, dev-condition `dist/` builds, docs schema, and the Keep a Changelog ritual. Notees is developed with AI coding agents alongside human direction and review; contributions from people and agents follow the same gates.
 - **Security:** see [SECURITY.md](SECURITY.md) for private vulnerability reporting, the threat-model summary, and known design boundaries. Read [E2EE threat model](docs/features/e2ee.md) for what the relay sees and how to verify the seal yourself.
 - **License:** [AGPL-3.0](LICENSE), with third-party notices in [NOTICE](NOTICE). Brand assets are in the `brand` submodule with their own terms.

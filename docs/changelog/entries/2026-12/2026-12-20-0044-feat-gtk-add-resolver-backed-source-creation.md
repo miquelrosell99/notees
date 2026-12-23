@@ -1,3 +1,0 @@
-- **feat(gtk): add resolver-backed source creation.** GTK's Add source dialog now classifies DOI, ISBN, arXiv, PMID, ADS, and PDF URL inputs, fetches through the sync server's provider boundary, previews resolved metadata, self-heals missing schemas/bindings, writes typed year-node dates, and offers explicit duplicate choices alongside manual creation.
-  - Verification: full GTK suite 2,075 passed, changed source/tests lint and mypy clean across 122 source files; all 23 canonical classifier vectors, real DOI creation with ten persisted properties, zero pending/quarantined operations, and live duplicate Open existing/Create anyway flows.
-  - Files: `clients/gtk/{src,tests,README.md,AGENTS.md,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.

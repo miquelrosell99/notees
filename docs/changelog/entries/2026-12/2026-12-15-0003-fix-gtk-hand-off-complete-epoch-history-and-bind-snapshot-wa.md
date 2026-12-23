@@ -1,3 +1,0 @@
-- **fix(gtk): hand off complete epoch history and bind snapshot watermarks.** GTK invitations now wrap and verify every readable epoch before acceptance, and single/multipart snapshot uploads carry the local producer cursor even after the relay advances. Live coverage proves snapshotless epoch-0/1 replay for a member invited after rotation, while legacy custody and removed-member refusal stay intact.
-  - Verification: focused API/custody/sync 142 tests + live two-account 5 tests; full GTK 1964 tests, 2 skipped, 2 xfailed; ruff + mypy clean.
-  - Files: `clients/gtk/src/notees_gtk/{core/{api/client.py,recipient_custody.py,sync/engine.py},ui/sharing_dialog.py}`, affected GTK tests, `clients/gtk/{README.md,CHANGELOG.md}`, `CHANGELOG.md`.

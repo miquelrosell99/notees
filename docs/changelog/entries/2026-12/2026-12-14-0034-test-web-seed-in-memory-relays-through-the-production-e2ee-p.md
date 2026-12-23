@@ -1,3 +1,0 @@
-- **test(web): seed in-memory relays through the production E2EE path.** The shared keyed-relay helper encrypts server-style seed envelopes at epoch 0 with the same fixed workspace key used by the client, replacing plaintext seeds rejected by the epoch keyring. Adoption fixtures now answer account-identity custody reads, and plaintext-refusal/offline assertions remain intact.
-  - Verification: original failing suites 270 tests + additional seeded suites 12 tests + keying/plaintext-refusal group 39 tests green, sequentially with one worker.
-  - Files: `apps/web/test/{keyed-relay.ts,setup.ts,*}` (keyed seed migration across the calendar, task, asset, source, adoption, and sync suites), `CHANGELOG.md`.

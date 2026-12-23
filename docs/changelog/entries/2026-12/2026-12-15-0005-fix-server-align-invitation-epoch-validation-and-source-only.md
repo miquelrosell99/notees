@@ -1,3 +1,0 @@
-- **fix(server): align invitation epoch validation and source-only mirror leadership.** Invitation create/handoff now requires the same workspace-wide epoch set acceptance will install, rejecting incomplete handoffs immediately even when the inviter joined after rotation. Target-only owners retain discovery and revocation but cannot acquire, renew, or release the source mirror lease.
-  - Verification: focused custody/shared-space/OpenAPI 24 tests + full server 676 tests and typecheck green.
-  - Files: `apps/server/src/{routes-custody.ts,routes-shared-spaces.ts,openapi.ts}`, `apps/server/test/{recipient-custody.test.ts,shared-spaces.test.ts}`, `CHANGELOG.md`.

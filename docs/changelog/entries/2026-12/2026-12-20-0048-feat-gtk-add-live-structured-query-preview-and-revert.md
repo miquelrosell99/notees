@@ -1,3 +1,0 @@
-- **feat(gtk): add live structured-query preview and revert.** GTK's full condition builder now compiles plain and aggregate drafts with coalesced updates, example result titles, and original-state revert. Value edits preserve focus while structural edits rebuild, and query writes join the shared undo journal.
-  - Verification: full GTK suite 2,086 passed, changed source/tests lint and mypy clean across 129 source files; live 16-to-2 result narrowing and complete revert.
-  - Files: `clients/gtk/{src,tests,README.md,AGENTS.md,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.

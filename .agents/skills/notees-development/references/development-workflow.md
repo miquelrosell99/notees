@@ -53,16 +53,16 @@ freshest main, fast-forward merge, push — promptly after the gate is green;
 if main moved or `.git/index.lock` is present, another landing is in flight:
 wait, re-fetch, redo the rebase. Then clean up: `git worktree remove
 .worktrees/<slug>` + `git branch -d <slug>` (the safe delete only succeeds
-once the slice is fully merged). Changelog entries live one-per-file in `docs/changelog/entries/YYYY-MM/` — they never conflict (run `pnpm changelog:build` after a rebase if generated month pages raced). `README.md`, `docs/README.md`, `docs/`, and `AGENTS.md` are touched by many slices: keep edits minimal and anchored and resolve conflicts by keeping both blocks — never drop another slice's text. Full rules:
+once the slice is fully merged). Changelog entries live under `## [Unreleased]` in root `CHANGELOG.md` — append to their `###` group and keep both sides' bullets on rebase conflict. `README.md`, `docs/README.md`, `docs/`, and `AGENTS.md` are touched by many slices: keep edits minimal and anchored and resolve conflicts by keeping both blocks — never drop another slice's text. Full rules:
 `docs/developers/development.md` (Parallel sessions).
 
 **Retire shipped plans**: `.plans/` holds in-flight proposals only. When a
 proposal's implementable work has landed — shipped slices recorded in
-`docs/changelog/` + `docs/`, deferred leftovers dropped or moved to
+root `CHANGELOG.md` + `docs/`, deferred leftovers dropped or moved to
 `.agents/parked-decisions.md` — delete the proposal folder
 (`git rm -r .plans/<folder>`) in the same pass. Never keep completed plans in
 the tree or mark them `Status: SHIPPED`; git history keeps the proposal text,
-`docs/changelog/` keeps the record. Confirm with the owner before retiring a
+root `CHANGELOG.md` keeps the record. Confirm with the owner before retiring a
 proposal folder you did not create.
 
 **Parallel sessions**: other sessions may be working in this repo
@@ -71,7 +71,7 @@ proposal folder you did not create.
 Detect: `git status --porcelain` + `git log --oneline -5` at session start,
 `git worktree list` (a stale entry from a crashed session gets pruned once
 confirmed dead — never a live sibling), a present `.git/index.lock`, `docker
-compose ps`, plus a `.plans/` and recent-fragments (`docs/changelog/entries/<YYYY-MM>/`) skim.
+compose ps`, plus a `.plans/` and root `CHANGELOG.md` (`## [Unreleased]`) skim.
 
 Handle: never revert/stage/commit files outside your task (per-file staging
 only — no `git add -A` / `git commit -a`); treat red tests in untouched files
@@ -89,7 +89,7 @@ rule does not apply here. If the remote moved, integrate (`git pull --rebase`)
 first — never force.
 
 **No transient-internal-doc pointers in the tree:** code, tests, docs, and
-changelog fragments/monthly pages never reference `.plans/` proposal folders,
+changelog entries never reference `.plans/` proposal folders,
 design docs, or other internal transient documentation — the durable text
 stands alone. Internal cross-references live inside the internal docs themselves.
 `pnpm docs:check` verifies every relative link + GitHub heading anchor and fails on
@@ -262,36 +262,34 @@ sync suite runs a two-device MemoryRelay and compares ordered full dumps).
 Server tests use fastify inject with `test/helpers.ts`; web tests run over
 MemoryTransport + jsdom; the CLI has its own vitest/e2e suite in `clients/cli/test/` (root workspace project).
 
-## The changelog ritual (one file per change)
+## The changelog ritual (Keep a Changelog in root `CHANGELOG.md`)
 
-After shipping any slice, create ONE new file at
-`docs/changelog/entries/YYYY-MM/YYYY-MM-DD-NNNN-short-slug.md` — never edit
-another slice's fragment or hand-edit a generated month page:
+In the same commit as any slice, add an entry under `## [Unreleased]` in root
+`CHANGELOG.md` inside one of `### Added` / `Changed` / `Deprecated` / `Removed` /
+`Fixed` / `Security` (omit empty groups):
 
 ```
 - **type(scope): what shipped.** <mechanism and user impact — plain facts, no plan numbers>
   - Verification: <suite counts, typecheck/build, gate runs; note unrelated failures honestly>
 ```
 
-Filename rules: today's date `YYYY-MM-DD`, then zero-padded 4-digit `NNNN` (lowest
-unused `0001` for the day's first entry, otherwise one above the day's highest
-`NNNN` — higher `NNNN` sorts higher within the day), then a lowercase kebab-case slug.
-The folder month `YYYY-MM` must match the date. Body starts with `- ` (or `### `
-group label + bullets) and contains no `#` or `##` headings.
-
-Then run `pnpm changelog:build` to regenerate `docs/changelog/YYYY-MM.md` and
-`docs/changelog/README.md` from all fragments (compiled newest-first by month and
-date, newest `NNNN` first within a day), and stage the fragment together with those
-generated files. Root `CHANGELOG.md` is only a pointer. `pnpm docs:check` runs both
-`scripts/gates/check-changelog.mjs` (fragment validity + generated sync) and
-`scripts/gates/check-docs-links.mjs`.
+At core `v*` release time, promote the filled `## [Unreleased]` entries into
+`## [X.Y.Z] - YYYY-MM-DD` in a `chore(release): vX.Y.Z` commit and leave a fresh
+empty `## [Unreleased]` above it. Client releases with prefixed tags
+(`cli-v*`, `flutter-v*`, etc.) also update their `clients/<name>/CHANGELOG.md`.
+Entries below the archive divider under `## YYYY-MM-DD` date headings are frozen
+history from the retired fragment archive — never edit or delete them. Never
+create fragment files, `docs/changelog/` pages, or a `changelog:build` script.
+On rebase conflict in `[Unreleased]`, keep both sides' bullets. `pnpm docs:check` runs
+`scripts/gates/check-docs-links.mjs` and `scripts/gates/check-changelog.mjs`
+(Keep a Changelog format gate + rejects leftover `docs/changelog/entries/`).
 
 - Same pass: update the docs the change touches (`docs/`, `SCHEMA.md`, the
   runbooks) and follow the docs schema in `AGENTS.md` Working rules (one page per
   feature, short Today/Designed cells in `feature-status.md` with detail on the
   feature page, front-door README without deep runbook prose, Mermaid diagrams for
   system/flow explanations, relative links only, internal notes never in `docs/`);
-  a change without its fragment + rebuilt pages + doc updates is not done.
+  a change without its `CHANGELOG.md` entry + doc updates is not done.
 
 ## Fleet-agnostic artifacts
 

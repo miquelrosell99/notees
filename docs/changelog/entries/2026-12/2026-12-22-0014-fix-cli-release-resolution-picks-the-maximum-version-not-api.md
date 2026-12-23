@@ -1,1 +1,0 @@
-- **fix(cli): release resolution picks the maximum version, not API order (4.7.11).** GitHub's release-list order shuffled after the platform incident (`cli-v4.7.9` sorted before `cli-v4.7.10`), so the first-match resolution in `notees update` and `install.sh` offered 4.7.9 as newest forever. Both now select the max `cli-vX.Y.Z` version. CLI 4.7.11.

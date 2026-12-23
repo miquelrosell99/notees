@@ -150,26 +150,25 @@ operations.)
 
 | Record | Home |
 |--------|------|
-| Shipped work | Monorepo fragments + monthly pages at `docs/changelog/` (monorepo root); versioned CLI release notes in `clients/cli/CHANGELOG.md` |
+| Shipped work | Monorepo Keep a Changelog record at root `CHANGELOG.md`; versioned CLI release notes in `clients/cli/CHANGELOG.md` |
 | In-flight proposals | `.plans/YYYY-MM-DD-HHMM-<slug>/` at the monorepo root (date-stamped proposal folders, created on demand) |
 | Project skills | `.agents/skills/` |
 
 ## Working rules (owner)
 
-- **The changelog is the record — one file per change**: monorepo shipped slices
-  live one fragment per slice in `docs/changelog/entries/YYYY-MM/YYYY-MM-DD-NNNN-<slug>.md`
-  at the monorepo root (four-digit `NNNN` = next unused for the day, higher sorts
-  higher). Run `pnpm changelog:build` from the monorepo root and stage the fragment
-  together with the regenerated `docs/changelog/YYYY-MM.md` and index (root
-  `CHANGELOG.md` is a pointer; follow the full docs schema in root `AGENTS.md` and
-  `CONTRIBUTING.md`). Versioned CLI releases also record their release notes in
-  `clients/cli/CHANGELOG.md`. App changes only — never operations on a
-  personal workspace or its specifics (workspace names/ids, data sizes,
+- **The changelog is the record — root `CHANGELOG.md` (Keep a Changelog)**: monorepo
+  shipped slices add an entry under `## [Unreleased]` in root `CHANGELOG.md` inside
+  the matching `### Added` / `Changed` / `Fixed` (etc.) group in the same commit
+  (`- **type(scope): what shipped.**` + `  - Verification:` sub-bullet; never create
+  fragment files or `docs/changelog/` pages). Versioned CLI releases also promote/write
+  their versioned release notes in `clients/cli/CHANGELOG.md` on the release commit
+  (and promote root `[Unreleased]` on core `v*` releases). App changes only — never
+  operations on a personal workspace or its specifics (workspace names/ids, data sizes,
   per-workspace counts, personal node samples); data work is reported to the
   owner, not recorded in the repo's public record. `AGENTS.md` itself is static guidance: never append history, dates,
   or work-record entries to it; edit it only when the guidance changes.
-  Before implementing, skim recent entries in `docs/changelog/README.md` and
+  Before implementing, skim recent entries under `[Unreleased]` in root `CHANGELOG.md` and
   `clients/cli/CHANGELOG.md`, and check `.plans/` for an in-flight proposal folder.
-  A change without its fragment + rebuilt pages + doc updates is not done.
+  A change without its `CHANGELOG.md` entry + doc updates is not done.
 - **Docs are part of the change**: any behavior, command, or flag change
   updates README.md (and the help text) in the same pass.
