@@ -247,7 +247,11 @@ pumpAndSettle/perpetual-ticker trap, and the capture-vs-tree truth rule
 are all paid-for knowledge. Harness changes: keep the ready/done contract,
 keep steps resumable (a failed step must never strand the walk), and prefer
 driving real affordances over synthetic sheet opens (the captures paint
-reliably only for real routes).
+reliably only for real routes). Keep diffs scoped: do not run `dart format`
+over the whole historical harness; format new blocks locally. Whole-file
+formatting buried one 133-line walk under thousands of unrelated changes, and
+an ignore-whitespace patch still retained comma-only churn. The narrowed
+version passed focused suites, analyzer, and the real two-user walk.
 
 ## Read by topic
 
