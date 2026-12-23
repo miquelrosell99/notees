@@ -1,6 +1,11 @@
 # 3. Kanban / card columns
 
-[Portfolio](plan.md) · **Status:** PROPOSED · **Priority:** next
+[Portfolio](plan.md) · **Status:** SHIPPED · **Priority:** next
+
+**Reconciliation 2026-12-23:** All four slices shipped on web (ranked
+`moveBoardCard` undo batches, the Board registry view mode, and column
+chrome) and on Flutter (ranked boards, batched card moves, column chrome,
+WIP limits).
 
 ## Goal and current-state evidence
 

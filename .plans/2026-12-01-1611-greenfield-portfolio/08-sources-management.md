@@ -1,7 +1,13 @@
 # 8. Sources management
 
-[Portfolio](plan.md) · **Status:** PROPOSED · **Priority:**
+[Portfolio](plan.md) · **Status:** SHIPPED · **Priority:**
 behavior-preserving extraction before new features
+
+**Reconciliation 2026-12-23:** The source library now lives in
+`packages/domain/src/sources/`; derived citekeys ship behind the
+`citekeyAuthority` flag; and the reconcile/fill planner, the resolver
+registry (`apps/server/src/resolver/`), and the duplicate-merge planners
+ship across web, CLI, and Flutter.
 
 ## Goal and current-state evidence
 

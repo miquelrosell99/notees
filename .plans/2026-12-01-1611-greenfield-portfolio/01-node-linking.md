@@ -1,7 +1,15 @@
 # 1. Node linking
 
-[Portfolio](plan.md) · **Status:** PROPOSED; typed-link target
-resolution remains owner-deferred · **Priority:** broken references first
+[Portfolio](plan.md) · **Status:** SHIPPED (slices 1–2); typed-link
+premise retired · **Priority:** broken references first
+
+**Reconciliation 2026-12-23:** Broken mentions render their raw id (trashed
+targets clickable, deleted muted) and restore heals backlinks; analytics are
+device-local (`apps/web/src/core/link-visits.ts`, store v38). The
+`typed_link` token was retired repo-wide for `link`/`verb` marks with a
+first-class RGA mark CRDT, and Flutter ships unlinked-mention promotion. No
+resolver work is scheduled; any future targeting UX builds on the link-mark
+surface.
 
 ## Goal and current-state evidence
 

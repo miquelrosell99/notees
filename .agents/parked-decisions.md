@@ -4,6 +4,31 @@ The owner-parked calls, newest context first. Each entry records what is
 parked, the date, and what would un-park it. Referenced from AGENTS.md;
 the record of shipped work lives in `CHANGELOG.md`.
 
+## Greenfield portfolio — retired with four follow-ups parked (owner, 2026-12-23)
+
+The ten-proposal portfolio (`.plans/2026-12-01-1611-greenfield-portfolio/`)
+was reconciled against the shipped tree: six proposals fully shipped, node
+linking shipped with its `typed_link` premise retired (`link`/`verb` marks),
+and the filters/queries residue lives in the saved-query-nodes plan. The
+owner-gated leftovers stay parked here:
+
+- **Graph renderer replacement** (proposal 02): Pixi remains the renderer;
+  no measured limitation exists. Un-park: a measured Pixi limitation that
+  cannot be fixed behind the `GraphRenderer` adapter, judged against the
+  proposal's 5%/10% performance gates.
+- **Block-editor kernel extraction** (proposal 04): the per-block editor
+  remains the implementation. Un-park: the editor blocks a shipped feature
+  or characterization shows a concrete defect; any framework question
+  requires a per-block proof of concept and an owner decision first.
+- **Calendar two-way sync and RR5 expansion** (proposal 09): one-way
+  interop shipped; server-published ICS feeds were retired with the
+  zero-knowledge transition. Un-park: real usage justifies a dedicated
+  two-way proposal, or an owner-gated protocol batch with fixtures and
+  Flutter/CLI lockstep for RR5 expansion.
+- **Task iOS lane** (proposal 10): un-park: explicit owner approval with a
+  dedicated proposal covering reminders, quick-add, widget, and lock-screen
+  criteria.
+
 ## Seed-convergence strategy — per-case call for mutations of existing seeded state (owner, 2026-12-11)
 
 The owner settled the "why do I run CLI scripts to seed new stuff" question

@@ -1,6 +1,10 @@
 # 7. Contacts management
 
-[Portfolio](plan.md) · **Status:** PROPOSED · **Priority:** first
+[Portfolio](plan.md) · **Status:** SHIPPED · **Priority:** first
+
+**Reconciliation 2026-12-23:** All four slices shipped: the web `/contacts`
+hub, the Flutter Contacts hub, dry-run vCard import, and vCard 4.0 export
+tested against an independent parser.
 
 ## Goal and current-state evidence
 

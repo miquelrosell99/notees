@@ -1,7 +1,13 @@
 # 2. Graph view
 
-[Portfolio](plan.md) · **Status:** PROPOSED; renderer replacement
-is OWNER-GATED · **Priority:** refactor only when measured
+[Portfolio](plan.md) · **Status:** PARKED (owner-gated; no trigger) ·
+**Priority:** refactor only when measured
+
+**Reconciliation 2026-12-23:** No refactor has landed; Pixi remains the
+renderer (`apps/web/src/features/collection/graph/renderer/pixiRenderer.ts`).
+Parked in `.agents/parked-decisions.md` — un-park requires a measured Pixi
+limitation that cannot be fixed behind the `GraphRenderer` adapter, per the
+proposal's 5%/10% performance gates.
 
 ## Goal and current-state evidence
 

@@ -1,7 +1,13 @@
 # 4. Block editor
 
-[Portfolio](plan.md) · **Status:** PROPOSED · **Priority:**
+[Portfolio](plan.md) · **Status:** PARKED · **Priority:**
 characterization-led refactor; framework replacement is out of scope
+
+**Reconciliation 2026-12-23:** No extraction slice has landed; the per-block
+editor remains the implementation. Parked in `.agents/parked-decisions.md`
+— un-park when the editor blocks a shipped feature or characterization
+shows a concrete defect; any framework question requires a per-block proof
+of concept and an owner decision first.
 
 ## Goal and current-state evidence
 

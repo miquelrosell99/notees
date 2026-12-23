@@ -9,6 +9,16 @@ the authority contradictions in link analytics, sharing coverage, citekeys, and
 calendar export. New resolutions are **proposed defaults**, not retroactive
 owner approvals. Existing owner-gated work remains gated.
 
+## Reconciliation — 2026-12-23
+
+Every proposal was re-verified against the shipped tree. Six are fully
+shipped (03, 06, 07, 08, 09 one-way, 10 contract); 01 shipped with its
+`typed_link` premise retired (link/verb marks); 05's shipped slices leave
+residue tracked by the in-flight saved-query-nodes plan; 02 and 04 and the
+owner-gated 09/10 follow-ups are parked in `.agents/parked-decisions.md`.
+See each proposal's reconciliation note. This folder is a deletion candidate
+once the owner signs off.
+
 ## Purpose and status
 
 These are from-scratch designs for bounded subsystems of the existing Notees

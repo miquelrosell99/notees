@@ -1,7 +1,16 @@
 # 5. Filters and queries
 
-[Portfolio](plan.md) · **Status:** PROPOSED · **Priority:**
+[Portfolio](plan.md) · **Status:** SHIPPED (slices 0–1); residue
+tracked by the saved-query-nodes plan · **Priority:**
 foundation; independent test oracle first
+
+**Reconciliation 2026-12-23:** The independent differential oracle ships in
+`packages/query/test/differential/` (with two lockstep divergence fixes),
+and chip lowering ships behind lossless round-trip gates
+(`apps/web/test/chip-query.test.ts`). The builder surface exists
+(`apps/web/src/features/collection/FilterBlockBuilder.tsx`); saved-query
+migration is tracked by the in-flight
+`.plans/2026-12-02-1159-saved-query-nodes/` plan.
 
 ## Goal and current-state evidence
 

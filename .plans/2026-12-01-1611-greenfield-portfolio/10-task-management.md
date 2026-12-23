@@ -1,7 +1,14 @@
 # 10. Task management
 
-[Portfolio](plan.md) · **Status:** PROPOSED · **Priority:** next;
+[Portfolio](plan.md) · **Status:** SHIPPED (contract); GTK slice
+obsolete; iOS parked · **Priority:** next;
 iOS remains owner-gated
+
+**Reconciliation 2026-12-23:** The normative task contract and golden
+vectors shipped. The GTK hub slice is obsolete — the GTK client was retired
+from the tree — and capture selection rides the shipped link-mark
+confirmation surfaces. The iOS lane is parked in
+`.agents/parked-decisions.md`.
 
 ## Goal and current-state evidence
 

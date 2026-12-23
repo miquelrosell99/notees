@@ -1,7 +1,14 @@
 # 9. Calendar management and integration
 
-[Portfolio](plan.md) · **Status:** PROPOSED · **Priority:**
+[Portfolio](plan.md) · **Status:** SHIPPED (one-way); outbound feeds
+retired; follow-ups parked · **Priority:**
 one-way completion first; two-way and RR5 expansion remain owner-gated
+
+**Reconciliation 2026-12-23:** One-way iCal subscriptions, the vanished-UID
+policy, and the RFC 5545 interop corpus shipped; published ICS feeds shipped
+and were then retired with the zero-knowledge transition (plaintext feed
+routes removed) — the proposal's own E2EE rule. Two-way sync and RR5
+expansion are parked in `.agents/parked-decisions.md`.
 
 ## Goal and current-state evidence
 

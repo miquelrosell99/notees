@@ -1,8 +1,14 @@
 # 6. Share management
 
-[Portfolio](plan.md) · **Status:** PROPOSED; consolidation and
-plaintext retirement are OWNER-GATED · **Priority:** security and migration
-review before code
+[Portfolio](plan.md) · **Status:** SHIPPED · **Priority:** security and
+migration review before code
+
+**Reconciliation 2026-12-23:** Slices 0–4 landed: the CHECK-constrained
+`share_envelope`/`share_audit` tables with digest-only tokens, idempotent
+backfill, and dual-write; the owner-only audit read surface; and legacy-path
+retirement — the legacy `share_tokens`/`confidential_share` tables are gone
+from the schema. The honest-client `affectedNodeIds` boundary stays
+documented in the threat model.
 
 ## Goal and current-state evidence
 
