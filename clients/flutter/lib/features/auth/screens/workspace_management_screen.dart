@@ -138,6 +138,81 @@ class _WorkspaceManagementScreenState extends State<WorkspaceManagementScreen> {
     }
   }
 
+  Future<void> _confirmDelete(Workspace workspace) async {
+    final auth = context.read<AuthProvider>();
+    if (_busy || auth.dio == null) return;
+    final colors = Theme.of(context).colorScheme;
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Delete "${workspace.displayName}"?',
+                style: Theme.of(sheetContext).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'This permanently deletes the workspace and all of its data: pages, blocks, classes, assets, and the full edit history.',
+              ),
+              const SizedBox(height: 8),
+              const Text('Other members lose access immediately. This cannot be undone.'),
+              const SizedBox(height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(sheetContext).pop(false),
+                    child: const Text('Cancel'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    key: const ValueKey('workspace-delete-confirm'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: colors.error,
+                      foregroundColor: colors.onError,
+                    ),
+                    onPressed: () => Navigator.of(sheetContext).pop(true),
+                    child: const Text('Delete workspace'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
+    var deleted = false;
+    try {
+      await WorkspaceRepository(dio: auth.dio!).deleteWorkspace(workspace.uuid);
+      deleted = true;
+      deleteWorkspaceCustody(workspace.uuid);
+      if (workspace.uuid == auth.activeWorkspaceId) {
+        auth.syncService?.workspaceKey = null;
+      }
+      await auth.refreshWorkspaces();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(deleted
+                ? 'Workspace deleted, but the list could not refresh: $e'
+                : 'Could not delete workspace: $e'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
@@ -302,10 +377,23 @@ class _WorkspaceManagementScreenState extends State<WorkspaceManagementScreen> {
                     }
                   : null,
             ),
-            IconButton(
+            PopupMenuButton<String>(
               icon: Icon(MdiIcons.dotsVertical),
-              tooltip: 'Rename ${workspace.displayName}',
-              onPressed: () => _showNameSheet(workspace: workspace),
+              tooltip: 'Actions for ${workspace.displayName}',
+              onSelected: (action) {
+                if (action == 'rename') {
+                  _showNameSheet(workspace: workspace);
+                } else if (action == 'delete') {
+                  _confirmDelete(workspace);
+                }
+              },
+              itemBuilder: (context) => [
+                const PopupMenuItem(value: 'rename', child: Text('Rename')),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: Text('Delete', style: TextStyle(color: colors.error)),
+                ),
+              ],
             ),
           ] else if (!isActive)
             Icon(MdiIcons.chevronRight),

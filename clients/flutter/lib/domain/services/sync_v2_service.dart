@@ -299,6 +299,12 @@ class SyncV2Service {
   static const _pushChunkSize = 100;
 
   Future<void> setWorkspaceId(String workspaceId) async {
+    final inFlight = _pullFlight;
+    if (inFlight != null) {
+      try {
+        await inFlight;
+      } catch (_) {}
+    }
     final db = await _database.database;
     await db.insert('sync_state', {
       'key': _workspaceIdKey,

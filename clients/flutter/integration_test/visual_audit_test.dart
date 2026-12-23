@@ -715,7 +715,59 @@ Future<void> main() async {
         expect((remaining.data!['members'] as List), hasLength(1));
         await captureAt('36-workspace-member-removed', '390x844');
         await popTop(tester);
-        await popTop(tester);
+
+        await tester.tap(find.text('New workspace'));
+        await waitUntil(
+          tester,
+          () => tester.any(find.byType(TextField)),
+          waitingFor: 'the new workspace name field',
+        );
+        await tester.enterText(find.byType(TextField), 'Disposable');
+        await tester.tap(find.text('Create'));
+        await waitUntil(
+          tester,
+          () => auth.activeWorkspaceId != null &&
+              auth.activeWorkspaceId != workspaceId,
+          maxSteps: 120,
+          waitingFor: 'the disposable workspace to open',
+        );
+        final disposableId = auth.activeWorkspaceId!;
+        GoRouter.of(shellContext(tester)).push(Routes.workspaces);
+        await waitUntil(
+          tester,
+          () => tester.any(find.byTooltip('Actions for Disposable')),
+          waitingFor: 'the disposable workspace delete action',
+        );
+        await tester.tap(find.byTooltip('Actions for Disposable'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Delete'));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Delete "Disposable"?')),
+          waitingFor: 'the workspace deletion confirmation',
+        );
+        await captureAt('37-workspace-delete-confirm', '390x844');
+        await tester.tap(
+          find.byKey(const ValueKey('workspace-delete-confirm')),
+        );
+        await waitUntil(
+          tester,
+          () => auth.activeWorkspaceId == null &&
+              !tester.any(find.text('Disposable')),
+          maxSteps: 120,
+          waitingFor: 'the deleted workspace to disappear',
+        );
+        final remainingWorkspaces = await auth.dio!.get<Map<String, dynamic>>(
+          '/workspaces',
+        );
+        final workspaceIds = [
+          for (final row in remainingWorkspaces.data!['workspaces'] as List)
+            (row as Map)['id'] as String,
+        ];
+        expect(workspaceIds, contains(workspaceId));
+        expect(workspaceIds, isNot(contains(disposableId)));
+        expect(activeWorkspaceKeyring, isNull);
+        await captureAt('37-workspace-deleted', '390x844');
       });
       expect(
         stepFailed,

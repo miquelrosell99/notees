@@ -90,4 +90,8 @@ class WorkspaceRepository {
     );
     return Workspace.fromJson(response.data!);
   }
+
+  Future<void> deleteWorkspace(String uuid) async {
+    await dio.delete<void>('/workspaces/$uuid');
+  }
 }

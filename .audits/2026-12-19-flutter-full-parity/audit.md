@@ -143,7 +143,7 @@ overlay/widget behavior still needs an Android device pass.
 | Shares hub/inbox | All kinds + audit + incoming | Unified outgoing list, aggregated inbox, lifecycle actions, and on-demand audit | Shipped in this branch |
 | Import | JSON/Markdown/Logseq/vCard/table | Current-workspace Markdown file, typed CSV/XLSX table, BibTeX/CSL-JSON, and vCard | Broader workspace/Logseq imports open |
 | Export | Rich multi-format/batch/workspace | Rich Markdown/HTML, Markdown ZIP, PDF, DOCX, LaTeX, JSON archive, and CSV/XLSX with native sharing and live preview where applicable | Shipped in this branch |
-| Workspace admin | Members/roles/key rotation/security | Active-workspace invites, live rotation adoption/marker, confirmed removal; deletion, retirement, padding open | Rotation slice shipped in this branch |
+| Workspace admin | Members/roles/key rotation/security | Active-workspace invites, live rotation adoption/marker, confirmed removal and owner deletion; retirement, padding open | Rotation and deletion shipped in this branch |
 | Workflow vocabulary | Settings enable/disable with keep-data semantics | Shipped native Research workflow administration | Shipped in this branch |
 | Plugin registry | Inert manifests, validation, enable, uninstall | Shipped native administrator Settings | Shipped in this branch |
 | Automation rules/console | CRUD, validation, enable, run audit | Shipped native Settings → Automation; on-device evaluation remains separate | Admin surface shipped in this branch |
@@ -1409,3 +1409,25 @@ overlay/widget behavior still needs an Android device pass.
   `36-workspace-member-removed.png` show readable administration, the removal
   warning, and the confirmed active epochs. Workspace deletion, old-key
   retirement, and envelope-padding controls remain separate parity slices.
+
+## Workspace deletion and switching continuation
+
+- Owners now permanently delete workspaces through an explicit irreversible
+  confirmation. Successful deletion calls the owner-only API, drops every
+  cached epoch/subtree key, clears the active sync key when needed, and
+  refreshes the list; a post-delete refresh error is reported separately.
+- The first phone capture wrapped `Disposable` mid-word beneath three trailing
+  actions. Rename and Delete now share one actions menu, keeping names
+  readable. The next capture also exposed a stale-key pull after rotating one
+  workspace and creating another: the old catch-up was still running when the
+  new keyring arrived. `setWorkspaceId` now awaits the previous pull before
+  replacing custody. Its regression failed with `Expected: false, Actual:
+  true` before serialization and passes afterward.
+- Three focused regressions cover owner/confirmation/delete behavior, custody
+  removal, and pull-safe switching; 31 related tests passed. The final real
+  walk covered rotation, two-user removal, workspace creation, deletion, and
+  server-list verification with `stepFailed=false`. Reviewed
+  `captures/workspace-security/37-workspace-delete-confirm.png` and
+  `37-workspace-deleted.png` show full names, no stale-key banner, and the
+  deleted workspace absent. Old-key retirement and envelope-padding controls
+  remain separate parity slices.

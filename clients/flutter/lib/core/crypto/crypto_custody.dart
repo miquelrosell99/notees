@@ -161,6 +161,11 @@ void adoptWorkspaceKeyring(String workspaceId, KeyringCrypto crypto) {
   _workspaceKeyrings[workspaceId] = keyring;
 }
 
+void deleteWorkspaceCustody(String workspaceId) {
+  _workspaceKeys.remove(workspaceId);
+  _workspaceKeyrings.remove(workspaceId);
+}
+
 /// Whether this session holds an account master key.
 bool get hasMasterKey => _masterKey != null;
 

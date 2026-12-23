@@ -158,4 +158,15 @@ void main() {
     expect(await RelayOutboxRepository(database).pending(), isEmpty);
     expect(activeWorkspaceKeyring, isNull);
   });
+
+  test('workspace deletion drops every cached key', () async {
+    installWorkspaceKeyForTests(workspaceId, epoch1);
+    expect(activeWorkspaceKey, isNotNull);
+    expect(activeWorkspaceKeyring, isNotNull);
+
+    deleteWorkspaceCustody(workspaceId);
+
+    expect(activeWorkspaceKey, isNull);
+    expect(activeWorkspaceKeyring, isNull);
+  });
 }

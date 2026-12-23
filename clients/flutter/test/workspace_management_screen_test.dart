@@ -39,7 +39,10 @@ void main() {
   /// A scripted Dio for the create/rename endpoints the screen drives through
   /// [AuthProvider.dio]. [onRename] mirrors the server applying the PATCH so
   /// the view's refresh shows the new name.
-  Dio fakeApi({void Function(String name)? onRename}) {
+  Dio fakeApi({
+    void Function(String name)? onRename,
+    void Function()? onDelete,
+  }) {
     final dio = Dio(BaseOptions(baseUrl: 'https://notees.example.com/api'));
     dio.interceptors.add(
       InterceptorsWrapper(
@@ -94,6 +97,15 @@ void main() {
             ));
             return;
           }
+          if (options.method == 'DELETE' &&
+              options.path == '/workspaces/ws-owner') {
+            onDelete?.call();
+            handler.resolve(Response(
+              requestOptions: options,
+              data: const {'ok': true},
+            ));
+            return;
+          }
           handler.reject(DioException(
             requestOptions: options,
             error: 'unscripted ${options.path}',
@@ -142,6 +154,12 @@ void main() {
             Workspace(uuid: 'ws-owner', name: name, role: 'owner'),
             Workspace(uuid: 'ws-member', name: 'Team', role: 'member'),
           ];
+          auth.notifyListeners();
+        },
+        onDelete: () {
+          auth.fakeWorkspaces = [];
+          auth.fakeActiveId = null;
+          auth.valid = false;
           auth.notifyListeners();
         },
       );
@@ -302,11 +320,13 @@ void main() {
       valid: true,
     );
 
-    // Non-owner rows have no rename affordance; owner rows do.
-    expect(find.byTooltip('Rename Team'), findsNothing);
-    expect(find.byTooltip('Rename Personal'), findsOneWidget);
+    // Non-owner rows have no actions affordance; owner rows do.
+    expect(find.byTooltip('Actions for Team'), findsNothing);
+    expect(find.byTooltip('Actions for Personal'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Rename Personal'));
+    await tester.tap(find.byTooltip('Actions for Personal'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rename'));
     await tester.pumpAndSettle();
     expect(find.text('Rename workspace'), findsOneWidget);
 
@@ -317,6 +337,40 @@ void main() {
     expect(auth.refreshCount, 2);
     expect(find.text('Personal'), findsNothing);
     expect(find.text('Vault'), findsOneWidget);
+  });
+
+  testWidgets('delete is owner-only, confirmed, and refreshes to empty',
+      (tester) async {
+    final auth = await pumpScreen(
+      tester,
+      workspaces: [ownerWs(), memberWs()],
+      activeId: 'ws-owner',
+      valid: true,
+    );
+
+    expect(find.byTooltip('Actions for Team'), findsNothing);
+    await tester.tap(find.byTooltip('Actions for Personal'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete "Personal"?'), findsOneWidget);
+    expect(auth.refreshCount, 1);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Personal'), findsOneWidget);
+    expect(auth.refreshCount, 1);
+
+    await tester.tap(find.byTooltip('Actions for Personal'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('workspace-delete-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(auth.refreshCount, 2);
+    expect(auth.fakeActiveId, isNull);
+    expect(find.text('Create your first workspace'), findsOneWidget);
   });
 
   group('unlock re-prompt (W2 port)', () {
