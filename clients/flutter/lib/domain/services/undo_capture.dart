@@ -21,7 +21,7 @@ Future<UndoEntry?> invertEnvelope(
   NodeCacheRepository cache,
 ) async {
   final payload = envelope.payload;
-  final objectId = payload['objectId'] as String?;
+  final objectId = (payload['objectId'] ?? payload['classId']) as String?;
   if (objectId == null) return null;
   final node = await cache.getByUuid(objectId);
   final redo = _spec(envelope.opType, payload, envelope.affectedNodeIds);
@@ -171,6 +171,35 @@ Future<UndoEntry?> invertEnvelope(
         ),
       ]);
 
+    case 'class.reorder':
+      if (node == null) return null;
+      return entry('reorder classes', [
+        _spec(
+          'class.reorder',
+          OperationPayloads.classReorder(
+            objectId: objectId,
+            classIds: node.classesUuid,
+          ),
+        ),
+      ]);
+
+    case 'class.setExtends':
+      final classId = payload['classId'] as String;
+      final prior = (await cache.classExtendsEdges())
+          .where((edge) => edge.$1 == classId)
+          .map((edge) => edge.$2)
+          .toList();
+      return entry('change inheritance', [
+        _spec(
+          'class.setExtends',
+          OperationPayloads.classSetExtends(
+            classId: classId,
+            parentClassIds: prior,
+          ),
+          [classId, ...prior],
+        ),
+      ]);
+
     case 'class.unassign':
       return entry('remove class', [
         _spec(
@@ -225,9 +254,9 @@ Future<UndoEntry?> invertEnvelope(
 
     case 'property.empty':
       final schemaId = payload['propertySchemaId'] as String;
-      final prior = (await cache.propertyValuesFor(objectId))
-          .where((row) => row.schemaId == schemaId)
-          .toList();
+      final prior = (await cache.propertyValuesFor(
+        objectId,
+      )).where((row) => row.schemaId == schemaId).toList();
       if (prior.isEmpty) return null;
       return entry('empty property', [
         for (final row in prior)

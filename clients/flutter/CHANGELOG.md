@@ -8,6 +8,8 @@ lives in git history.
 
 ## 2026-12-23
 
+- **feat(editor): undo class ordering and inheritance.** Class reorder now restores the captured effective order, and extends edits restore the full parent set in both directions through ordinary outbox writes.
+
 - **feat(editor): undo property declaration lifecycle.** Assign and Unassign now restore the declaration without touching authored values, and Empty restores every cleared element with its metadata. Redundant writes stay out of history, and the live undo sheet exposes all three actions.
 
 - **feat(editor): drag ordered multi-block selections.** Selection rows now expose a dedicated long-press handle with an N-block preview and before/after/child drop targets. Moves deduplicate nested selections, preserve document order and descendants, reject self/descendant drops, keep the drag lifecycle stable while indicators appear, and persist the new order across save and reopen.

@@ -5957,6 +5957,22 @@ Future<void> main() async {
         await tester.ensureVisible(find.text('Cancel'));
         await tester.tap(find.text('Cancel'));
         await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.byTooltip('Undo change inheritance'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          (await scopeRepo.fetchClasses())
+              .singleWhere((cls) => cls.uuid == childClassId)
+              .extendsUuid,
+          isEmpty,
+        );
+        await tester.tap(find.byTooltip('Redo change inheritance'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          (await scopeRepo.fetchClasses())
+              .singleWhere((cls) => cls.uuid == childClassId)
+              .extendsUuid,
+          [parentClassId],
+        );
 
         final inheritedProperty = await scopeRepo.createPropertySchema(
           name: 'Audit inherited binding',
@@ -6419,6 +6435,42 @@ Future<void> main() async {
           );
         await tester.pump(const Duration(milliseconds: 300));
       }
+      final classifiedNode = (await auth.syncService!.cache.getChildren(
+        dateToDayUuid(DateTime.now()),
+      )).singleWhere((node) => node.name.contains('Classified reading note'));
+      final priorClassOrder = classifiedNode.classesUuid;
+      final reversedClassOrder = priorClassOrder.reversed.toList();
+      await auth.syncService!.reorderClasses(
+        objectId: classifiedNode.uuid,
+        classIds: reversedClassOrder,
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byTooltip('Undo reorder classes'));
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(
+        (await auth.syncService!.cache.getByUuid(
+          classifiedNode.uuid,
+        ))!.classesUuid,
+        priorClassOrder,
+      );
+      await tester.tap(find.byTooltip('Redo reorder classes'));
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(
+        (await auth.syncService!.cache.getByUuid(
+          classifiedNode.uuid,
+        ))!.classesUuid,
+        reversedClassOrder,
+      );
+
+      if (env['NOTEES_AUDIT_CLASS_UNDO_ONLY'] == '1') {
+        expect(
+          stepFailed,
+          isFalse,
+          reason: 'the class ordering and inheritance undo walk must complete',
+        );
+        return;
+      }
+
       if (!serverMode && env['NOTEES_AUDIT_DRAG_ONLY'] != '1') {
         await tester.tap(find.byTooltip('View: outline'));
         await tester.pump(const Duration(milliseconds: 400));

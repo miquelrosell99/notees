@@ -297,6 +297,79 @@ void main() {
     expect(sync.undoJournal.canUndo, isFalse);
   });
 
+  test('class reorder restores the captured effective order', () async {
+    await create(_a, 'Classified');
+    await sync.enqueue(
+      type: 'add_class',
+      nodeUuid: _a,
+      classUuid: SystemClassUuids.quote,
+    );
+    await sync.enqueue(
+      type: 'add_class',
+      nodeUuid: _a,
+      classUuid: SystemClassUuids.task,
+    );
+    final prior = (await sync.cache.getByUuid(_a))!.classesUuid;
+
+    await sync.reorderClasses(
+      objectId: _a,
+      classIds: [SystemClassUuids.task, SystemClassUuids.quote],
+    );
+    expect(sync.undoJournal.undoLabel, 'Undo reorder classes');
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect((await sync.cache.getByUuid(_a))!.classesUuid, prior);
+
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect((await sync.cache.getByUuid(_a))!.classesUuid, [
+      SystemClassUuids.task,
+      SystemClassUuids.quote,
+    ]);
+  });
+
+  test('extends changes restore the full prior parent set', () async {
+    await sync.emitLocal(
+      opType: 'class.create',
+      payload: OperationPayloads.classCreate(classId: _a),
+      affectedNodeIds: [_a],
+    );
+    await sync.emitLocal(
+      opType: 'class.create',
+      payload: OperationPayloads.classCreate(classId: _b),
+      affectedNodeIds: [_b],
+    );
+    await sync.emitLocal(
+      opType: 'class.create',
+      payload: OperationPayloads.classCreate(classId: _child),
+      affectedNodeIds: [_child],
+    );
+    await repository.setClassExtends(_a, [_child]);
+    sync.undoJournal.clear();
+
+    await repository.setClassExtends(_a, [_b]);
+    expect(
+      (await sync.cache.classExtendsEdges())
+          .where((edge) => edge.$1 == _a)
+          .map((edge) => edge.$2),
+      [_b],
+    );
+    expect(sync.undoJournal.undoLabel, 'Undo change inheritance');
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(
+      (await sync.cache.classExtendsEdges())
+          .where((edge) => edge.$1 == _a)
+          .map((edge) => edge.$2),
+      [_child],
+    );
+
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(
+      (await sync.cache.classExtendsEdges())
+          .where((edge) => edge.$1 == _a)
+          .map((edge) => edge.$2),
+      [_b],
+    );
+  });
+
   test('permanent deletes are excluded from the journal', () async {
     await create(_a, 'Disposable');
     sync.undoJournal.clear();

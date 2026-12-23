@@ -1558,3 +1558,19 @@ overlay/widget behavior still needs an Android device pass.
   verbs. Reviewed `captures/undo-property/02h4z-property-undo-history-top.png`
   shows the visible Assign and Unassign rows; the older Empty verb is asserted
   directly in the live journal rather than depending on a transient lazy row.
+
+
+## Class ordering and inheritance undo continuation
+
+- `class.reorder` restores the captured effective class list in both directions.
+  `class.setExtends` restores the full direct parent set. Class-addressed
+  envelopes now pass through the journal's subject resolver alongside
+  object-addressed operations.
+- Two real-store regressions prove effective-order and parent-set round-trips.
+  Full analysis is clean, all 2,043 Flutter tests pass, and the complete
+  workspace suite plus docs checks pass.
+- The isolated class walk finishes with `stepFailed=false`: the class editor's
+  parent is removed and restored, and a seeded multi-class block reverses and
+  restores its effective order through the sync service and toolbar controls.
+  Reviewed `captures/undo-class/02h5a-class-extends.png` shows the real parent
+  editor without clipping.
