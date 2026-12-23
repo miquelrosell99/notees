@@ -788,6 +788,26 @@ class NodeCacheRepository {
     });
   }
 
+  Future<({String hash, String mimeType, int size, String originalName})?>
+  assetSnapshot(String nodeId, String assetId) async {
+    final db = await _database.executor;
+    final rows = await db.query(
+      'node_asset',
+      columns: ['hash', 'mime_type', 'size', 'original_name'],
+      where: 'node_id = ? AND asset_id = ?',
+      whereArgs: [nodeId, assetId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.first;
+    return (
+      hash: row['hash'] as String,
+      mimeType: row['mime_type'] as String,
+      size: (row['size'] as num).toInt(),
+      originalName: row['original_name'] as String,
+    );
+  }
+
   Future<void> attachAsset(String uploadedAt, Map<String, dynamic> payload) async {
     final db = await _database.executor;
     await db.insert('node_asset', {

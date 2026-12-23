@@ -1574,3 +1574,19 @@ overlay/widget behavior still needs an Android device pass.
   restores its effective order through the sync service and toolbar controls.
   Reviewed `captures/undo-class/02h5a-class-extends.png` shows the real parent
   editor without clipping.
+
+
+## Asset attachment undo continuation
+
+- `asset.attach` now inverts a first attachment to detach and restores the prior
+  row when an attachment is replaced. `asset.detach` restores the exact hash,
+  MIME type, size, and original filename; a redundant detach stays unjournaled.
+- The real-store regression compares every metadata field after attach, replace,
+  detach, undo, and redo. Full analysis is clean, all 2,044 Flutter tests pass,
+  and the complete workspace suite, gate self-tests, and docs checks pass.
+- The isolated real sync-service walk uses the day page as carrier and finishes
+  with `stepFailed=false`: toolbar Undo/Redo removes and restores the first
+  attachment, then restores and removes it again around an explicit detach.
+  Reviewed `captures/undo-asset/02h6a-asset-undo-history.png` and
+  `02h6c-asset-undo-history-desktop.png` show both asset verbs in the live
+  history sheet without phone or desktop clipping.

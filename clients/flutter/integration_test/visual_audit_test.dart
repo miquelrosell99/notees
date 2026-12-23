@@ -6435,6 +6435,88 @@ Future<void> main() async {
           );
         await tester.pump(const Duration(milliseconds: 300));
       }
+      final dayUuid = dateToDayUuid(DateTime.now());
+      final undoAssetId = Uuid7.generate();
+      final undoAsset = OperationPayloads.assetAttach(
+        objectId: dayUuid,
+        assetId: undoAssetId,
+        hash: 'a' * 64,
+        mimeType: 'text/plain',
+        size: 4,
+        originalName: 'undo-note.txt',
+      );
+      await auth.syncService!.emitLocal(
+        opType: 'asset.attach',
+        payload: undoAsset,
+        affectedNodeIds: [dayUuid, undoAssetId],
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byTooltip('Undo attach asset'));
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(
+        await auth.syncService!.cache.assetSnapshot(
+          dayUuid,
+          undoAssetId,
+        ),
+        isNull,
+      );
+      await tester.tap(find.byTooltip('Redo attach asset'));
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(
+        (await auth.syncService!.cache.assetSnapshot(
+          dayUuid,
+          undoAssetId,
+        ))!.originalName,
+        'undo-note.txt',
+      );
+      await auth.syncService!.emitLocal(
+        opType: 'asset.detach',
+        payload: OperationPayloads.assetDetach(
+          objectId: dayUuid,
+          assetId: undoAssetId,
+        ),
+        affectedNodeIds: [dayUuid, undoAssetId],
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byTooltip('Undo detach asset'));
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(
+        (await auth.syncService!.cache.assetSnapshot(
+          dayUuid,
+          undoAssetId,
+        ))!.originalName,
+        'undo-note.txt',
+      );
+      await tester.tap(find.byTooltip('Redo detach asset'));
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(
+        await auth.syncService!.cache.assetSnapshot(
+          dayUuid,
+          undoAssetId,
+        ),
+        isNull,
+      );
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Undo history'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Undo attach asset'), findsWidgets);
+      expect(find.text('Undo detach asset'), findsWidgets);
+      await captureAt('02h6a-asset-undo-history', '390x844');
+      await captureAt('02h6b-asset-undo-history-tablet', '768x1024');
+      await captureAt('02h6c-asset-undo-history-desktop', '1440x900');
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      if (env['NOTEES_AUDIT_ASSET_UNDO_ONLY'] == '1') {
+        expect(
+          stepFailed,
+          isFalse,
+          reason: 'the asset attach and detach undo walk must complete',
+        );
+        return;
+      }
+
       final classifiedNode = (await auth.syncService!.cache.getChildren(
         dateToDayUuid(DateTime.now()),
       )).singleWhere((node) => node.name.contains('Classified reading note'));

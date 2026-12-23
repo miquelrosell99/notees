@@ -222,6 +222,50 @@ Future<UndoEntry?> invertEnvelope(
         ),
       ]);
 
+    case 'asset.attach':
+      final assetId = payload['assetId'] as String;
+      final prior = await cache.assetSnapshot(objectId, assetId);
+      return entry('attach asset', [
+        if (prior == null)
+          _spec(
+            'asset.detach',
+            OperationPayloads.assetDetach(objectId: objectId, assetId: assetId),
+            [objectId, assetId],
+          )
+        else
+          _spec(
+            'asset.attach',
+            OperationPayloads.assetAttach(
+              objectId: objectId,
+              assetId: assetId,
+              hash: prior.hash,
+              mimeType: prior.mimeType,
+              size: prior.size,
+              originalName: prior.originalName,
+            ),
+            [objectId, assetId],
+          ),
+      ]);
+
+    case 'asset.detach':
+      final assetId = payload['assetId'] as String;
+      final prior = await cache.assetSnapshot(objectId, assetId);
+      if (prior == null) return null;
+      return entry('detach asset', [
+        _spec(
+          'asset.attach',
+          OperationPayloads.assetAttach(
+            objectId: objectId,
+            assetId: assetId,
+            hash: prior.hash,
+            mimeType: prior.mimeType,
+            size: prior.size,
+            originalName: prior.originalName,
+          ),
+          [objectId, assetId],
+        ),
+      ]);
+
     case 'property.assign':
       final schemaId = payload['propertySchemaId'] as String;
       final assigned =

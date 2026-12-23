@@ -370,6 +370,88 @@ void main() {
     );
   });
 
+  test('asset attach and detach restore exact metadata', () async {
+    await create(_a, 'Asset carrier');
+    Map<String, dynamic> payload({
+      required String hash,
+      required String name,
+      required String mimeType,
+      required int size,
+    }) => OperationPayloads.assetAttach(
+      objectId: _a,
+      assetId: _b,
+      hash: hash,
+      mimeType: mimeType,
+      size: size,
+      originalName: name,
+    );
+    final original = payload(
+      hash: 'a' * 64,
+      name: 'note.txt',
+      mimeType: 'text/plain',
+      size: 4,
+    );
+    final updated = payload(
+      hash: 'b' * 64,
+      name: 'note.md',
+      mimeType: 'text/markdown',
+      size: 12,
+    );
+    final originalSnapshot = (
+      hash: 'a' * 64,
+      mimeType: 'text/plain',
+      size: 4,
+      originalName: 'note.txt',
+    );
+    final updatedSnapshot = (
+      hash: 'b' * 64,
+      mimeType: 'text/markdown',
+      size: 12,
+      originalName: 'note.md',
+    );
+
+    await sync.emitLocal(
+      opType: 'asset.attach',
+      payload: original,
+      affectedNodeIds: [_a, _b],
+    );
+    expect(sync.undoJournal.undoLabel, 'Undo attach asset');
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(await sync.cache.assetSnapshot(_a, _b), isNull);
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(await sync.cache.assetSnapshot(_a, _b), originalSnapshot);
+
+    await sync.emitLocal(
+      opType: 'asset.attach',
+      payload: updated,
+      affectedNodeIds: [_a, _b],
+    );
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(await sync.cache.assetSnapshot(_a, _b), originalSnapshot);
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(await sync.cache.assetSnapshot(_a, _b), updatedSnapshot);
+
+    await sync.emitLocal(
+      opType: 'asset.detach',
+      payload: OperationPayloads.assetDetach(objectId: _a, assetId: _b),
+      affectedNodeIds: [_a, _b],
+    );
+    expect(sync.undoJournal.undoLabel, 'Undo detach asset');
+    expect(await sync.cache.assetSnapshot(_a, _b), isNull);
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(await sync.cache.assetSnapshot(_a, _b), updatedSnapshot);
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(await sync.cache.assetSnapshot(_a, _b), isNull);
+
+    sync.undoJournal.clear();
+    await sync.emitLocal(
+      opType: 'asset.detach',
+      payload: OperationPayloads.assetDetach(objectId: _a, assetId: _b),
+      affectedNodeIds: [_a, _b],
+    );
+    expect(sync.undoJournal.canUndo, isFalse);
+  });
+
   test('permanent deletes are excluded from the journal', () async {
     await create(_a, 'Disposable');
     sync.undoJournal.clear();

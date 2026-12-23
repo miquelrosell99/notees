@@ -15,6 +15,8 @@ All notable changes to this project are documented in this file. Add new entries
 - Added an OLED appearance mode alongside Light, Dark, and Auto in Settings → Appearance, with the five curated accent swatches (Moss, Monochrome, Coffee, Sea, Azure) adapting across all three themes.
 
 
+
+- Flutter undo and redo now restore asset attachments with their exact metadata, while first-time attach inverts to detach and redundant detach stays unjournaled.
 - Flutter undo and redo now restore class ordering and full class inheritance parent sets through ordinary synced operations.
 - Flutter undo and redo now cover property assignment, removal, and Empty actions, restoring declarations and every cleared element with its metadata through ordinary synced operations.
 - Flutter outliner users can drag an entire multi-block selection with ordered previews and before, after, or child drops, while nested selections stay deduplicated and invalid descendant moves are rejected.
