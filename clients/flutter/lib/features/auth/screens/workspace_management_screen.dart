@@ -281,21 +281,26 @@ class _WorkspaceManagementScreenState extends State<WorkspaceManagementScreen> {
           if (workspace.isOwner) ...[
             IconButton(
               icon: Icon(MdiIcons.accountMultipleOutline),
-              tooltip: 'Members & keys for ${workspace.displayName}',
-              onPressed: () {
-                final dio = auth.dio;
-                if (dio == null) return;
-                showModalBottomSheet<void>(
-                  context: context,
-                  isScrollControlled: true,
-                  showDragHandle: true,
-                  builder: (_) => WorkspaceSharingSheet(
-                    dio: dio,
-                    workspaceId: workspace.uuid,
-                    workspaceName: workspace.displayName,
-                  ),
-                );
-              },
+              tooltip: isActive
+                  ? 'Members & keys for ${workspace.displayName}'
+                  : 'Open ${workspace.displayName} to manage members and keys',
+              onPressed: isActive
+                  ? () {
+                      final dio = auth.dio;
+                      if (dio == null) return;
+                      showModalBottomSheet<void>(
+                        context: context,
+                        isScrollControlled: true,
+                        showDragHandle: true,
+                        builder: (_) => WorkspaceSharingSheet(
+                          dio: dio,
+                          workspaceId: workspace.uuid,
+                          workspaceName: workspace.displayName,
+                          syncService: auth.syncService,
+                        ),
+                      );
+                    }
+                  : null,
             ),
             IconButton(
               icon: Icon(MdiIcons.dotsVertical),

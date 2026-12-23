@@ -184,6 +184,34 @@ void main() {
     expect(find.byTooltip('Close'), findsOneWidget);
   });
 
+  testWidgets('only the active workspace exposes member and key administration',
+      (tester) async {
+    await pumpScreen(
+      tester,
+      workspaces: [
+        ownerWs(),
+        Workspace(uuid: 'ws-other', name: 'Second', role: 'owner'),
+      ],
+      activeId: 'ws-owner',
+      valid: true,
+    );
+
+    final active = tester.widget<IconButton>(
+      find.ancestor(
+        of: find.byTooltip('Members & keys for Personal'),
+        matching: find.byType(IconButton),
+      ),
+    );
+    final inactive = tester.widget<IconButton>(
+      find.ancestor(
+        of: find.byTooltip('Open Second to manage members and keys'),
+        matching: find.byType(IconButton),
+      ),
+    );
+    expect(active.onPressed, isNotNull);
+    expect(inactive.onPressed, isNull);
+  });
+
   testWidgets('has no close button at startup without a valid workspace',
       (tester) async {
     await pumpScreen(

@@ -6,6 +6,10 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import '../../../core/crypto/crypto_custody.dart';
 import '../../../data/repositories/relay_client.dart';
 import '../../../domain/models/relay/payload_crypto.dart';
+import '../../../domain/services/sync_v2_service.dart';
+import '../../../domain/services/workspace_rotation.dart';
+
+typedef WorkspaceRotateAction = Future<String> Function({String? removeUserId});
 
 /// Shows the signed-in account's X25519 public key (selectable + copyable).
 class AccountEncryptionCard extends StatefulWidget {
@@ -76,11 +80,15 @@ class WorkspaceSharingSheet extends StatefulWidget {
     required this.dio,
     required this.workspaceId,
     required this.workspaceName,
+    this.syncService,
+    this.rotateAction,
   });
 
   final Dio dio;
   final String workspaceId;
   final String workspaceName;
+  final SyncV2Service? syncService;
+  final WorkspaceRotateAction? rotateAction;
 
   @override
   State<WorkspaceSharingSheet> createState() => _WorkspaceSharingSheetState();
@@ -122,7 +130,12 @@ class _WorkspaceSharingSheetState extends State<WorkspaceSharingSheet> {
         _busy = false;
       });
     } catch (error) {
-      if (mounted) setState(() => _message = '$error');
+      if (mounted) {
+        setState(() {
+          _message = '$error';
+          _busy = false;
+        });
+      }
     }
   }
 
@@ -197,8 +210,60 @@ class _WorkspaceSharingSheetState extends State<WorkspaceSharingSheet> {
     final epoch = removeUserId == null
         ? await _relay.rotateWorkspaceKeys(workspaceId: widget.workspaceId, keys: wraps)
         : await _relay.removeWorkspaceMember(workspaceId: widget.workspaceId, userId: removeUserId, keys: wraps);
-    cacheWorkspaceKey(widget.workspaceId, nextKey, keyEpoch: epoch);
+    await adoptWorkspaceRotation(
+      dio: widget.dio,
+      workspaceId: widget.workspaceId,
+      newEpoch: epoch,
+      reason: removeUserId == null ? 'manual' : 'member_removed',
+      syncService: widget.syncService,
+    );
     return removeUserId == null ? 'Rotated to epoch $epoch.' : 'Member removed; rotated to epoch $epoch.';
+  }
+
+  Future<void> _confirmRemove(Map<String, dynamic> member) async {
+    final email = member['email'] as String;
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Remove $email and rotate keys?',
+                style: Theme.of(sheetContext).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Their membership and node grants are revoked immediately. They keep content already synced but cannot decrypt new content.',
+              ),
+              const SizedBox(height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(sheetContext).pop(false),
+                    child: const Text('Cancel'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    key: const ValueKey('workspace-remove-confirm'),
+                    onPressed: () => Navigator.of(sheetContext).pop(true),
+                    child: const Text('Remove & rotate'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final rotate = widget.rotateAction ?? _rotate;
+    await _run(() => rotate(removeUserId: member['userId'] as String));
   }
 
   @override
@@ -219,9 +284,9 @@ class _WorkspaceSharingSheetState extends State<WorkspaceSharingSheet> {
             const SizedBox(height: 4),
             Text('Active key epoch: $_activeEpoch', style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 12),
-            if (members == null)
+            if (members == null && _busy)
               const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()))
-            else
+            else if (members != null)
               Flexible(
                 child: ListView(
                   shrinkWrap: true,
@@ -235,7 +300,7 @@ class _WorkspaceSharingSheetState extends State<WorkspaceSharingSheet> {
                         trailing: member['userId'] == _selfId
                             ? null
                             : TextButton(
-                                onPressed: _busy ? null : () => _run(() => _rotate(removeUserId: member['userId'] as String)),
+                                onPressed: _busy ? null : () => _confirmRemove(member),
                                 child: const Text('Remove & rotate'),
                               ),
                       ),

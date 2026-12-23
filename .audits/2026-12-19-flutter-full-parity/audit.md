@@ -143,7 +143,7 @@ overlay/widget behavior still needs an Android device pass.
 | Shares hub/inbox | All kinds + audit + incoming | Unified outgoing list, aggregated inbox, lifecycle actions, and on-demand audit | Shipped in this branch |
 | Import | JSON/Markdown/Logseq/vCard/table | Current-workspace Markdown file, typed CSV/XLSX table, BibTeX/CSL-JSON, and vCard | Broader workspace/Logseq imports open |
 | Export | Rich multi-format/batch/workspace | Rich Markdown/HTML, Markdown ZIP, PDF, DOCX, LaTeX, JSON archive, and CSV/XLSX with native sharing and live preview where applicable | Shipped in this branch |
-| Workspace admin | Members/roles/key rotation/security | Sharing sheet + server/workspace management | Partial |
+| Workspace admin | Members/roles/key rotation/security | Active-workspace invites, live rotation adoption/marker, confirmed removal; deletion, retirement, padding open | Rotation slice shipped in this branch |
 | Workflow vocabulary | Settings enable/disable with keep-data semantics | Shipped native Research workflow administration | Shipped in this branch |
 | Plugin registry | Inert manifests, validation, enable, uninstall | Shipped native administrator Settings | Shipped in this branch |
 | Automation rules/console | CRUD, validation, enable, run audit | Shipped native Settings → Automation; on-device evaluation remains separate | Admin surface shipped in this branch |
@@ -1386,3 +1386,26 @@ overlay/widget behavior still needs an Android device pass.
   and tablet/desktop rule captures show the editor, state badges, actions, and
   run outcome. An earlier black-frame capture set was discarded and replaced
   by this clean single-loop evidence.
+
+## Workspace security continuation
+
+- Active-workspace administration now preserves cached padding, subtree keys,
+  and write capabilities across keyring refreshes and rotations. A completed
+  rotation refetches the wraps, adopts the fresh epoch into the live sync
+  engine, and authors `workspace.key.rotate` through the ordinary outbox.
+  Non-active workspaces cannot write a marker into the active workspace log.
+- Member removal now requires explicit confirmation. Failed member loads stop
+  the busy indicator and leave the actions retryable. Workspace-management
+  tests pin active-only administration.
+- Five focused regressions cover live adoption and epoch-1 wire encryption,
+  non-active marker isolation, confirmation, and failure recovery. The real
+  isolated-server walk rotated epoch 0 → 1, adopted the keyring live, synced
+  the sealed marker with `keyEpoch: 1`, then signed up a second account with a
+  client-sealed X25519 keypair, invited it, confirmed removal, and revoked it
+  with live epoch-2 adoption and a drained outbox. All integration checks
+  passed with `stepFailed=false`.
+- Reviewed `captures/workspace-security/36-workspace-security{,-tablet,-desktop}.png`,
+  `36-workspace-rotated.png`, `36-workspace-remove-confirm.png`, and
+  `36-workspace-member-removed.png` show readable administration, the removal
+  warning, and the confirmed active epochs. Workspace deletion, old-key
+  retirement, and envelope-padding controls remain separate parity slices.

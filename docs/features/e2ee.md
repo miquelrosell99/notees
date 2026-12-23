@@ -90,6 +90,8 @@ share the workspace keyring and rotate it from **Settings → Security**:
   with random bytes into 256 B / 1 KiB / 4 KiB / 16 KiB size buckets so exact
   note lengths are hidden at the cost of extra bandwidth and storage.
 
+Flutter owners manage the active workspace from **Workspaces → Members & keys**. Invitations seal every retained epoch to the recipient, rotation refetches and adopts the fresh keyring into the live sync engine before authoring the same key-free marker through the outbox, and member removal requires confirmation. Open a workspace before administering it. Old-key retirement and the envelope-padding preference remain web-only.
+
 Two honest boundaries:
 
 - **History written before keying was retired.** Pre-E2EE plaintext logs and

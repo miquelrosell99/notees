@@ -592,6 +592,139 @@ Future<void> main() async {
       return;
     }
 
+    if (env['NOTEES_AUDIT_WORKSPACE_SECURITY_ONLY'] == '1') {
+      await step('workspace key rotation', () async {
+        if (!serverMode) {
+          throw StateError(
+            'the workspace security walk requires an isolated server',
+          );
+        }
+        Future<void> captureAt(String name, String size) async {
+          await pause('$name-resize', size: size);
+          await tester.pump(const Duration(milliseconds: 800));
+          await pause('$name-layout', size: size);
+          await tester.pump(const Duration(milliseconds: 250));
+          await pause(name, size: size);
+          await capture(name);
+        }
+
+        const secondEmail = 'member@example.com';
+        const secondPassword = 'MemberPass123!';
+        final secondDio = Dio(BaseOptions(baseUrl: auth.dio!.options.baseUrl));
+        final signup = await secondDio.post<Map<String, dynamic>>(
+          '/auth/signup',
+          data: {
+            'email': secondEmail,
+            'password': secondPassword,
+            'displayName': 'Member Two',
+          },
+        );
+        final secondMaster = await unwrapMasterKey(
+          secondPassword,
+          KdfRecord.fromJson(signup.data!['kdf'] as Map<String, dynamic>),
+        );
+        final secondPair = await generateKeyDistributionKeypair();
+        secondDio.options.headers['Authorization'] =
+            'Bearer ${signup.data!['token']}';
+        await secondDio.put<void>(
+          '/auth/me/keys',
+          data: {
+            'publicKey': b64uEncode(secondPair.publicKey),
+            'wrappedPrivateKey': await wrapWorkspaceKey(
+              secondMaster,
+              SecretKey(secondPair.privateKey),
+            ),
+          },
+        );
+
+        final workspaceId = auth.activeWorkspaceId!;
+        final workspace = auth.workspaces!.firstWhere(
+          (candidate) => candidate.uuid == workspaceId,
+        );
+        GoRouter.of(shellContext(tester)).push(Routes.workspaces);
+        await waitUntil(
+          tester,
+          () => tester.any(
+            find.byTooltip('Members & keys for ${workspace.displayName}'),
+          ),
+          waitingFor: 'the active workspace administration action',
+        );
+        await tester.tap(
+          find.byTooltip('Members & keys for ${workspace.displayName}'),
+        );
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Rotate workspace key')),
+          waitingFor: 'the workspace security sheet',
+        );
+        await captureAt('36-workspace-security', '390x844');
+        await captureAt('36-workspace-security-tablet', '768x1024');
+        await captureAt('36-workspace-security-desktop', '1440x900');
+
+        await tester.tap(find.text('Rotate workspace key'));
+        await waitUntil(
+          tester,
+          () => auth.syncService?.keyringCrypto?.activeEpoch == 1,
+          maxSteps: 120,
+          waitingFor: 'the live keyring to adopt epoch 1',
+        );
+        final members = await auth.dio!.get<Map<String, dynamic>>(
+          '/workspaces/$workspaceId/members',
+        );
+        expect((members.data!['activeEpoch'] as num).toInt(), 1);
+        expect(auth.syncService!.keyringCrypto!.activeEpoch, 1);
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Rotated to epoch 1.')),
+          maxSteps: 120,
+          waitingFor: 'the rotation marker to sync',
+        );
+        expect(await auth.syncService!.pendingOutboxCount(), 0);
+        await captureAt('36-workspace-rotated', '390x844');
+
+        await tester.enterText(find.byType(TextField), secondEmail);
+        await tester.tap(find.text('Invite'));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Member Two')),
+          maxSteps: 120,
+          waitingFor: 'the invited member',
+        );
+        await tester.tap(find.text('Remove & rotate'));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Remove $secondEmail and rotate keys?')),
+          waitingFor: 'the member removal confirmation',
+        );
+        await captureAt('36-workspace-remove-confirm', '390x844');
+        await tester.tap(
+          find.byKey(const ValueKey('workspace-remove-confirm')),
+        );
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Member removed; rotated to epoch 2.')),
+          maxSteps: 120,
+          waitingFor: 'member removal and epoch-2 rotation',
+        );
+        expect(auth.syncService!.keyringCrypto!.activeEpoch, 2);
+        expect(await auth.syncService!.pendingOutboxCount(), 0);
+        final remaining = await auth.dio!.get<Map<String, dynamic>>(
+          '/workspaces/$workspaceId/members',
+        );
+        expect((remaining.data!['activeEpoch'] as num).toInt(), 2);
+        expect((remaining.data!['members'] as List), hasLength(1));
+        await captureAt('36-workspace-member-removed', '390x844');
+        await popTop(tester);
+        await popTop(tester);
+      });
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the workspace security walk must complete every step',
+      );
+      return;
+    }
+
     if (env['NOTEES_AUDIT_AUTOMATION_ONLY'] == '1') {
       await step('workflow rule administration', () async {
         if (!serverMode) {

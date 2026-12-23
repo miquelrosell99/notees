@@ -145,7 +145,20 @@ void cacheWorkspaceKey(String workspaceId, SecretKey key, {int keyEpoch = 0}) {
   _workspaceKeyrings[workspaceId] = WorkspaceKeyring(
     activeEpoch: keyEpoch >= (existing?.activeEpoch ?? 0) ? keyEpoch : existing!.activeEpoch,
     epochKeys: epochs,
+    subtreeKeys: existing?.subtreeKeys,
+    writeCapabilities: existing?.writeCapabilities,
+    paddingBucket: existing?.paddingBucket ?? 0,
   );
+}
+
+void adoptWorkspaceKeyring(String workspaceId, KeyringCrypto crypto) {
+  final keyring = crypto.keyring;
+  final active = keyring.epochKeys[keyring.activeEpoch];
+  if (active == null) {
+    throw StateError('workspace keyring is missing its active epoch');
+  }
+  _workspaceKeys[workspaceId] = active;
+  _workspaceKeyrings[workspaceId] = keyring;
 }
 
 /// Whether this session holds an account master key.
@@ -433,18 +446,25 @@ Future<KeyringCrypto?> resolveWorkspaceKeyring(Dio dio, String workspaceId) asyn
   final wire = await relay.fetchWorkspaceKeyring(workspaceId);
   final rows = wire?['keys'];
   if (wire == null || rows is! List || rows.isEmpty) return null;
+  final cached = _workspaceKeyrings[workspaceId];
   final keyring = await keyringFromWraps(
     masterKey: master,
     activeEpoch: wire['activeEpoch'] as int,
     wraps: rows.cast<Map<String, dynamic>>(),
     privateSeed: seed,
+    paddingBucket: cached?.paddingBucket ?? 0,
   );
-  final active = keyring.keyring.epochKeys[keyring.activeEpoch];
-  if (active != null) {
-    _workspaceKeys[workspaceId] = active;
-  }
-  _workspaceKeyrings[workspaceId] = keyring.keyring;
-  return keyring;
+  final resolved = KeyringCrypto(
+    WorkspaceKeyring(
+      activeEpoch: keyring.activeEpoch,
+      epochKeys: keyring.keyring.epochKeys,
+      subtreeKeys: cached?.subtreeKeys,
+      writeCapabilities: cached?.writeCapabilities,
+      paddingBucket: keyring.keyring.paddingBucket,
+    ),
+  );
+  adoptWorkspaceKeyring(workspaceId, resolved);
+  return resolved;
 }
 
 /// Resolves the workspace key for an open, fail-loud:
