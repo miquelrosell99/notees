@@ -56,6 +56,7 @@ import 'package:notees/data/local/app_database.dart';
 import 'package:notees/data/repositories/node_cache_repository.dart';
 import 'package:notees/data/repositories/node_repository.dart';
 import 'package:notees/data/repositories/pending_asset_repository.dart';
+import 'package:notees/data/repositories/plugin_repository.dart';
 import 'package:notees/data/repositories/relay_ws_client.dart';
 import 'package:notees/data/repositories/server_repository.dart';
 import 'package:notees/domain/models/relay/operation_payloads.dart';
@@ -586,6 +587,139 @@ Future<void> main() async {
         stepFailed,
         isFalse,
         reason: 'the workflow settings walk must complete every step',
+      );
+      return;
+    }
+
+    if (env['NOTEES_AUDIT_PLUGINS_ONLY'] == '1') {
+      await step('plugin registry settings', () async {
+        if (!serverMode) {
+          throw StateError('the plugin walk requires an isolated admin server');
+        }
+        Future<void> captureAt(String name, String size) async {
+          await pause('$name-resize', size: size);
+          await tester.pump(const Duration(milliseconds: 800));
+          await pause('$name-layout', size: size);
+          await tester.pump(const Duration(milliseconds: 250));
+          await pause(name, size: size);
+          await capture(name);
+        }
+
+        Future<void> reveal(Finder finder) async {
+          for (final delta in const [300.0, -300.0]) {
+            for (var attempt = 0; attempt < 8; attempt++) {
+              if (tester.any(finder)) break;
+              await tester.drag(
+                find.byType(ListView).first,
+                Offset(0, delta),
+              );
+              await tester.pump(const Duration(milliseconds: 250));
+            }
+            if (tester.any(finder)) break;
+          }
+          await tester.ensureVisible(finder);
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+
+        Future<void> capturePlugin(String name, String size, Finder finder) async {
+          await reveal(finder);
+          await tester.drag(
+            find.byType(ListView).first,
+            const Offset(0, 260),
+          );
+          await tester.pump(const Duration(milliseconds: 300));
+          await captureAt(name, size);
+        }
+
+        const manifest =
+            '{"manifestVersion":1,"id":"com.example.research","name":"Research tools","version":"1.2.3","capabilities":{"exportFormats":[{"id":"dossier","label":"Dossier","mime":"text/markdown"}],"commands":[{"id":"review","label":"Review"}]}}';
+        GoRouter.of(shellContext(tester)).push(Routes.settings);
+        const paste = ValueKey('plugin-manifest-paste');
+        await reveal(find.byKey(paste));
+        await capturePlugin(
+          '34-plugins-empty',
+          '390x844',
+          find.byKey(paste),
+        );
+
+        await reveal(find.byKey(paste));
+        await tester.enterText(find.byKey(paste), '{');
+        await reveal(find.byKey(const ValueKey('plugin-install')));
+        await captureAt('34-plugins-install-ready', '390x844');
+        await tester.tap(find.byKey(const ValueKey('plugin-install')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('The pasted text is not valid JSON.')),
+          waitingFor: 'client-side manifest validation',
+        );
+        await reveal(find.byKey(paste));
+        await tester.enterText(find.byKey(paste), manifest);
+        await reveal(find.byKey(const ValueKey('plugin-install')));
+        await captureAt('34-plugins-install-valid-ready', '390x844');
+        await tester.tap(find.byKey(const ValueKey('plugin-install')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Research tools 1.2.3')),
+          maxSteps: 120,
+          waitingFor: 'the installed plugin row',
+        );
+        expect(
+          (await PluginRepository(dio: auth.dio!).list()).single.enabled,
+          isFalse,
+        );
+        const enabled = ValueKey('plugin-enabled-com.example.research');
+        await capturePlugin(
+          '34-plugins-installed',
+          '390x844',
+          find.byKey(enabled),
+        );
+        await capturePlugin(
+          '34-plugins-installed-tablet',
+          '768x1024',
+          find.byKey(enabled),
+        );
+        await capturePlugin(
+          '34-plugins-installed-desktop',
+          '1440x900',
+          find.byKey(enabled),
+        );
+
+        await reveal(find.byKey(enabled));
+        await tester.tap(find.byKey(enabled));
+        var registryEnabled = false;
+        for (var attempt = 0; attempt < 40 && !registryEnabled; attempt++) {
+          await tester.pump(const Duration(milliseconds: 250));
+          registryEnabled = (await PluginRepository(
+            dio: auth.dio!,
+          ).list()).single.enabled;
+        }
+        expect(registryEnabled, isTrue);
+        await reveal(
+          find.byKey(const ValueKey('plugin-uninstall-com.example.research')),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('plugin-uninstall-com.example.research')),
+        );
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Uninstall Research tools?')),
+          waitingFor: 'the plugin uninstall confirmation',
+        );
+        await captureAt('34-plugins-uninstall-confirm', '390x844');
+        await tester.tap(find.byKey(const ValueKey('plugin-uninstall-confirm')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('No plugins installed')),
+          maxSteps: 120,
+          waitingFor: 'the empty plugin registry',
+        );
+        expect(await PluginRepository(dio: auth.dio!).list(), isEmpty);
+        await popTop(tester);
+      });
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the plugin registry walk must complete every step',
       );
       return;
     }

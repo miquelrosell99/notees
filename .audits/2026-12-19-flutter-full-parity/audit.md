@@ -145,7 +145,8 @@ overlay/widget behavior still needs an Android device pass.
 | Export | Rich multi-format/batch/workspace | Rich Markdown/HTML, Markdown ZIP, PDF, DOCX, LaTeX, JSON archive, and CSV/XLSX with native sharing and live preview where applicable | Shipped in this branch |
 | Workspace admin | Members/roles/key rotation/security | Sharing sheet + server/workspace management | Partial |
 | Workflow vocabulary | Settings enable/disable with keep-data semantics | Shipped native Research workflow administration | Shipped in this branch |
-| Plugins/automation console | Shipped web administration surfaces | No native equivalents | Open |
+| Plugin registry | Inert manifests, validation, enable, uninstall | Shipped native administrator Settings | Shipped in this branch |
+| Automation rules/console | Shipped web administration surfaces | No native equivalents | Open |
 | Offline/sync | Derived store + WS + status/activity | Local-first + WS + native status | Strong parity |
 | Capture | Web quick add | QS tiles, bubble, shortcuts, share intake | Mobile leads |
 | Home-screen widgets | Not applicable | Tasks/favorites/Inbox providers | Mobile leads; device pass needed |
@@ -1347,3 +1348,22 @@ overlay/widget behavior still needs an Android device pass.
   state badges, and reachable actions without clipped chrome. The harness
   reveals the row in both scroll directions after responsive recycling and
   frames the whole card rather than only its button.
+
+## Plugin registry continuation
+
+- Server administrators now have native Settings → Plugins with the web's
+  inert-registry scope: installed manifests and capability summaries, strict
+  client-side grammar validation, install/idempotent feedback, enable toggles,
+  and confirmed uninstall. The copy explicitly parks execution; no runtime or
+  operation-log behavior was added.
+- The Dart grammar rejects unknown keys and malformed identity, semver,
+  capability, permission, and entrypoint fields with path-specific issues.
+  Four focused tests cover the grammar, API routes, and complete Settings
+  lifecycle. `flutter analyze` is clean.
+- A fresh isolated admin server drives the real app through invalid JSON,
+  valid install, registry-backed enable, and confirmed uninstall to an empty
+  registry, finishing with `stepFailed=false`. Reviewed
+  `captures/plugins-settings/34-plugins-{empty,installed,uninstall-confirm}.png`
+  and tablet/desktop installed captures show the manifest summary, inert copy,
+  and reachable actions. Settled pre-tap frames keep the harness aligned with
+  the compositor after scroll and resize transitions.
