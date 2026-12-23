@@ -1511,3 +1511,32 @@ overlay/widget behavior still needs an Android device pass.
   identified the accent swatch row as the original 14 px overflow; it now wraps
   at narrow widths, and both offline/sync banners use the shared responsive
   content layout.
+
+
+## Multi-block selection drag continuation
+
+- The outliner now carries a `BlockDragSession` with the lead block and the
+  effective top-level selection in document order. Nested selections dedupe
+  before moving, descendants keep their structure, before/after/child targets
+  preserve that order, and self/descendant drops fail without mutating the tree.
+- Selection rows expose a 48 dp, named drag handle with singular/plural N-block
+  feedback centered on the pointer. Starting a selection drag shows the same
+  insertion targets as a single-block drag. A stable `ObjectKey` on row content
+  prevents the conditional drop targets from unmounting the active draggable
+  and suppressing its completion callback.
+- Six pure move scenarios cover nested dedupe, mixed-parent order, child drops,
+  single-block compatibility, and invalid drops. Two widget regressions prove
+  the real long-press payload, the 4 → 12 → 4 drop-target lifecycle, row-tap
+  selection, and singular feedback. Full analysis is clean and all 2,039
+  Flutter tests pass. Monorepo build, typecheck, gate self-tests, docs checks,
+  and workspace tests also pass.
+- The focused real app walk finishes with `stepFailed=false`: Ideas and Call
+  Sam move together before Morning walk, the preview reads "2 blocks", and the
+  reopened store preserves Ideas → Call Sam → Morning walk. Reviewed
+  `captures/multiselect-dnd/02c-editor-selection{,-desktop}.png`,
+  `02h-editor-multiselect-drag.png`, and
+  `02h-editor-reordered{,-desktop}.png` show the selection, centered preview,
+  and persisted order without phone/desktop clipping. Tablet-only resize
+  buffers showed inconsistent stale regions, so those frames are excluded;
+  the full-width shelve code and clean phone/desktop captures do not establish
+  a product layout defect.

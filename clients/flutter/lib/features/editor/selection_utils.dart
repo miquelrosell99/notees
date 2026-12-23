@@ -47,6 +47,61 @@ List<BlockNode> orderBlocksByTree(
   return ordered;
 }
 
+bool isDescendantBlock(BlockNode ancestor, BlockNode candidate) {
+  final seen = <BlockNode>{};
+  BlockNode? current = candidate.parent;
+  while (current != null && seen.add(current)) {
+    if (current == ancestor) return true;
+    current = current.parent;
+  }
+  return false;
+}
+
+bool canDropBlockSession(BlockDragSession session, BlockNode target) {
+  return session.blocks.isNotEmpty &&
+      session.blocks.every(
+        (block) => block != target && !isDescendantBlock(block, target),
+      );
+}
+
+bool moveBlockSession(
+  List<BlockNode> roots,
+  BlockDragSession session,
+  BlockNode target,
+  DropPosition position,
+) {
+  final moved = orderBlocksByTree(roots, session.blocks.toSet());
+  final orderedSession = BlockDragSession(lead: session.lead, blocks: moved);
+  if (!canDropBlockSession(orderedSession, target)) return false;
+  if (position != DropPosition.child &&
+      !(target.parent?.children ?? roots).contains(target)) {
+    return false;
+  }
+
+  for (final block in moved) {
+    if (block.parent == null) {
+      roots.remove(block);
+    } else {
+      block.parent!.children.remove(block);
+    }
+  }
+
+  final newParent = position == DropPosition.child ? target : target.parent;
+  final siblings = newParent?.children ?? roots;
+  var insertAt = switch (position) {
+    DropPosition.before => siblings.indexOf(target),
+    DropPosition.after => siblings.indexOf(target) + 1,
+    DropPosition.child => siblings.length,
+  };
+  for (final block in moved) {
+    block.parent = newParent;
+    siblings.insert(insertAt, block);
+    insertAt += 1;
+  }
+  if (position == DropPosition.child) target.collapsed = false;
+  return true;
+}
+
 String listStyleMarker(String style, int number) {
   if (style == 'numbered') return '$number.';
   if (style == 'alpha') {
@@ -61,7 +116,21 @@ String listStyleMarker(String style, int number) {
   }
   if (style == 'roman') {
     const values = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1];
-    const numerals = ['m', 'cm', 'd', 'cd', 'c', 'xc', 'l', 'xl', 'x', 'ix', 'v', 'iv', 'i'];
+    const numerals = [
+      'm',
+      'cm',
+      'd',
+      'cd',
+      'c',
+      'xc',
+      'l',
+      'xl',
+      'x',
+      'ix',
+      'v',
+      'iv',
+      'i',
+    ];
     var n = number;
     var label = '';
     for (var i = 0; i < values.length; i++) {

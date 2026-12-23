@@ -177,6 +177,13 @@ List<String> blockPasteLines(String source) =>
 /// Where a dragged block should be inserted relative to a target block.
 enum DropPosition { before, after, child }
 
+class BlockDragSession {
+  const BlockDragSession({required this.lead, required this.blocks});
+
+  final BlockNode lead;
+  final List<BlockNode> blocks;
+}
+
 /// Actions available from the long-press context menu on a node/class link.
 enum NodeLinkAction { open, openInShelve, edit, delete, unlink }
 
@@ -255,7 +262,11 @@ class BlockTreeEditor extends StatefulWidget {
   final ValueChanged<BlockNode?> onFocus;
   final ValueChanged<BlockNode>? onBlur;
   final ValueChanged<BlockNode> onDelete;
-  final void Function(BlockNode moved, BlockNode target, DropPosition position)
+  final void Function(
+    BlockDragSession session,
+    BlockNode target,
+    DropPosition position,
+  )
   onMove;
   final VoidCallback onAddSibling;
   final ValueChanged<BlockNode> onAddChild;
@@ -267,8 +278,8 @@ class BlockTreeEditor extends StatefulWidget {
   final ValueChanged<BlockNode> onOutdent;
   final ValueChanged<BlockNode> onToggleCollapse;
 
-  /// Whether multi-select mode is active. Rows render check circles and taps
-  /// toggle selection instead of focusing/reordering blocks.
+  /// Whether multi-select mode is active. Rows render check circles, content
+  /// taps toggle selection, and the trailing handle drags the effective stack.
   final bool selectionMode;
 
   /// The currently selected blocks (only relevant when [selectionMode]).
@@ -559,6 +570,17 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
     );
   }
 
+  BlockDragSession _dragSessionFor(BlockNode lead) {
+    final selected =
+        widget.selectionMode && widget.selectedBlocks.contains(lead)
+        ? widget.selectedBlocks
+        : {lead};
+    return BlockDragSession(
+      lead: lead,
+      blocks: orderBlocksByTree(widget.roots, selected),
+    );
+  }
+
   Widget _buildRow(_VisibleRow row, List<_VisibleRow> rows, int index) {
     final node = row.node;
     final colors = Theme.of(context).colorScheme;
@@ -691,7 +713,7 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
           ),
         if (widget.bodyMode == EditorBodyMode.outline)
           _DragHandle(
-            node: node,
+            session: _dragSessionFor(node),
             onDragStarted: () => setState(() => _dragging = node),
             onDragEnded: () => setState(() => _dragging = null),
             onIndent: () => widget.onIndent(node),
@@ -920,13 +942,22 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
       );
     }
 
-    // In selection mode the whole row toggles selection; inner gestures
-    // (focus, drag handle, checkbox) are disabled via IgnorePointer.
     if (selectionMode) {
-      content = GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => widget.onToggleSelected?.call(node),
-        child: IgnorePointer(child: content),
+      content = Row(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => widget.onToggleSelected?.call(node),
+              child: IgnorePointer(child: content),
+            ),
+          ),
+          _SelectionDragHandle(
+            session: _dragSessionFor(node),
+            onDragStarted: () => setState(() => _dragging = node),
+            onDragEnded: () => setState(() => _dragging = null),
+          ),
+        ],
       );
     }
 
@@ -955,9 +986,9 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
     // captured in a final local: reading `content` inside the closure would
     // return the DragTarget itself and build an infinitely recursive tree.
     final rowContent = content;
-    content = DragTarget<BlockNode>(
+    content = DragTarget<BlockDragSession>(
       onWillAcceptWithDetails: (details) =>
-          details.data != node && !_isDescendant(details.data, node),
+          canDropBlockSession(details.data, node),
       onAcceptWithDetails: (details) {
         HapticFeedback.selectionClick();
         widget.onMove(details.data, node, DropPosition.child);
@@ -977,6 +1008,7 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
         );
       },
     );
+    content = KeyedSubtree(key: ObjectKey(node), child: content);
 
     return Column(
       key: _rowKeyFor(node),
@@ -999,9 +1031,9 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
     DropPosition position,
     ColorScheme colors,
   ) {
-    return DragTarget<BlockNode>(
+    return DragTarget<BlockDragSession>(
       onWillAcceptWithDetails: (details) =>
-          details.data != node && !_isDescendant(details.data, node),
+          canDropBlockSession(details.data, node),
       onAcceptWithDetails: (details) {
         HapticFeedback.selectionClick();
         widget.onMove(details.data, node, position);
@@ -1229,17 +1261,6 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
       );
     }
     return _buildReadOnlyContent(node, Theme.of(context).colorScheme);
-  }
-
-  bool _isDescendant(BlockNode ancestor, BlockNode candidate) {
-    BlockNode? current = candidate.parent;
-    // Guard against cyclic parent links in corrupt server data.
-    final seen = <BlockNode>{};
-    while (current != null && seen.add(current)) {
-      if (current == ancestor) return true;
-      current = current.parent;
-    }
-    return false;
   }
 
   String _hintForBlock(BlockNode node) {
@@ -1777,9 +1798,57 @@ class _VisibleRow {
   final BlockNode node;
 }
 
+class _SelectionDragHandle extends StatelessWidget {
+  const _SelectionDragHandle({
+    required this.session,
+    required this.onDragStarted,
+    required this.onDragEnded,
+  });
+
+  final BlockDragSession session;
+  final VoidCallback onDragStarted;
+  final VoidCallback onDragEnded;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final count = session.blocks.length;
+    return Semantics(
+      label: 'Drag $count selected ${count == 1 ? 'block' : 'blocks'}',
+      button: true,
+      child: LongPressDraggable<BlockDragSession>(
+        data: session,
+        delay: const Duration(milliseconds: 250),
+        dragAnchorStrategy: pointerDragAnchorStrategy,
+        onDragStarted: () {
+          HapticFeedback.lightImpact();
+          onDragStarted();
+        },
+        onDragEnd: (_) => onDragEnded(),
+        feedback: Material(
+          color: colors.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(16),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Text(
+              '$count ${count == 1 ? 'block' : 'blocks'}',
+              style: Theme.of(context).textTheme.bodyLarge,
+            ),
+          ),
+        ),
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Icon(MdiIcons.dotsHorizontal, color: colors.onSurfaceVariant),
+        ),
+      ),
+    );
+  }
+}
+
 class _DragHandle extends StatefulWidget {
   const _DragHandle({
-    required this.node,
+    required this.session,
     required this.onDragStarted,
     required this.onDragEnded,
     required this.onIndent,
@@ -1787,7 +1856,7 @@ class _DragHandle extends StatefulWidget {
     required this.child,
   });
 
-  final BlockNode node;
+  final BlockDragSession session;
   final VoidCallback onDragStarted;
   final VoidCallback onDragEnded;
   final VoidCallback onIndent;
@@ -1834,7 +1903,7 @@ class _DragHandleState extends State<_DragHandle> {
             ),
           ),
           child: Text(
-            widget.node.controller.text,
+            widget.session.lead.controller.text,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.bodyLarge,
@@ -1856,8 +1925,8 @@ class _DragHandleState extends State<_DragHandle> {
         }
         _dragDelta = 0;
       },
-      child: LongPressDraggable<BlockNode>(
-        data: widget.node,
+      child: LongPressDraggable<BlockDragSession>(
+        data: widget.session,
         delay: const Duration(milliseconds: 250),
         onDragStarted: () {
           HapticFeedback.lightImpact();

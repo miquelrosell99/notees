@@ -164,6 +164,13 @@ Future<void> main() async {
   var stepFailed = false;
 
   Future<void> step(String name, Future<void> Function() body) async {
+    if (Platform.environment['NOTEES_AUDIT_EDITOR_ONLY'] == '1' &&
+        name != 'connect and sign in' &&
+        name != 'first sync' &&
+        name != 'home' &&
+        name != 'editor (today or first page)') {
+      return;
+    }
     try {
       await body();
       debugPrint('✅ $name');
@@ -5339,10 +5346,14 @@ Future<void> main() async {
       }
       await tester.pump(const Duration(milliseconds: 800));
       await captureAt('02-editor', '390x844');
-      if (!serverMode) {
+      if (!serverMode && env['NOTEES_AUDIT_DRAG_ONLY'] != '1') {
         await verifyPresence(captureAt);
-        await tester.tap(blockText('Morning walk').first);
-        await tester.pump(const Duration(milliseconds: 300));
+        final morningAfterPresence = blockText('Morning walk');
+        if (morningAfterPresence.evaluate().isNotEmpty) {
+          await tester.tap(morningAfterPresence.first);
+          await tester.pump(const Duration(milliseconds: 300));
+        }
+        expect(find.byType(TextField), findsOneWidget);
         await tester.enterText(
           find.byType(TextField).first,
           '**Morning walk:** changed for undo',
@@ -6350,7 +6361,7 @@ Future<void> main() async {
           );
         await tester.pump(const Duration(milliseconds: 300));
       }
-      if (!serverMode) {
+      if (!serverMode && env['NOTEES_AUDIT_DRAG_ONLY'] != '1') {
         await tester.tap(find.byTooltip('View: outline'));
         await tester.pump(const Duration(milliseconds: 400));
         await tester.tap(find.text('Prose'));
@@ -6381,13 +6392,23 @@ Future<void> main() async {
         await tester.ensureVisible(blockText('Morning walk').first);
         await tester.longPress(blockText('Morning walk').first);
         await tester.pump(const Duration(milliseconds: 500));
+        await tester.ensureVisible(blockText('Ideas:').first);
+        await tester.tapAt(tester.getCenter(blockText('Ideas:').first));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('2 selected'), findsOneWidget);
         await captureAt('02c-editor-selection', '390x844');
+        await captureAt('02c-editor-selection-tablet', '768x1024');
+        await captureAt('02c-editor-selection-desktop', '1440x900');
         if (tester.any(find.byTooltip('Clear selection'))) {
           await tester.tap(find.byTooltip('Clear selection'));
           await tester.pump(const Duration(milliseconds: 300));
         }
 
-        await tester.tap(blockText('Morning walk').first);
+        await tester.ensureVisible(blockText('Morning walk').first);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tapAt(
+          tester.getCenter(blockText('Morning walk').first),
+        );
         await tester.pump(const Duration(milliseconds: 500));
         await captureAt('02b-editor-focused', '390x844');
       }
@@ -6398,6 +6419,11 @@ Future<void> main() async {
       await ctx.read<ThemeProvider>().setThemeMode(AppThemeMode.light);
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 500));
+      await waitUntil(
+        tester,
+        () => tester.any(find.byType(EditorInlineToolbar)),
+        waitingFor: 'the focused inline editor toolbar',
+      );
       final lightScheme = Theme.of(
         tester.element(find.byType(EditorInlineToolbar)),
       ).colorScheme;
@@ -6411,17 +6437,50 @@ Future<void> main() async {
       await tester.pump(const Duration(milliseconds: 300));
 
       if (!serverMode) {
-        final handles = find.byType(LongPressDraggable<BlockNode>);
-        expect(handles.evaluate().length, greaterThanOrEqualTo(2));
-        final dragStart = tester.getCenter(handles.at(1));
-        final dragEnd = tester.getTopLeft(handles.at(0)) + const Offset(0, 2);
+        await tester.ensureVisible(blockText('Ideas:').first);
+        await tester.longPress(blockText('Ideas:').first);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.ensureVisible(
+          blockText('Call Sam about the Atlas backup schedule').first,
+        );
+        await tester.tapAt(
+          tester.getCenter(
+            blockText('Call Sam about the Atlas backup schedule').first,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('2 selected'), findsOneWidget);
+        final handles = find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics &&
+              widget.properties.label == 'Drag 2 selected blocks',
+        );
+        expect(handles, findsNWidgets(2));
+        await tester.ensureVisible(handles.first);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.ensureVisible(blockText('Morning walk').first);
+        await tester.pump(const Duration(milliseconds: 300));
+        final dragStart = tester.getCenter(handles.first);
+        final dragEnd =
+            tester.getTopLeft(blockText('Morning walk').first) +
+            const Offset(0, 2);
         final gesture = await tester.startGesture(dragStart);
         await tester.pump(const Duration(milliseconds: 350));
+        await tester.pump();
         await gesture.moveTo(dragEnd);
         await tester.pump(const Duration(milliseconds: 300));
+        await captureAt('02h-editor-multiselect-drag', '390x844');
+        expect(
+          find.text('2 blocks', skipOffstage: false),
+          findsOneWidget,
+        );
         await gesture.up();
         await tester.pump(const Duration(milliseconds: 1400));
         await captureAt('02h-editor-reordered', '390x844');
+        await tester.tap(find.byTooltip('Clear selection'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await captureAt('02h-editor-reordered-tablet', '768x1024');
+        await captureAt('02h-editor-reordered-desktop', '1440x900');
 
         final classifiedBlock = blockText('Classified reading note');
         expect(classifiedBlock, findsOneWidget);
@@ -6515,6 +6574,18 @@ Future<void> main() async {
           ),
           isEmpty,
         );
+        final ideasIndex = afterBack.indexWhere(
+          (node) => node.name.contains('Ideas:'),
+        );
+        final callIndex = afterBack.indexWhere(
+          (node) => node.name.contains('Call Sam'),
+        );
+        final morningIndex = afterBack.indexWhere(
+          (node) => node.name.contains('Morning walk'),
+        );
+        expect(ideasIndex, greaterThanOrEqualTo(0));
+        expect(callIndex, greaterThan(ideasIndex));
+        expect(morningIndex, greaterThan(callIndex));
         await openToday();
         final saved = blockText('saved on exit');
         await waitUntil(

@@ -156,6 +156,7 @@ at a workspace with data in it, and the throwaway pair has none).
 
 ## Gotchas already paid for
 
+- **Flutter drop indicators must preserve the active draggable's element**: inserting a same-type `DragTarget` ahead of unkeyed row content can make reconciliation reuse the row for the indicator and mount a new row, so `onDragEnd` never fires and indicators stay visible after release. Extra pumps cannot fix an unmounted draggable. Wrap row content in `KeyedSubtree(key: ObjectKey(node))`; `clients/flutter/test/editor_block_tree_regression_test.dart` proves the 4 → 12 → 4 target-count lifecycle and the accepted ordered multi-block drop.
 - **Live measurement**: `node measure-probe.mjs` from `scripts/screenshots/`
   dumps chrome rects/paddings/gaps as JSON (see "Live measurement" above).
   The two auth paths (login-API vs temporary relay-DB session mint) and the

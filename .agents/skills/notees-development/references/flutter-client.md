@@ -154,6 +154,10 @@ transient failure stops the round and releases leases. `flushDetailed()` returns
 failure). Keep local outbox quarantine counts separate from remote materialization
 quarantine (`quarantined_envelope` / `ProjectionHealth`).
 
+## Editor drag lifecycle
+
+Conditional before/after `DragTarget`s must not replace the active row's element position: same-type reconciliation can unmount the `LongPressDraggable`, suppress `onDragEnd`, and leave drop lines stuck. Keep row content under a stable `KeyedSubtree(ObjectKey(node))`; waiting longer does not repair an unmounted draggable. The 4 → 12 → 4 target-count regression and canonical diagnosis live in `test/editor_block_tree_regression_test.dart` and [the UI debugging runbook](../../../../docs/developers/ui-debugging.md#gotchas-already-paid-for).
+
 ## Analyze pitfalls that break CI
 
 - Map literal types: dedupe with `<int, Node>{...}`, not `<Node>{...}`.

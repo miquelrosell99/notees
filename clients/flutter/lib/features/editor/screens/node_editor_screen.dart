@@ -1385,25 +1385,14 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     return true;
   }
 
-  void _onMove(BlockNode moved, BlockNode target, DropPosition position) {
+  void _onMove(
+    BlockDragSession session,
+    BlockNode target,
+    DropPosition position,
+  ) {
     HapticFeedback.lightImpact();
-    setState(() {
-      _removeBlockFromTree(moved);
-      switch (position) {
-        case DropPosition.before:
-          moved.parent = target.parent;
-          final siblings = target.parent?.children ?? _roots;
-          siblings.insert(siblings.indexOf(target), moved);
-        case DropPosition.after:
-          moved.parent = target.parent;
-          final siblings = target.parent?.children ?? _roots;
-          siblings.insert(siblings.indexOf(target) + 1, moved);
-        case DropPosition.child:
-          moved.parent = target;
-          target.children.add(moved);
-          target.collapsed = false;
-      }
-    });
+    if (!moveBlockSession(_roots, session, target, position)) return;
+    setState(() {});
     _markDirty();
   }
 

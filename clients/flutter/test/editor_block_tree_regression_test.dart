@@ -37,6 +37,10 @@ void main() {
     Set<BlockNode> stretchedBlocks = const {},
     ValueChanged<BlockNode>? onToggleStretch,
     ValueChanged<BlockNode>? onToggleCollapse,
+    bool selectionMode = false,
+    Set<BlockNode> selectedBlocks = const {},
+    ValueChanged<BlockNode>? onToggleSelected,
+    void Function(BlockDragSession, BlockNode, DropPosition)? onMove,
   }) {
     BlockNode? focused = focusedNode;
     return StatefulBuilder(
@@ -53,7 +57,10 @@ void main() {
             focusedNode: focused,
             onFocus: (node) => setState(() => focused = node),
             onDelete: (_) {},
-            onMove: (_, _, _) {},
+            onMove: onMove ?? (_, _, _) {},
+            selectionMode: selectionMode,
+            selectedBlocks: selectedBlocks,
+            onToggleSelected: onToggleSelected,
             onAddSibling: () {},
             onAddChild: (_) {},
             onIndent: (_) {},
@@ -70,9 +77,11 @@ void main() {
 
   /// Matches the plain text accumulated by a RichText (AstRichText renders
   /// through spans, so find.text cannot see it).
-  Finder richTextContaining(String text) => find.byWidgetPredicate(
-    (w) => w is RichText && w.text.toPlainText().contains(text),
-  );
+  Finder richTextContaining(String text, {bool skipOffstage = true}) =>
+      find.byWidgetPredicate(
+        (w) => w is RichText && w.text.toPlainText().contains(text),
+        skipOffstage: skipOffstage,
+      );
 
   testWidgets('single-token AST blocks render rows', (tester) async {
     final root = block(
@@ -399,10 +408,10 @@ void main() {
     );
 
     await tester.pumpWidget(host(root));
-    expect(find.byType(LongPressDraggable<BlockNode>), findsOneWidget);
+    expect(find.byType(LongPressDraggable<BlockDragSession>), findsOneWidget);
 
     await tester.pumpWidget(host(root, bodyMode: EditorBodyMode.prose));
-    expect(find.byType(LongPressDraggable<BlockNode>), findsNothing);
+    expect(find.byType(LongPressDraggable<BlockDragSession>), findsNothing);
   });
 
   testWidgets('condensed caps excerpts and stretching restores full content', (
@@ -444,6 +453,111 @@ void main() {
       ),
     );
     expect(expanded.maxLines, 100);
+  });
+
+  testWidgets('selection handle drags the effective ordered selection', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(900, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final root = block(
+      'aaaaaaaa-0000-0000-0000-000000000001',
+      '[{"type":"text","text":"Parent"}]',
+    );
+    final nested = block(
+      'aaaaaaaa-0000-0000-0000-000000000002',
+      '[{"type":"text","text":"Nested"}]',
+    );
+    root.children.add(nested);
+    nested.parent = root;
+    final second = block(
+      'aaaaaaaa-0000-0000-0000-000000000003',
+      '[{"type":"text","text":"Second"}]',
+    );
+    final target = block(
+      'aaaaaaaa-0000-0000-0000-000000000004',
+      '[{"type":"text","text":"Target"}]',
+    );
+    final moves = <(BlockDragSession, BlockNode, DropPosition)>[];
+    final toggles = <BlockNode>[];
+
+    await tester.pumpWidget(
+      host(
+        root,
+        roots: [root, second, target],
+        selectionMode: true,
+        selectedBlocks: {root, nested, second},
+        onToggleSelected: toggles.add,
+        onMove: (session, target, position) =>
+            moves.add((session, target, position)),
+      ),
+    );
+
+    expect(find.byType(DragTarget<BlockDragSession>), findsNWidgets(4));
+    final selectedHandle = find.byWidgetPredicate(
+      (widget) =>
+          widget is Semantics &&
+          widget.properties.label == 'Drag 2 selected blocks',
+      skipOffstage: false,
+    );
+    expect(selectedHandle, findsNWidgets(3));
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Semantics &&
+            widget.properties.label == 'Drag 1 selected block',
+        skipOffstage: false,
+      ),
+      findsOneWidget,
+    );
+    expect(tester.getSize(selectedHandle.first), const Size(48, 48));
+
+    final targetText = richTextContaining('Target', skipOffstage: false);
+    await tester.ensureVisible(targetText);
+    await tester.pump();
+    await tester.tapAt(tester.getCenter(targetText));
+    expect(toggles, [target]);
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(selectedHandle.last),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await gesture.moveTo(tester.getCenter(targetText));
+    await tester.pump();
+    expect(find.text('2 blocks'), findsOneWidget);
+    expect(find.byType(DragTarget<BlockDragSession>), findsNWidgets(12));
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byType(DragTarget<BlockDragSession>), findsNWidgets(4));
+    expect(moves, hasLength(1));
+    expect(moves.single.$1.blocks, [root, second]);
+    expect(moves.single.$2, target);
+    expect(moves.single.$3, DropPosition.child);
+  });
+
+  testWidgets('single-block selection drag uses singular feedback', (
+    tester,
+  ) async {
+    final root = block(
+      'aaaaaaaa-0000-0000-0000-000000000001',
+      '[{"type":"text","text":"Only block"}]',
+    );
+    await tester.pumpWidget(host(root, selectionMode: true));
+
+    final handle = find.byWidgetPredicate(
+      (widget) =>
+          widget is Semantics &&
+          widget.properties.label == 'Drag 1 selected block',
+    );
+    final gesture = await tester.startGesture(tester.getCenter(handle));
+    await tester.pump(const Duration(milliseconds: 300));
+    await gesture.moveBy(const Offset(0, 20));
+    await tester.pump();
+    expect(find.text('1 block'), findsOneWidget);
+    expect(find.text('1 blocks'), findsNothing);
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 300));
   });
 
   testWidgets('reading modes keep a collapsed-subtree expansion affordance', (

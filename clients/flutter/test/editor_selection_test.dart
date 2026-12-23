@@ -70,6 +70,112 @@ void main() {
     });
   });
 
+  group('moveBlockSession', () {
+    test('deduplicates nested selections and keeps document order', () {
+      final target = _block('target');
+      roots.add(target);
+
+      final moved = moveBlockSession(
+        roots,
+        BlockDragSession(lead: e, blocks: [e, a, c]),
+        target,
+        DropPosition.before,
+      );
+
+      expect(moved, isTrue);
+      expect(roots, [a, e, target]);
+      expect(a.children, [b, c]);
+      expect(c.children, [d]);
+      expect(a.parent, isNull);
+      expect(e.parent, isNull);
+    });
+
+    test('moves selections from different parents in visible order', () {
+      final moved = moveBlockSession(
+        roots,
+        BlockDragSession(lead: e, blocks: [e, b]),
+        c,
+        DropPosition.before,
+      );
+
+      expect(moved, isTrue);
+      expect(roots, [a]);
+      expect(a.children, [b, e, c]);
+      expect(b.parent, a);
+      expect(e.parent, a);
+      expect(c.children, [d]);
+    });
+
+    test('appends child drops in order and expands the target', () {
+      c.collapsed = true;
+
+      final moved = moveBlockSession(
+        roots,
+        BlockDragSession(lead: b, blocks: [e, b]),
+        c,
+        DropPosition.child,
+      );
+
+      expect(moved, isTrue);
+      expect(roots, [a]);
+      expect(a.children, [c]);
+      expect(c.children, [d, b, e]);
+      expect(b.parent, c);
+      expect(e.parent, c);
+      expect(c.collapsed, isFalse);
+    });
+
+    test('preserves the existing single-block before and after moves', () {
+      expect(
+        moveBlockSession(
+          roots,
+          BlockDragSession(lead: b, blocks: [b]),
+          c,
+          DropPosition.after,
+        ),
+        isTrue,
+      );
+      expect(a.children, [c, b]);
+
+      expect(
+        moveBlockSession(
+          roots,
+          BlockDragSession(lead: b, blocks: [b]),
+          c,
+          DropPosition.before,
+        ),
+        isTrue,
+      );
+      expect(a.children, [b, c]);
+    });
+
+    test('rejects self and descendant drops without changing the tree', () {
+      for (final target in [a, b, d]) {
+        expect(
+          canDropBlockSession(
+            BlockDragSession(lead: a, blocks: [a, e]),
+            target,
+          ),
+          isFalse,
+        );
+      }
+
+      expect(
+        moveBlockSession(
+          roots,
+          BlockDragSession(lead: a, blocks: [a]),
+          d,
+          DropPosition.child,
+        ),
+        isFalse,
+      );
+      expect(roots, [a, e]);
+      expect(a.children, [b, c]);
+      expect(c.children, [d]);
+      expect(d.parent, c);
+    });
+  });
+
   test('list markers cover numbered, alphabetical, and Roman sequences', () {
     expect(listStyleMarker('numbered', 3), '3.');
     expect(listStyleMarker('alpha', 1), 'a.');
