@@ -1,13 +1,15 @@
 # 8. Sources management
 
-[Portfolio](plan.md) · **Status:** SHIPPED · **Priority:**
+[Portfolio](plan.md) · **Status:** SHIPPED (one follow-up parked) · **Priority:**
 behavior-preserving extraction before new features
 
 **Reconciliation 2026-12-23:** The source library now lives in
 `packages/domain/src/sources/`; derived citekeys ship behind the
-`citekeyAuthority` flag; and the reconcile/fill planner, the resolver
-registry (`apps/server/src/resolver/`), and the duplicate-merge planners
-ship across web, CLI, and Flutter.
+`citekeyAuthority` flag; and the reconcile/fill planner and the resolver
+registry (`apps/server/src/resolver/`) ship across surfaces. Merge and
+duplicate review ship on web and Flutter, but the shared pure merge planner
+consumed by web and CLI (slice 5, "apply equals preview") was NOT extracted
+— parked in `.agents/parked-decisions.md`.
 
 ## Goal and current-state evidence
 

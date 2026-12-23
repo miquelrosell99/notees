@@ -4,7 +4,7 @@ The owner-parked calls, newest context first. Each entry records what is
 parked, the date, and what would un-park it. Referenced from AGENTS.md;
 the record of shipped work lives in `CHANGELOG.md`.
 
-## Greenfield portfolio — retired with four follow-ups parked (owner, 2026-12-23)
+## Greenfield portfolio — retired with six follow-ups parked (owner, 2026-12-23)
 
 The ten-proposal portfolio (`.plans/2026-12-01-1611-greenfield-portfolio/`)
 was reconciled against the shipped tree: six proposals fully shipped, node
@@ -28,6 +28,16 @@ owner-gated leftovers stay parked here:
 - **Task iOS lane** (proposal 10): un-park: explicit owner approval with a
   dedicated proposal covering reminders, quick-add, widget, and lock-screen
   criteria.
+- **Sources merge-planner extraction** (proposal 08, slice 5): merge and
+  duplicate review ship on web and Flutter; the shared pure planner consumed
+  by web and CLI ("apply equals preview or report the stale-state conflict")
+  was not extracted. Un-park: bibliography merge becomes a CLI or
+  automation-facing need.
+- **Task capture confirmation preview** (proposal 10, slice 3): capture
+  ships explicit selection through the generic pickers only; the dedicated
+  confirmation preview was not built (inferred targeting stays disabled
+  until the node-linking resolver is approved). Un-park: quick-add volume
+  makes mis-filed captures a real problem.
 
 ## Seed-convergence strategy — per-case call for mutations of existing seeded state (owner, 2026-12-11)
 
