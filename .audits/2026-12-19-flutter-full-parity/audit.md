@@ -146,7 +146,7 @@ overlay/widget behavior still needs an Android device pass.
 | Workspace admin | Members/roles/key rotation/security | Sharing sheet + server/workspace management | Partial |
 | Workflow vocabulary | Settings enable/disable with keep-data semantics | Shipped native Research workflow administration | Shipped in this branch |
 | Plugin registry | Inert manifests, validation, enable, uninstall | Shipped native administrator Settings | Shipped in this branch |
-| Automation rules/console | Shipped web administration surfaces | No native equivalents | Open |
+| Automation rules/console | CRUD, validation, enable, run audit | Shipped native Settings → Automation; on-device evaluation remains separate | Admin surface shipped in this branch |
 | Offline/sync | Derived store + WS + status/activity | Local-first + WS + native status | Strong parity |
 | Capture | Web quick add | QS tiles, bubble, shortcuts, share intake | Mobile leads |
 | Home-screen widgets | Not applicable | Tasks/favorites/Inbox providers | Mobile leads; device pass needed |
@@ -1367,3 +1367,22 @@ overlay/widget behavior still needs an Android device pass.
   and tablet/desktop installed captures show the manifest summary, inert copy,
   and reachable actions. Settled pre-tap frames keep the harness aligned with
   the compositor after scroll and resize transitions.
+
+## Automation rules continuation
+
+- Settings → Automation now covers rule creation/editing with strict QueryAST
+  v2 and action validation, pause/resume, newest-run outcomes, audit refresh,
+  and confirmed deletion. Offline rule rows stay visible with an honest sync
+  notice. The surface explicitly describes evaluation clients and does not
+  claim to evaluate rules itself.
+- Four focused tests cover criteria/action validation, CRUD/run reads, and the
+  complete UI lifecycle with run audit. The pause/edit regression failed with
+  `Expected: false, Actual: true` before the editor began preserving the
+  existing enabled state; it passes afterward. The stale workflow feature page
+  now describes client evaluation and the native administration surface.
+- A fresh isolated admin server proves create, responsive rule rows, rename,
+  pause/resume, audit upload/refresh, and delete with `stepFailed=false`.
+  Reviewed `captures/automation-settings/35-automation-{editor,rule,audit,delete-confirm}.png`
+  and tablet/desktop rule captures show the editor, state badges, actions, and
+  run outcome. An earlier black-frame capture set was discarded and replaced
+  by this clean single-loop evidence.

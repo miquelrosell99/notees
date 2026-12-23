@@ -57,6 +57,7 @@ import 'package:notees/data/repositories/node_cache_repository.dart';
 import 'package:notees/data/repositories/node_repository.dart';
 import 'package:notees/data/repositories/pending_asset_repository.dart';
 import 'package:notees/data/repositories/plugin_repository.dart';
+import 'package:notees/data/repositories/workflow_rule_repository.dart';
 import 'package:notees/data/repositories/relay_ws_client.dart';
 import 'package:notees/data/repositories/server_repository.dart';
 import 'package:notees/domain/models/relay/operation_payloads.dart';
@@ -587,6 +588,197 @@ Future<void> main() async {
         stepFailed,
         isFalse,
         reason: 'the workflow settings walk must complete every step',
+      );
+      return;
+    }
+
+    if (env['NOTEES_AUDIT_AUTOMATION_ONLY'] == '1') {
+      await step('workflow rule administration', () async {
+        if (!serverMode) {
+          throw StateError('the automation walk requires an isolated admin server');
+        }
+        Future<void> captureAt(String name, String size) async {
+          await pause('$name-resize', size: size);
+          await tester.pump(const Duration(milliseconds: 800));
+          await pause('$name-layout', size: size);
+          await tester.pump(const Duration(milliseconds: 250));
+          await pause(name, size: size);
+          await capture(name);
+        }
+
+        Future<void> reveal(Finder finder) async {
+          for (final delta in const [300.0, -300.0]) {
+            for (var attempt = 0; attempt < 8; attempt++) {
+              if (tester.any(finder)) break;
+              await tester.drag(
+                find.byType(ListView).first,
+                Offset(0, delta),
+              );
+              await tester.pump(const Duration(milliseconds: 250));
+            }
+            if (tester.any(finder)) break;
+          }
+          await tester.ensureVisible(finder);
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+
+        Future<void> captureRule(String name, String size, Finder finder) async {
+          await reveal(finder);
+          await tester.drag(
+            find.byType(ListView).first,
+            const Offset(0, 260),
+          );
+          await tester.pump(const Duration(milliseconds: 300));
+          await captureAt(name, size);
+        }
+
+        final repository = WorkflowRuleRepository(dio: auth.dio!);
+        expect(await repository.list(), isEmpty);
+        GoRouter.of(shellContext(tester)).push(Routes.settings);
+        await reveal(find.byKey(const ValueKey('workflow-new-rule')));
+        await tester.tap(find.byKey(const ValueKey('workflow-new-rule')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.byKey(const ValueKey('workflow-rule-name'))),
+          waitingFor: 'the workflow rule editor',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('workflow-rule-name')),
+          'Review papers',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('workflow-action-property-0')),
+          SystemPropertyUuids.taskStatus,
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('workflow-action-value-0')),
+          '"review"',
+        );
+        await reveal(find.byKey(const ValueKey('workflow-rule-save')));
+        await captureAt('35-automation-editor', '390x844');
+        await tester.tap(find.byKey(const ValueKey('workflow-rule-save')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Review papers')),
+          maxSteps: 120,
+          waitingFor: 'the created workflow rule',
+        );
+        expect((await repository.list()).single.name, 'Review papers');
+        final ruleId = (await repository.list()).single.id;
+        final enabled = ValueKey('workflow-enabled-$ruleId');
+        await captureRule(
+          '35-automation-rule',
+          '390x844',
+          find.byKey(enabled),
+        );
+        await captureRule(
+          '35-automation-rule-tablet',
+          '768x1024',
+          find.byKey(enabled),
+        );
+        await captureRule(
+          '35-automation-rule-desktop',
+          '1440x900',
+          find.byKey(enabled),
+        );
+
+        await reveal(find.byKey(enabled));
+        await tester.tap(find.byKey(enabled));
+        await tester.pump(const Duration(milliseconds: 700));
+        expect((await repository.list()).single.enabled, isFalse);
+        await captureRule(
+          '35-automation-paused',
+          '390x844',
+          find.byKey(enabled),
+        );
+
+        await reveal(find.byKey(ValueKey('workflow-edit-$ruleId')));
+        await tester.tap(find.byKey(ValueKey('workflow-edit-$ruleId')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.byKey(const ValueKey('workflow-rule-name'))),
+          waitingFor: 'the existing rule editor',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('workflow-rule-name')),
+          'Review research',
+        );
+        await reveal(find.byKey(const ValueKey('workflow-rule-save')));
+        await captureAt('35-automation-edit-ready', '390x844');
+        await tester.drag(
+          find.byType(SingleChildScrollView),
+          const Offset(0, -500),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await captureAt('35-automation-edit-save-visible', '390x844');
+        debugPrint(
+          'Workflow save rect: ${tester.getRect(find.byKey(const ValueKey('workflow-rule-save')))}',
+        );
+        await tester.tap(find.byKey(const ValueKey('workflow-rule-save')));
+        await tester.pump(const Duration(milliseconds: 500));
+        await captureAt('35-automation-edit-after-save', '390x844');
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Review research')),
+          waitingFor: 'the renamed workflow rule',
+        );
+        expect((await repository.list()).single.name, 'Review research');
+        expect((await repository.list()).single.enabled, isFalse);
+
+        await reveal(find.byKey(enabled));
+        await tester.tap(find.byKey(enabled));
+        await tester.pump(const Duration(milliseconds: 700));
+        expect((await repository.list()).single.enabled, isTrue);
+
+        await auth.dio!.post(
+          '/workflows/$ruleId/runs',
+          data: {
+            'runs': [
+              {
+                'triggerEnvelopeId': 'audit-trigger',
+                'nodeId': 'audit-node',
+                'actionsWritten': [
+                  {'opType': 'object.create', 'envelopeId': 'audit-action'},
+                ],
+                'outcome': 'actions_written',
+              },
+            ],
+          },
+        );
+        await reveal(find.byKey(const ValueKey('workflow-refresh')));
+        await tester.tap(find.byKey(const ValueKey('workflow-refresh')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.textContaining('Last run: actions written')),
+          waitingFor: 'the newest run audit',
+        );
+        await captureRule(
+          '35-automation-audit',
+          '390x844',
+          find.byKey(enabled),
+        );
+
+        await reveal(find.byKey(ValueKey('workflow-delete-$ruleId')));
+        await tester.tap(find.byKey(ValueKey('workflow-delete-$ruleId')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Delete Review research?')),
+          waitingFor: 'the rule deletion confirmation',
+        );
+        await captureAt('35-automation-delete-confirm', '390x844');
+        await tester.tap(find.byKey(const ValueKey('workflow-delete-confirm')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('No rules yet.')),
+          waitingFor: 'the empty rule list',
+        );
+        expect(await repository.list(), isEmpty);
+        await popTop(tester);
+      });
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the workflow rule walk must complete every step',
       );
       return;
     }

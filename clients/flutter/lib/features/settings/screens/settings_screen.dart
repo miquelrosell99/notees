@@ -22,6 +22,7 @@ import '../widgets/rebuild_local_tile.dart';
 import '../widgets/sources_settings_section.dart';
 import '../widgets/plugins_settings_section.dart';
 import '../widgets/workflows_settings_section.dart';
+import '../widgets/workflow_rules_section.dart';
 import '../../home/widgets/sync_badges.dart';
 import '../../../shared/views/node_view_mode.dart';
 import '../../../shared/widgets/fleet_card.dart';
@@ -387,6 +388,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           ),
+          if (!auth.isLocalMode) ...[
+            const SizedBox(height: 28),
+            const WorkflowRulesSection(),
+          ],
           const SizedBox(height: 28),
           const WorkflowsSettingsSection(),
           if (!auth.isLocalMode &&
