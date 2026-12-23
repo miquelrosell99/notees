@@ -169,17 +169,133 @@ void main() {
         value: 'Urgent',
       );
       expect(await sync.undoJournal.undo(), isTrue);
-      expect(
-        (await sync.cache.propertyValuesFor(_a)).single.value,
-        'High',
-      );
+      expect((await sync.cache.propertyValuesFor(_a)).single.value, 'High');
       expect(await sync.undoJournal.redo(), isTrue);
-      expect(
-        (await sync.cache.propertyValuesFor(_a)).single.value,
-        'Urgent',
-      );
+      expect((await sync.cache.propertyValuesFor(_a)).single.value, 'Urgent');
     },
   );
+
+  test(
+    'property declarations round-trip and redundant writes stay unjournaled',
+    () async {
+      await create(_a, 'Carrier');
+      await sync.setPropertyValue(
+        objectId: _a,
+        propertySchemaId: SystemPropertyUuids.taskPriority,
+        value: 'High',
+      );
+
+      await repository.assignNodeProperty(_a, SystemPropertyUuids.taskPriority);
+      expect(sync.undoJournal.undoLabel, 'Undo assign property');
+      expect(await sync.undoJournal.undo(), isTrue);
+      expect(
+        await sync.cache.nodePropertyWinner(
+          _a,
+          SystemPropertyUuids.taskPriority,
+        ),
+        isNull,
+      );
+      expect((await sync.cache.propertyValuesFor(_a)).single.value, 'High');
+
+      expect(await sync.undoJournal.redo(), isTrue);
+      expect(
+        await sync.cache.nodePropertyWinner(
+          _a,
+          SystemPropertyUuids.taskPriority,
+        ),
+        isNotNull,
+      );
+
+      sync.undoJournal.clear();
+      await repository.assignNodeProperty(_a, SystemPropertyUuids.taskPriority);
+      expect(sync.undoJournal.canUndo, isFalse);
+
+      await sync.emitLocal(
+        opType: 'property.unassign',
+        payload: OperationPayloads.propertyUnassign(
+          objectId: _a,
+          propertySchemaId: SystemPropertyUuids.taskPriority,
+        ),
+        affectedNodeIds: [_a],
+      );
+      expect(sync.undoJournal.undoLabel, 'Undo unassign property');
+      expect(await sync.undoJournal.undo(), isTrue);
+      expect(
+        await sync.cache.nodePropertyWinner(
+          _a,
+          SystemPropertyUuids.taskPriority,
+        ),
+        isNotNull,
+      );
+      expect((await sync.cache.propertyValuesFor(_a)).single.value, 'High');
+      expect(await sync.undoJournal.redo(), isTrue);
+      expect(
+        await sync.cache.nodePropertyWinner(
+          _a,
+          SystemPropertyUuids.taskPriority,
+        ),
+        isNull,
+      );
+      expect((await sync.cache.propertyValuesFor(_a)).single.value, 'High');
+
+      sync.undoJournal.clear();
+      await sync.emitLocal(
+        opType: 'property.unassign',
+        payload: OperationPayloads.propertyUnassign(
+          objectId: _a,
+          propertySchemaId: SystemPropertyUuids.taskPriority,
+        ),
+        affectedNodeIds: [_a],
+      );
+      expect(sync.undoJournal.canUndo, isFalse);
+    },
+  );
+
+  test('empty property restores every captured element and metadata', () async {
+    await create(_a, 'Carrier');
+    await repository.assignNodeProperty(_a, SystemPropertyUuids.taskPriority);
+    await sync.setPropertyValue(
+      objectId: _a,
+      propertySchemaId: SystemPropertyUuids.taskPriority,
+      value: 'High',
+    );
+    await sync.setPropertyValue(
+      objectId: _a,
+      propertySchemaId: SystemPropertyUuids.taskPriority,
+      value: 'Urgent',
+      elementId: _b,
+      idx: 1,
+      metadata: const {'since': '2020'},
+    );
+
+    await repository.emptyNodeProperty(_a, SystemPropertyUuids.taskPriority);
+    expect(await sync.cache.propertyValuesFor(_a), isEmpty);
+    expect(sync.undoJournal.undoLabel, 'Undo empty property');
+
+    expect(await sync.undoJournal.undo(), isTrue);
+    final restored = await sync.cache.propertyValuesFor(_a);
+    expect(restored, hasLength(2));
+    expect(restored[0].value, 'High');
+    expect(restored[1].elementId, _b);
+    expect(restored[1].idx, 1);
+    expect(restored[1].value, 'Urgent');
+    expect(restored[1].metadata, {'since': '2020'});
+    expect(
+      await sync.cache.nodePropertyWinner(_a, SystemPropertyUuids.taskPriority),
+      isNotNull,
+    );
+
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(await sync.cache.propertyValuesFor(_a), isEmpty);
+    expect(
+      await sync.cache.nodePropertyWinner(_a, SystemPropertyUuids.taskPriority),
+      isNotNull,
+    );
+
+    sync.undoJournal.clear();
+    await repository.emptyNodeProperty(_a, SystemPropertyUuids.taskPriority);
+    expect(sync.undoJournal.canUndo, isFalse);
+  });
 
   test('permanent deletes are excluded from the journal', () async {
     await create(_a, 'Disposable');

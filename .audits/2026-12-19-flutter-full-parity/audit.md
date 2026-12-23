@@ -1540,3 +1540,21 @@ overlay/widget behavior still needs an Android device pass.
   buffers showed inconsistent stale regions, so those frames are excluded;
   the full-width shelve code and clean phone/desktop captures do not establish
   a product layout defect.
+
+
+## Property declaration undo continuation
+
+- `property.assign` and `property.unassign` now invert only real declaration
+  changes. Redundant writes stay unjournaled, and unassign/redo never touches
+  authored values. `property.empty` restores every captured pre-clear element
+  with its original id, index, value, and metadata.
+- Two real-store regressions cover declaration round-trips and multi-element
+  restoration, including redundant assign/unassign/empty exclusions. Full
+  analysis is clean, all 2,041 Flutter tests pass, and monorepo build,
+  typecheck, gate self-tests, docs checks, and workspace tests pass.
+- The isolated real editor walk finishes with `stepFailed=false`: Empty restores
+  Native lifecycle and clears again; Remove restores only the empty declaration;
+  Add removes it again. The live journal contains assign, unassign, and empty
+  verbs. Reviewed `captures/undo-property/02h4z-property-undo-history-top.png`
+  shows the visible Assign and Unassign rows; the older Empty verb is asserted
+  directly in the live journal rather than depending on a transient lazy row.

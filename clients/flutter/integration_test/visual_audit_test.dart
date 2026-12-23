@@ -5453,6 +5453,18 @@ Future<void> main() async {
           isEmpty,
         );
         expect(auditPropertyCell, findsOneWidget);
+        await tester.tap(find.byTooltip('Undo empty property'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          tester.widget<TextField>(auditPropertyField).controller?.text,
+          'Native lifecycle',
+        );
+        await tester.tap(find.byTooltip('Redo empty property'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          tester.widget<TextField>(auditPropertyField).controller?.text,
+          isEmpty,
+        );
         await tester.enterText(auditPropertyField, 'Remove me');
         await tester.pump(const Duration(milliseconds: 1200));
         await tester.tap(find.byTooltip('Audit note actions'));
@@ -5463,6 +5475,16 @@ Future<void> main() async {
         await tester.pump(const Duration(milliseconds: 900));
         expect(auditPropertyCell, findsNothing);
         expect(find.text('Add property'), findsOneWidget);
+        await tester.tap(find.byTooltip('Undo unassign property'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(auditPropertyCell, findsOneWidget);
+        expect(
+          tester.widget<TextField>(auditPropertyField).controller?.text,
+          isEmpty,
+        );
+        await tester.tap(find.byTooltip('Redo unassign property'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(auditPropertyCell, findsNothing);
 
         Future<void> assignAuditProperty(String name) async {
           await tester.tap(find.text('Add property'));
@@ -5538,6 +5560,42 @@ Future<void> main() async {
         await removeAuditProperty('Audit link');
         await removeAuditProperty('Audit choice');
         await removeAuditProperty('Audit labels');
+
+        await assignAuditProperty('Audit note');
+        await tester.tap(find.byTooltip('More options'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Undo history'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Undo assign property'), findsOneWidget);
+        expect(find.text('Undo unassign property'), findsWidgets);
+        expect(
+          auth.syncService!.undoJournal.history.map((entry) => entry.verb),
+          containsAll([
+            'assign property',
+            'unassign property',
+            'empty property',
+          ]),
+        );
+        await tester.pump(const Duration(seconds: 1));
+        await captureAt('02h4z-property-undo-history-top', '390x844');
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.byTooltip('Undo assign property'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(auditPropertyCell, findsNothing);
+        await tester.tap(find.byTooltip('Redo assign property'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(auditPropertyCell, findsOneWidget);
+        await removeAuditProperty('Audit note');
+
+        if (env['NOTEES_AUDIT_PROPERTY_UNDO_ONLY'] == '1') {
+          expect(
+            stepFailed,
+            isFalse,
+            reason: 'the property declaration undo walk must complete every step',
+          );
+          return;
+        }
 
         await tester.tap(find.text('Add property'));
         await tester.pump(const Duration(milliseconds: 300));

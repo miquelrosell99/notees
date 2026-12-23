@@ -13,6 +13,8 @@ All notable changes to this project are documented in this file. Add new entries
 
 
 - Added an OLED appearance mode alongside Light, Dark, and Auto in Settings → Appearance, with the five curated accent swatches (Moss, Monochrome, Coffee, Sea, Azure) adapting across all three themes.
+
+- Flutter undo and redo now cover property assignment, removal, and Empty actions, restoring declarations and every cleared element with its metadata through ordinary synced operations.
 - Flutter outliner users can drag an entire multi-block selection with ordered previews and before, after, or child drops, while nested selections stay deduplicated and invalid descendant moves are rejected.
 - **feat(flutter): add Pivot and Gantt collection views.** Collections now offer two-axis effective-property Pivot grids with class/role/membership/property dimensions and count/sum/average measures, plus responsive Gantt timelines with start/end pickers, month ticks, colored bars, node opening, and an Unscheduled lane. Search merges available class/task schemas with effective metadata and rejects stale async reads; Gantt requires a valued datetime and uses DST-safe calendar-day positions. The expanded view sheet scrolls on short screens.
   - Verification: full monorepo build, typecheck, docs checks, gate self-tests, and workspace tests green; `flutter analyze` clean; full `flutter test` green (1,980 tests, including 12 advanced-view regressions); strict real Pivot/Gantt walk with reviewed 390x844, 768x1024, and 1440x900 captures and `stepFailed=false`.

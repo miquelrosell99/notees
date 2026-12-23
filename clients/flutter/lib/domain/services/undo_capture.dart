@@ -193,6 +193,61 @@ Future<UndoEntry?> invertEnvelope(
         ),
       ]);
 
+    case 'property.assign':
+      final schemaId = payload['propertySchemaId'] as String;
+      final assigned =
+          await cache.nodePropertyWinner(objectId, schemaId) != null;
+      if (assigned) return null;
+      return entry('assign property', [
+        _spec(
+          'property.unassign',
+          OperationPayloads.propertyUnassign(
+            objectId: objectId,
+            propertySchemaId: schemaId,
+          ),
+        ),
+      ]);
+
+    case 'property.unassign':
+      final schemaId = payload['propertySchemaId'] as String;
+      final assigned =
+          await cache.nodePropertyWinner(objectId, schemaId) != null;
+      if (!assigned) return null;
+      return entry('unassign property', [
+        _spec(
+          'property.assign',
+          OperationPayloads.propertyAssign(
+            objectId: objectId,
+            propertySchemaId: schemaId,
+          ),
+        ),
+      ]);
+
+    case 'property.empty':
+      final schemaId = payload['propertySchemaId'] as String;
+      final prior = (await cache.propertyValuesFor(objectId))
+          .where((row) => row.schemaId == schemaId)
+          .toList();
+      if (prior.isEmpty) return null;
+      return entry('empty property', [
+        for (final row in prior)
+          _spec(
+            'property.set',
+            OperationPayloads.propertySet(
+              objectId: objectId,
+              propertySchemaId: schemaId,
+              value: row.value,
+              elementId: row.elementId == '$objectId:$schemaId:${row.idx}'
+                  ? null
+                  : row.elementId,
+              idx: row.idx,
+              metadata: row.metadata is Map<String, dynamic>
+                  ? row.metadata as Map<String, dynamic>
+                  : null,
+            ),
+          ),
+      ]);
+
     case 'property.set':
     case 'property.unset':
       final schemaId = payload['propertySchemaId'] as String;
