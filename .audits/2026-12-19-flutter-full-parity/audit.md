@@ -143,7 +143,7 @@ overlay/widget behavior still needs an Android device pass.
 | Shares hub/inbox | All kinds + audit + incoming | Unified outgoing list, aggregated inbox, lifecycle actions, and on-demand audit | Shipped in this branch |
 | Import | JSON/Markdown/Logseq/vCard/table | Current-workspace Markdown file, typed CSV/XLSX table, BibTeX/CSL-JSON, and vCard | Broader workspace/Logseq imports open |
 | Export | Rich multi-format/batch/workspace | Rich Markdown/HTML, Markdown ZIP, PDF, DOCX, LaTeX, JSON archive, and CSV/XLSX with native sharing and live preview where applicable | Shipped in this branch |
-| Workspace admin | Members/roles/key rotation/security | Active-workspace invites, live rotation adoption/marker, confirmed removal/deletion, per-device padding; retirement open | Rotation, deletion, and padding shipped in this branch |
+| Workspace admin | Members/roles/key rotation/security | Active-workspace invites, live rotation adoption/marker, confirmed removal/deletion, per-device padding, checkpoint-gated retirement | Security surfaces shipped in this branch |
 | Workflow vocabulary | Settings enable/disable with keep-data semantics | Shipped native Research workflow administration | Shipped in this branch |
 | Plugin registry | Inert manifests, validation, enable, uninstall | Shipped native administrator Settings | Shipped in this branch |
 | Automation rules/console | CRUD, validation, enable, run audit | Shipped native Settings → Automation; on-device evaluation remains separate | Admin surface shipped in this branch |
@@ -1446,3 +1446,20 @@ overlay/widget behavior still needs an Android device pass.
   selected 4 KiB bucket and immediate feedback without layout overflow. The
   full two-epoch lifecycle, invitation/removal, and workspace deletion still
   pass. Old-key retirement remains the final security-parity gap in this area.
+
+## Old-key retirement continuation
+
+- Native security now syncs first, requires an active-epoch sealed checkpoint,
+  and only then offers confirmed zero-retention pruning through
+  `POST /admin/prune`. Missing checkpoints and stale-epoch checkpoints refuse
+  before any destructive request. The security sheet and its confirmation both
+  scroll on short screens.
+- Four focused regressions cover the successful request, both refusal paths,
+  and confirmation/cancellation. The first real success attempt correctly
+  refused an uncheckpointed new workspace; the final probe instead uses the
+  proven epoch-0 checkpoint and returns `prunedCount: 1`, `keptCount: 0`, and
+  `vacuumed: true` with `stepFailed=false`.
+- Reviewed `captures/workspace-security/38-workspace-retire-confirm.png` and
+  `38-workspace-retired.png` show the destructive warning, restore guidance,
+  and successful retirement feedback without clipping. Rotation, member
+  removal, workspace deletion, and per-device padding still pass.

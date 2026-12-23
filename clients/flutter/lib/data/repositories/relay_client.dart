@@ -254,6 +254,14 @@ class RelayClient {
     return (response.data!['activeEpoch'] as num).toInt();
   }
 
+  Future<Map<String, dynamic>> pruneWorkspaceLog(String workspaceId) async {
+    final response = await dio.post<Map<String, dynamic>>(
+      '/admin/prune',
+      data: {'workspaceId': workspaceId, 'retentionDays': 0},
+    );
+    return response.data!;
+  }
+
   /// Fetch the newest derived-state snapshot for [workspaceId].
   Future<LatestSnapshotResponse> latestSnapshot(String workspaceId) async {
     final response = await dio.get<Map<String, dynamic>>(

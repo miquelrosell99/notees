@@ -11,6 +11,7 @@ import '../../../domain/services/sync_v2_service.dart';
 import '../../../domain/services/workspace_rotation.dart';
 
 typedef WorkspaceRotateAction = Future<String> Function({String? removeUserId});
+typedef WorkspaceRetireAction = Future<Map<String, dynamic>> Function();
 
 /// Shows the signed-in account's X25519 public key (selectable + copyable).
 class AccountEncryptionCard extends StatefulWidget {
@@ -83,6 +84,7 @@ class WorkspaceSharingSheet extends StatefulWidget {
     required this.workspaceName,
     this.syncService,
     this.rotateAction,
+    this.retireAction,
     this.prefs,
   });
 
@@ -91,6 +93,7 @@ class WorkspaceSharingSheet extends StatefulWidget {
   final String workspaceName;
   final SyncV2Service? syncService;
   final WorkspaceRotateAction? rotateAction;
+  final WorkspaceRetireAction? retireAction;
   final SharedPreferences? prefs;
 
   @override
@@ -294,11 +297,74 @@ class _WorkspaceSharingSheetState extends State<WorkspaceSharingSheet> {
     await _run(() => rotate(removeUserId: member['userId'] as String));
   }
 
+  Future<Map<String, dynamic>> _retireOldKeys() => retireWorkspaceOldKeys(
+    dio: widget.dio,
+    workspaceId: widget.workspaceId,
+    syncService: widget.syncService,
+  );
+
+  Future<void> _confirmRetire() async {
+    final colors = Theme.of(context).colorScheme;
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Retire old workspace keys?',
+                style: Theme.of(sheetContext).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'This prunes all relay history already covered by the active-epoch sealed checkpoint.',
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Devices that have not synced yet will restore from the checkpoint. Keep a backup of this workspace before retiring keys.',
+              ),
+              const SizedBox(height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(sheetContext).pop(false),
+                    child: const Text('Cancel'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    key: const ValueKey('workspace-retire-confirm'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: colors.error,
+                      foregroundColor: colors.onError,
+                    ),
+                    onPressed: () => Navigator.of(sheetContext).pop(true),
+                    child: const Text('Prune old history'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _run(() async {
+      final result = await (widget.retireAction ?? _retireOldKeys)();
+      final snapshotId = result['snapshotId'] as String;
+      return 'Retired ${result['prunedCount']} pre-checkpoint envelope(s) behind sealed checkpoint ${snapshotId.substring(0, 8)}… (seq ${result['watermarkSeq']}). Old ciphertext is physically deleted from the relay.';
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final members = _members;
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: EdgeInsets.only(
           left: 20,
           right: 20,
@@ -315,9 +381,9 @@ class _WorkspaceSharingSheetState extends State<WorkspaceSharingSheet> {
             if (members == null && _busy)
               const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()))
             else if (members != null)
-              Flexible(
-                child: ListView(
+              ListView(
                   shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
                   children: [
                     for (final member in members)
                       ListTile(
@@ -334,7 +400,6 @@ class _WorkspaceSharingSheetState extends State<WorkspaceSharingSheet> {
                       ),
                   ],
                 ),
-              ),
             const SizedBox(height: 8),
             TextField(
               controller: _emailController,
@@ -368,6 +433,12 @@ class _WorkspaceSharingSheetState extends State<WorkspaceSharingSheet> {
               onPressed: _busy ? null : () => _run(_rotate),
               icon: Icon(MdiIcons.refresh),
               label: const Text('Rotate workspace key'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _confirmRetire,
+              icon: Icon(MdiIcons.deleteOutline),
+              label: const Text('Retire old keys'),
             ),
             const SizedBox(height: 8),
             DropdownButtonFormField<int>(

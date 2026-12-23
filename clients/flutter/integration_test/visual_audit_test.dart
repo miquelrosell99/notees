@@ -669,6 +669,28 @@ Future<void> main() async {
         expect(auth.prefs.getInt('paddingBucket.$workspaceId'), 4096);
         await captureAt('36-workspace-padding', '390x844');
 
+        await tester.ensureVisible(find.text('Retire old keys'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Retire old keys'));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Retire old workspace keys?')),
+          waitingFor: 'the retirement confirmation',
+        );
+        await captureAt('38-workspace-retire-confirm', '390x844');
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('workspace-retire-confirm')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('workspace-retire-confirm')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.textContaining('Retired ')),
+          maxSteps: 180,
+          waitingFor: 'the relay history prune',
+        );
+        await captureAt('38-workspace-retired', '390x844');
+
         await tester.tap(find.text('Rotate workspace key'));
         await waitUntil(
           tester,

@@ -135,6 +135,56 @@ void main() {
     expect(invite.onPressed, isNotNull);
   });
 
+  testWidgets('old-key retirement requires confirmation', (tester) async {
+    var calls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WorkspaceSharingSheet(
+            dio: fakeApi(),
+            workspaceId: 'ws',
+            workspaceName: 'Research',
+            retireAction: () async {
+              calls += 1;
+              return {
+                'snapshotId': 'checkpoint-1',
+                'watermarkSeq': 42,
+                'prunedCount': 4,
+              };
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Retire old keys'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Retire old keys'));
+    await tester.pumpAndSettle();
+    expect(find.text('Retire old workspace keys?'), findsOneWidget);
+    expect(calls, 0);
+
+    await tester.ensureVisible(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(calls, 0);
+
+    await tester.ensureVisible(find.text('Retire old keys'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Retire old keys'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('workspace-retire-confirm')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('workspace-retire-confirm')));
+    await tester.pumpAndSettle();
+    expect(calls, 1);
+    expect(find.textContaining('Retired 4 pre-checkpoint envelope(s)'), findsOneWidget);
+  });
+
   testWidgets('padding persists before workspace custody is available', (
     tester,
   ) async {
