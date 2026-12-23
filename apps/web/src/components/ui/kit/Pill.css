@@ -37,6 +37,13 @@
   line-height: 1;
 }
 
+.pill__option-dot {
+  width: var(--spacing-2);
+  height: var(--spacing-2);
+  border-radius: var(--shape-full);
+  flex-shrink: 0;
+}
+
 .pill__text {
   user-select: none;
   white-space: nowrap;

@@ -5,6 +5,7 @@ import type { EffectiveProperty } from "@/core/workspace-client/index.js";
 import { RepeatControl } from "../../components/ui/kit/RepeatControl.js";
 import { useClientVersion } from "../../components/ui/kit/useClientVersion.js";
 import { Icon } from "../../ui/Icon.js";
+import { PropertyOriginHint } from "./PropertyOriginHint.js";
 import { drivingDateRow, repeatFactsOfNode, setRepeatRule } from "../calendar/repeatProperty.js";
 import type { AnyClient } from "./shared.js";
 
@@ -80,7 +81,7 @@ export function RepeatPropertyRow({
         <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}>
           <Icon path={icon} size={0.8} className="nt-property-name__icon" />
           {label}
-          {classSourced && <span className="nt-property-hint" title="From a class">C</span>}
+          {classSourced && <PropertyOriginHint />}
         </button>
       )}
       <RepeatControl

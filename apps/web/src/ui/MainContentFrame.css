@@ -45,35 +45,6 @@
   min-height: 0;
 }
 
-/* Compact adaptation (audit — the 390px Critical): below the
-   medium breakpoint the two panel cards' minima (13rem + 15rem = 28rem)
-   outrun the content card and the middle column, squeezed to zero,
-   vanishes while the panels clip. The body stacks instead: content first,
-   then the panels — each a full-width block the body scrolls past. */
-@media (width <= 768px) {
-  .nt-main-frame__body {
-    flex-direction: column;
-    gap: var(--spacing-3);
-    overflow-y: auto;
-    padding-inline: var(--spacing-2);
-  }
-
-  .nt-main-frame__content {
-    order: -1; /* the content leads on compact; panels follow */
-    align-self: auto;
-    flex: none;
-  }
-
-  .nt-main-frame__body > .nt-page-side-panel,
-  .nt-main-frame__body > .nt-page-context {
-    flex: 0 0 auto;
-    width: 100%;
-    align-self: auto;
-    max-height: none;
-    padding: var(--spacing-2);
-  }
-}
-
 /* The middle cell: stretches between the panel cards, hosts the view's
    own body (its scroller, its cap, its chrome). No width cap here — the
    host's wrapper carries it. */
@@ -90,8 +61,10 @@
    main content card wearing the SAME card element the container itself
    wears (.nt-page-card, PageCard.css: hairline frame, --shape-card radius,
    --shadow-elevation-1) — a card nested in a card, not a column split by a
-   continuous vertical divider. The cards stop a spacing-3 step above the
-   card bottom (one step more than the top bar's own spacing-2 below
+   continuous vertical divider. Panels hug their content height and scroll
+   inside their own max-height rather than stretching empty space down to
+   the card bottom; the spacing-3 bottom margin keeps a bounded panel off
+   the card edge (one step more than the top bar's own spacing-2 below
    itself — the bar is chrome, the panels are surfaces). The fill is
    --md-sys-color-sidebar-card: the same surface in light, one tone lighter
    in dark so the cards stand out. */
@@ -100,9 +73,9 @@
      column width per view (the calendar's mini-month sets
      var(--layout-size-8xl)), undefined falls back to
      the register default. */
-  flex: 0 0 var(--nt-side-panel-width, clamp(13rem, 24%, 22rem)); /* token-gate: constant side-panel flex-basis clamp ruling (13rem/22rem panel min/max), not a scale step */
+  flex: 0 0 var(--nt-side-panel-width, clamp(13rem, 22%, 19rem)); /* token-gate: constant side-panel flex-basis clamp ruling (13rem/19rem panel min/max), not a scale step */
   min-width: 0;
-  align-self: stretch;
+  align-self: flex-start;
   max-height: 100%;
   overflow-y: auto;
   margin-bottom: var(--spacing-3);
@@ -116,9 +89,9 @@
    AND the main content container (see above): the very card the container
    wears, nested inside it; the old full-height divider retired. */
 .nt-page-context {
-  flex: 0 0 var(--nt-context-panel-width, clamp(15rem, 26%, 22rem)); /* token-gate: constant context-panel flex-basis clamp ruling (15rem/22rem panel min/max), not a scale step */
+  flex: 0 0 var(--nt-context-panel-width, clamp(13rem, 22%, 18rem)); /* token-gate: constant context-panel flex-basis clamp ruling (13rem/18rem panel min/max), not a scale step */
   min-width: 0;
-  align-self: stretch;
+  align-self: flex-start;
   max-height: 100%;
   overflow-y: auto;
   display: flex;
@@ -150,4 +123,39 @@
   flex-direction: column;
   gap: var(--spacing-4);
   min-height: 0;
+}
+
+/* Compact adaptation: below the medium breakpoint the two side cards stack
+   under the content column and the outer body is the ONE vertical scroller.
+   Placed AFTER every base rule so `flex: none` cannot be overridden back to
+   `flex: 1` by source order, and `.nt-page-content` also drops its desktop
+   `flex: 1` + inner `overflow-y: auto` (a 0%-basis flex child inside an
+   auto-height column cell otherwise collapses to a sliver). */
+@media (width <= 768px) {
+  .nt-main-frame__body {
+    flex-direction: column;
+    gap: var(--spacing-3);
+    overflow-y: auto;
+    padding-inline: var(--spacing-2);
+  }
+
+  .nt-main-frame__content {
+    order: -1;
+    align-self: auto;
+    flex: none;
+  }
+
+  .nt-main-frame .nt-main-frame__content > .nt-page-content {
+    flex: none;
+    overflow-y: visible;
+  }
+
+  .nt-main-frame__body > .nt-page-side-panel,
+  .nt-main-frame__body > .nt-page-context {
+    flex: 0 0 auto;
+    width: 100%;
+    align-self: auto;
+    max-height: none;
+    padding: var(--spacing-2);
+  }
 }

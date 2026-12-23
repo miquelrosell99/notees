@@ -53,6 +53,7 @@ export function FocusedBlockView({
    * (the side panel owns them).
    */
   hidePropertySection = false,
+  hideClassPills = false,
   onOpenNode,
   onOpenInSidebar,
 }: {
@@ -72,6 +73,8 @@ export function FocusedBlockView({
    * theirs; the panel covers the focused node only).
    */
   hidePropertySection?: boolean;
+  /** The panelled NodeTopbar's ClassesRow shows this node's classes: the focused root row's own class column hides (nested rows keep theirs). */
+  hideClassPills?: boolean;
   onOpenNode?: ((nodeId: string) => void) | undefined;
   /** The peek gesture (Shift+click a bullet): the collection self-hosts its
    *  outliner, so the peek callback arrives only through this prop. */
@@ -99,6 +102,7 @@ export function FocusedBlockView({
         editable={!readOnly}
         ghost={!readOnly}
         hideRootPropertySection={hidePropertySection}
+        hideRootClassPills={hideClassPills}
         onNodeClick={(id) => onOpenNode?.(id)}
         onNodeShiftClick={(id) => onOpenInSidebar?.(id)}
       />

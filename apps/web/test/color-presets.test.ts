@@ -15,6 +15,7 @@ import {
   PRESET_HEX,
   canonicalColor,
   coloredPillStyle,
+  tonalPillStyle,
   cssColorFor,
   resolveCssColor,
 } from "../src/components/ui/kit/colorPresets.js";
@@ -97,5 +98,17 @@ describe("colorPresets", () => {
     expect(coloredPillStyle(null)).toBeUndefined();
     expect(coloredPillStyle(undefined)).toBeUndefined();
     expect(coloredPillStyle("")).toBeUndefined();
+  });
+});
+
+describe("tonalPillStyle", () => {
+  it("mixes a soft preset wash over surface with ink text and leaves coloredPillStyle solid fills unchanged", () => {
+    const orange = tonalPillStyle("orange")!;
+    expect(orange.backgroundColor).toBe("color-mix(in srgb, var(--md-sys-color-preset-orange) 14%, var(--md-sys-color-surface))");
+    expect(orange.color).toBe("var(--md-sys-color-on-surface)");
+    expect(coloredPillStyle("orange")!.background).toBe("var(--md-sys-color-preset-orange)");
+    expect(tonalPillStyle("#102030")!.backgroundColor).toBe("color-mix(in srgb, #102030 14%, var(--md-sys-color-surface))");
+    expect(tonalPillStyle(null)).toBeUndefined();
+    expect(tonalPillStyle("")).toBeUndefined();
   });
 });

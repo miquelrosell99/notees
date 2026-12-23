@@ -289,6 +289,12 @@ export interface NodeCollectionProps {
    */
   hideRootPropertySection?: boolean | undefined;
   /**
+   * The focused grammar's ROOT row hides its right-hand class column — the
+   * surrounding panelled NodeTopbar's ClassesRow already renders the
+   * focused node's class pills. Nested child rows keep their class column.
+   */
+  hideRootClassPills?: boolean | undefined;
+  /**
    * List/tree rows hide the tags row — listing surfaces scoped to identity
    * chrome only (the shell hubs' page listings) render classes but not
    * tags.

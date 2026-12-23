@@ -266,6 +266,7 @@ export function NodeView({
       readOnly={preview}
       panelled={focusedPanelled}
       hidePropertySection={focusedPanelled && !sidePanelCollapsed && !focusMode}
+      hideClassPills={focusedPanelled && !focusMode}
       onOpenNode={onOpenNode}
       onOpenInSidebar={onOpenInSidebar}
     />
@@ -365,6 +366,7 @@ export function NodeView({
               <PropertiesSidebar
                 client={client}
                 nodeId={nodeId}
+                omitDisplayPositions={blocksMode !== "prose" && blocksMode !== "whiteboard" ? ["bullet", "inline", "pill"] : undefined}
                 onOpenPage={onOpenNode}
                 onOpenInSidebar={onOpenInSidebar}
                 onOpenPageRaw={(id) => (onOpenNodeRaw ?? onOpenNode)?.(id)}

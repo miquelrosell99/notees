@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import { createPortal } from "react-dom";
 
 import { Icon } from "../../ui/Icon.js";
-import { coloredPillStyle, cssColorFor } from "../../components/ui/kit/colorPresets.js";
+import { coloredPillStyle, cssColorFor, tonalPillStyle } from "../../components/ui/kit/colorPresets.js";
 import { SearchField } from "../../components/ui/kit/SearchField.js";
 import { usePopupDismissal } from "../../components/ui/kit/usePopupDismissal.js";
 import { foldedIncludes, foldedQueryOf, foldedTextOf } from "../search-filters/foldSearch.js";
@@ -291,12 +291,14 @@ export function SelectionPropertyControl({
             resolvedOptions.map((option) => (
               <div
                 key={option.id}
-                className="pill"
-                style={coloredPillStyle(option.color) ?? undefined}
+                className="pill property-select-option-pill"
+                style={tonalPillStyle(option.color) ?? undefined}
               >
-                {option.icon && (
-                  <span className="pill__left-icon"><Icon path={option.icon} size={0.7} /></span>
-                )}
+                {option.icon ? (
+                  <span className="pill__left-icon"><Icon path={option.icon} size={0.7} {...(option.color ? { color: cssColorFor(option.color) } : {})} /></span>
+                ) : option.color ? (
+                  <span className="pill__option-dot" style={{ backgroundColor: cssColorFor(option.color) }} aria-hidden="true" />
+                ) : null}
                 <span className="pill__text">{option.label}</span>
                 {multi && editable && (
                   <button

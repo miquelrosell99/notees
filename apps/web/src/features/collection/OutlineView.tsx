@@ -537,6 +537,7 @@ export function OutlineView(props: NodeCollectionProps) {
             showTagsWhenEmpty
             hideBacklinks={props.hideBacklinkCount}
             hidePropertySection={props.hideRootPropertySection === true}
+            hideClassPills={props.hideRootClassPills === true}
             condensed={props.condensed}
             trailingGhost={props.parentTrailing}
             rootEnterNests={props.rootEnterNests}

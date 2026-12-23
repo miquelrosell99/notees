@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Icon } from "../../ui/Icon.js";
+import { PropertyOriginHint } from "./PropertyOriginHint.js";
 
 import { SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
 
@@ -190,7 +191,7 @@ export function ObjectPropertyRow({
         >
           {!bare && (
             <>
-              <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</button>
+              <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <PropertyOriginHint />}</button>
             </>
           )}
           {singleRef !== null && linked === undefined ? (
@@ -227,7 +228,7 @@ export function ObjectPropertyRow({
       >
         {!bare && (
           <>
-            <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</button>
+            <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <PropertyOriginHint />}</button>
           </>
         )}
         <PropertySelectCell
@@ -340,7 +341,7 @@ export function ObjectPropertyRow({
     >
       {!bare && (
         <>
-          <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</button>
+          <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <PropertyOriginHint />}</button>
         </>
       )}
       <span className="nt-property-chips node-metadata-pills">

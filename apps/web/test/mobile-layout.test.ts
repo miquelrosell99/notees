@@ -76,6 +76,11 @@ describe("mobile layout (app.css responsive pass)", () => {
     expect(frameCss).toContain(".nt-main-frame__body");
     expect(frameCss).toMatch(/@media \(width <= 768px\)\s*\{[^]*?\.nt-main-frame__body\s*\{[^}]*flex-direction:\s*column/s);
     expect(frameCss).toContain("order: -1"); // the content column leads
+    // The media block sits AFTER the base flex rules and drops the inner
+    // .nt-page-content flex:1/inner-scroller so content never collapses to 0.
+    const lastMedia = frameCss.lastIndexOf("@media (width <= 768px)");
+    expect(lastMedia).toBeGreaterThan(frameCss.indexOf(".nt-main-frame__content {"));
+    expect(frameCss).toMatch(/\.nt-main-frame \.nt-main-frame__content > \.nt-page-content\s*\{[^}]*flex:\s*none;[^}]*overflow-y:\s*visible/s);
     // The retired right-rail bottom sheet stays retired.
     expect(css).not.toContain(".nt-body .nt-right-card");
   });

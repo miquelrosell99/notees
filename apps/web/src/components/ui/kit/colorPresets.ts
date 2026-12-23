@@ -131,3 +131,14 @@ export function coloredPillStyle(
         })();
   return { background: cssColorFor(stored), color: foreground };
 }
+
+/** Soft tonal wash of a preset color over surface with high-contrast ink text, for inline option pills. */
+export function tonalPillStyle(
+  stored: string | null | undefined,
+): { backgroundColor: string; color: string } | undefined {
+  if (stored === null || stored === undefined || stored === "") return undefined;
+  return {
+    backgroundColor: `color-mix(in srgb, ${cssColorFor(stored)} 14%, var(--md-sys-color-surface))`,
+    color: "var(--md-sys-color-on-surface)",
+  };
+}

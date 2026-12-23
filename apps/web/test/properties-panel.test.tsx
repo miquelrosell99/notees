@@ -15,6 +15,8 @@ import { MemoryRelay, MemoryTransport } from "@notees/sync";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
 import { PageView } from "../src/ui/PageView.js";
+import { PropertiesSidebar } from "../src/features/metadata/PropertiesSidebar.js";
+import { SelectionPropertyControl } from "../src/features/pickers/SelectionPropertyControl.js";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -97,8 +99,8 @@ describe("Properties panel (effective values)", () => {
     // row carries the class badge, the scalar value cell the editor.
     const sidebar = container.querySelector(".nt-props-sidebar")!;
     const nameRow = sidebar.querySelector(`[data-property-schema-id="${schemaId}"]`)!;
-    expect(nameRow.textContent).toContain("priority");
-    expect(nameRow.textContent).toContain("C");
+    expect(nameRow.textContent).toBe("priority");
+    expect(nameRow.querySelector(".nt-property-origin-hint")?.getAttribute("title")).toBe("From a class");
     const input = sidebar.querySelector(`input[aria-label="Property priority"]`) as HTMLInputElement;
     expect(input.value).toBe("medium@example.com");
     // The read model agrees: derived, bound by Task, no authored row.
@@ -181,8 +183,8 @@ describe("Properties panel (effective values)", () => {
     const input = sidebar.querySelector(`input[aria-label="Property priority"]`) as HTMLInputElement;
     expect(input.value).toBe("medium@example.com");
     // The name row carries the class badge (the value is class-sourced,
-    //"C" replaces the old "default" hint).
-    expect(sidebar.querySelector(`[data-property-schema-id="${schemaId}"]`)!.textContent).toContain("C");
+    // the class-origin icon carries provenance (not a separate default tag).
+    expect(sidebar.querySelector(`[data-property-schema-id="${schemaId}"] .nt-property-origin-hint`)).not.toBeNull();
 
     // On a page where Project was applied first, Project wins boundBy — the
     // default value is the same global one.
@@ -231,11 +233,11 @@ describe("Properties panel (effective values)", () => {
       expect.objectContaining({ propertySchemaId: effortSchemaId, value: "authored", source: "authored", boundBy: null }),
     ]);
     // Manual (unbound) properties carry NO badge under
-    // scheme — only class-sourced ones get the "C" flag. Project's priority
+    // scheme — only class-sourced ones get the origin icon. Project's priority
     // default survives the unassign still class-sourced: its badge stays.
     expect(screen.queryByText("unbound")).toBeNull();
     expect(container.querySelector(`[data-property-schema-id="${effortSchemaId}"] .nt-property-hint`)).toBeNull();
-    expect(container.querySelector(`[data-property-schema-id="${schemaId}"] .nt-property-hint`)!.textContent).toBe("C");
+    expect(container.querySelector(`[data-property-schema-id="${schemaId}"] .nt-property-origin-hint`)).not.toBeNull();
   });
 });
 
@@ -317,7 +319,7 @@ describe("scalar property editors", () => {
   });
 });
 
-describe("the from-class badge (C)", () => {
+describe("the from-class origin badge", () => {
   it("an EMPTY class-bound grouped property carries the badge — the class supplies the row even with no value", async () => {
     const client = await seedClient();
     const schemaId = await client.createPropertySchema({ name: "abstract", type: "text" });
@@ -331,7 +333,7 @@ describe("the from-class badge (C)", () => {
     const sidebar = container.querySelector(".nt-props-sidebar")!;
     const nameRow = sidebar.querySelector(`[data-property-schema-id="${schemaId}"]`)!;
     expect(nameRow.textContent).toContain("abstract");
-    expect(nameRow.textContent).toContain("C");
+    expect(nameRow.querySelector(".nt-property-origin-hint")?.getAttribute("title")).toBe("From a class");
     // The read model: a bound-but-empty row, boundBy naming the class.
     expect(client.getEffectiveProperties(pageId)).toEqual([
       expect.objectContaining({ propertySchemaId: schemaId, value: null, source: "bound", boundBy: classId }),
@@ -351,7 +353,7 @@ describe("the from-class badge (C)", () => {
     expandProperties();
     const sidebar = container.querySelector(".nt-props-sidebar")!;
     const nameRow = sidebar.querySelector(`[data-property-schema-id="${schemaId}"]`)!;
-    expect(nameRow.textContent).toContain("C");
+    expect(nameRow.querySelector(".nt-property-origin-hint")?.getAttribute("title")).toBe("From a class");
     // The pin is the node's own; boundBy still names the binder.
     expect(client.getEffectiveProperties(pageId)).toEqual([
       expect.objectContaining({ propertySchemaId: schemaId, value: null, source: "assigned", boundBy: classId }),
@@ -368,8 +370,8 @@ describe("the from-class badge (C)", () => {
     expandProperties();
     const sidebar = container.querySelector(".nt-props-sidebar")!;
     const nameRow = sidebar.querySelector(`[data-property-schema-id="${schemaId}"]`)!;
-    expect(nameRow.textContent).toContain("notes");
-    expect(nameRow.textContent).not.toContain("C");
+    expect(nameRow.textContent).toBe("notes");
+    expect(nameRow.querySelector(".nt-property-origin-hint")).toBeNull();
     expect(client.getEffectiveProperties(pageId)).toEqual([
       expect.objectContaining({ propertySchemaId: schemaId, value: null, source: "assigned", boundBy: null }),
     ]);
@@ -850,5 +852,69 @@ describe("the retired url property type — legacy bare-string values", () => {
     // The carrier mounted as the editable block row and the editor opened.
     await flushWrites();
     expect(container.querySelector(".nt-block--editing")).not.toBeNull();
+  });
+});
+
+describe("PropertiesSidebar display-position dedup and option chip tones", () => {
+  it("omits bullet/inline/pill rows only when the host opts in, and keeps them by default on pages", async () => {
+    const client = await seedClient();
+    const classId = await client.createClass("TaskLike");
+    const pillSchema = await client.createPropertySchema({ name: "Due day", type: "datetime" });
+    const textSchema = await client.createPropertySchema({ name: "Note text", type: "text" });
+    await client.updatePropertySchema(pillSchema, { display: "pill" });
+    await client.setClassProperty(classId, pillSchema, {});
+    await client.setClassProperty(classId, textSchema, {});
+    const pageId = await client.createObject({ isEmbedded: false, name: "Positioned host" });
+    await client.assignClass(pageId, classId);
+
+    const plain = render(<PropertiesSidebar client={client} nodeId={pageId} />);
+    expect(plain.container.querySelector(`[data-property-schema-id="${pillSchema}"]`)).not.toBeNull();
+    expect(plain.container.querySelector(`[data-property-schema-id="${textSchema}"]`)).not.toBeNull();
+    plain.unmount();
+
+    const omitted = render(<PropertiesSidebar client={client} nodeId={pageId} omitDisplayPositions={["bullet", "inline", "pill"]} />);
+    expect(omitted.container.querySelector(`[data-property-schema-id="${pillSchema}"]`)).toBeNull();
+    expect(omitted.container.querySelector(`[data-property-schema-id="${textSchema}"]`)).not.toBeNull();
+    omitted.unmount();
+  });
+
+  it("renders no zero-count pill badge on an empty Properties header while keeping the Add property door", async () => {
+    const client = await seedClient();
+    const pageId = await client.createObject({ isEmbedded: false, name: "Empty properties" });
+    const { container } = render(<PropertiesSidebar client={client} nodeId={pageId} />);
+    expect(container.querySelector(".nt-props-sidebar .node-view-section__count")).toBeNull();
+    expect(within(container).getByRole("button", { name: /Add property/i })).toBeTruthy();
+  });
+
+  it("renders selected option trigger chips as soft tonal washes with colored option cues rather than solid preset fill", () => {
+    const { container } = render(
+      <SelectionPropertyControl
+        options={[{ id: "opt-doing", label: "Doing", color: "orange", icon: "mdi-circle-half-full" }]}
+        values={["opt-doing"]}
+        multi={false}
+        label="Status"
+        onAdd={() => {}}
+        onRemove={() => {}}
+      />,
+    );
+    const chip = container.querySelector(".property-select-option-pill") as HTMLElement;
+    expect(chip).not.toBeNull();
+    const style = chip.getAttribute("style") ?? "";
+    expect(style).toContain("color-mix(");
+    expect(style).toContain("var(--md-sys-color-preset-orange)");
+    expect(style).toContain("var(--md-sys-color-on-surface)");
+    expect(chip.querySelector(".pill__left-icon")).not.toBeNull();
+
+    const { container: dotContainer } = render(
+      <SelectionPropertyControl
+        options={[{ id: "opt-red", label: "Red label", color: "red" }]}
+        values={["opt-red"]}
+        multi={false}
+        label="Tag"
+        onAdd={() => {}}
+        onRemove={() => {}}
+      />,
+    );
+    expect(dotContainer.querySelector(".pill__option-dot")).not.toBeNull();
   });
 });

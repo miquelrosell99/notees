@@ -220,6 +220,30 @@ describe("focused block view tags row", () => {
     expect(child.querySelector(":scope > .nt-block-tags")).toBeNull();
   });
 
+  it("hideClassPills hides only the focused root row's class column, keeping child class pills and the control default", async () => {
+    const client = await seedClient();
+    const classId = await client.createClass("Mark");
+    const rootId = await client.createObject({ isEmbedded: true, contentAst: [{ type: "text", text: "root block" }] });
+    const childId = await client.createObject({ parentId: rootId, isEmbedded: true, contentAst: [{ type: "text", text: "child block" }] });
+    await client.assignClass(rootId, classId);
+    await client.assignClass(childId, classId);
+    const node = client.getNode(rootId)!;
+
+    const withClass = render(<FocusedBlockView client={client} node={node} viewMode="outline" panelled />);
+    await act(async () => {});
+    const rootWith = withClass.container.querySelector(`[data-block-id="${rootId}"]`)!;
+    expect(rootWith.querySelector(":scope > .nt-block-row .nt-block-classes")).not.toBeNull();
+    withClass.unmount();
+
+    const hidden = render(<FocusedBlockView client={client} node={node} viewMode="outline" panelled hideClassPills />);
+    await act(async () => {});
+    const rootHidden = hidden.container.querySelector(`[data-block-id="${rootId}"]`)!;
+    expect(rootHidden.querySelector(":scope > .nt-block-row .nt-block-classes")).toBeNull();
+    const childBlock = hidden.container.querySelector(`[data-block-id="${childId}"]`)!;
+    expect(childBlock.querySelector(":scope > .nt-block-row .nt-block-classes")?.textContent).toContain("Mark");
+    hidden.unmount();
+  });
+
   it("a read-only focused projection never shows the empty tags row", async () => {
     const client = await seedClient();
     const pageId = await client.createObject({ isEmbedded: false, name: "ZoomRO" });

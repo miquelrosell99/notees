@@ -93,6 +93,7 @@
 
 import { useEffect, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../../ui/Icon.js";
+import { PropertyOriginHint } from "./PropertyOriginHint.js";
 
 import { plainTextExcerpt, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
 import { uuidv7 } from "uuidv7";
@@ -649,7 +650,7 @@ export function TextPropertyRow({
           <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}>
             <Icon path={icon} size={0.8} className="nt-property-name__icon" />
             {label}
-            {classSourced && <span className="nt-property-hint" title="From a class">C</span>}
+            {classSourced && <PropertyOriginHint />}
           </button>
           {citekeyPinButton}
           {allDefault && <span className="nt-property-hint">default</span>}

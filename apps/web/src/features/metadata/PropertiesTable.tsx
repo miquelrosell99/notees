@@ -6,6 +6,7 @@ import type { EffectiveProperty } from "@/core/workspace-client/index.js";
 
 import { ContextMenu } from "../../components/ui/kit/ContextMenu.js";
 import { Icon } from "../../ui/Icon.js";
+import { PropertyOriginHint } from "./PropertyOriginHint.js";
 import { AliasedNodeRow } from "./AliasedNodeRow.js";
 import { PropertyView } from "./PropertyView.js";
 import { PropertyHistoryModal } from "./PropertyHistoryModal.js";
@@ -234,7 +235,7 @@ export function PropertiesTable({
                 <button type="button" className="section-label nt-property-name" data-property-schema-id={row.propertySchemaId}>
                   <Icon path={effectivePropertyIcon(row.schema)} size={0.8} className="nt-property-name__icon" />
                   {label}
-                  {row.boundBy !== null && <span className="nt-property-hint" title="From a class">C</span>}
+                  {row.boundBy !== null && <PropertyOriginHint />}
                 </button>
                 <ScalarPropertyValue client={client} nodeId={nodeId} row={row} onOpenPage={onOpenPage} onOpenInSidebar={onOpenInSidebar} readOnly={readOnly} />
                 {/* The guided scope remedy (Tier 3): the dimmed row carries

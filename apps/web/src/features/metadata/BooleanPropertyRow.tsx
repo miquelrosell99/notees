@@ -1,5 +1,6 @@
 import { isReadonlyProperty } from "@notees/domain";
 import { Icon } from "../../ui/Icon.js";
+import { PropertyOriginHint } from "./PropertyOriginHint.js";
 
 import type { EffectiveProperty } from "@/core/workspace-client/index.js";
 
@@ -55,7 +56,7 @@ export function BooleanPropertyRow({
         >
           {!bare && (
             <>
-              <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</button>
+              <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <PropertyOriginHint />}</button>
             </>
           )}
           <Checkbox

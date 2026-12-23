@@ -246,6 +246,13 @@ span.pill__text {
   flex-shrink: 0;
 }
 
+.nt-property-origin-hint {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+  padding: 0 var(--spacing-1);
+}
+
 /* Inside the name cell the badge needs its own breathing room (the label
    column is a plain text run). */
 .nt-property-name .nt-property-hint {

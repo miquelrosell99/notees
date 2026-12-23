@@ -269,6 +269,8 @@ interface BlockRowProps {
    * down the recursion by the view that sets it.
    */
   hidePropertySection?: boolean | undefined;
+  /** Hide only this row's right-hand class column (the host bar's ClassesRow owns classes here); children keep theirs. */
+  hideClassPills?: boolean | undefined;
   /**
    * Hide the tags row (the dedicated row below the block, only rendered
    * when tags are set). Set by list projections scoping rows to identity
@@ -311,7 +313,7 @@ interface BlockRowProps {
   autoEdit?: boolean | undefined;
 }
 
-export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, readOnlyInert = false, inertClickOpens = false, suppressWidgets = false, proseMode = false, tableRow = false, variant = "block", hideBacklinks = false, hideProperties = false, hidePropertySection = false, hideTags = false, showTagsWhenEmpty = false, condensed = false, trailingGhost = undefined, rootEnterNests = false, autoEdit = false }: BlockRowProps) {
+export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, readOnlyInert = false, inertClickOpens = false, suppressWidgets = false, proseMode = false, tableRow = false, variant = "block", hideBacklinks = false, hideProperties = false, hidePropertySection = false, hideClassPills = false, hideTags = false, showTagsWhenEmpty = false, condensed = false, trailingGhost = undefined, rootEnterNests = false, autoEdit = false }: BlockRowProps) {
 
   const [gripMenu, setGripMenu] = useState<{ x: number; y: number } | null>(null);
   const { node, children } = tree;
@@ -1276,9 +1278,9 @@ export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, 
             and stays MUTABLE there: class
             membership answers edits from reference rows (× / "+" /
             drag-sort); only the date-chain lock renders it static. */}
-        {!focusMode && (backlinkCount > 0 || !readOnly || node.classIds.length > 0) && (
+        {!focusMode && (backlinkCount > 0 || (!hideClassPills && (!readOnly || node.classIds.length > 0))) && (
           <div className="nt-block-row-end">
-            {(!readOnly || node.classIds.length > 0) && (
+            {!hideClassPills && (!readOnly || node.classIds.length > 0) && (
               <div className="nt-block-classes">
                 <NodePills
                   client={client}
@@ -1599,6 +1601,7 @@ function areBlockRowPropsEqual(prev: BlockRowProps, next: BlockRowProps): boolea
     prev.hideBacklinks === next.hideBacklinks &&
     prev.hideProperties === next.hideProperties &&
     prev.hidePropertySection === next.hidePropertySection &&
+    prev.hideClassPills === next.hideClassPills &&
     prev.hideTags === next.hideTags &&
     prev.showTagsWhenEmpty === next.showTagsWhenEmpty &&
     prev.autoEdit === next.autoEdit &&

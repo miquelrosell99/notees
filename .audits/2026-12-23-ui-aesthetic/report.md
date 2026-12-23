@@ -272,3 +272,48 @@ Post-fix screenshots saved under `captures/after/` (local untracked evidence fil
   - Phone top bar: first live run caught `.nt-topbar-aux`/`.nt-topbar-forward` losing to kit Button's Tailwind `inline-flex` (`display` stayed `flex` on 4 buttons even though class pins passed). Raised specificity to `.nt-topbar .nt-topbar-aux, .nt-topbar .nt-topbar-forward`; re-probe confirmed visible buttons are only `Show sidebar` (`right: 40`), workspace switcher (`right: 215`), `New node` (`right: 251`), `Search` (`right: 287`), and `Back` (`right: 378 ≤ 390`) — every secondary button computes `display: none` (or hidden parent with rect 0).
 - **768×1024 medium drawer (`after-medium-768-drawer-open.png`, `after-medium-768-tasks-after-drawer-close.png`):** open drawer shows scrim (`display: block`); clicking `Tasks` leaves `nt-sidebar-open` false and removes `.nt-sidebar-scrim` from DOM — content unobscured.
 - **Post-landing dev-stack redeploy and `verify-min.mjs` smoke:** recorded in the final session handoff once landed to `main`.
+
+
+---
+
+# Round 3 — Editor / task-detail layout IA slice (closing the deferred P1)
+
+Round 2 explicitly deferred the editor/task-detail layout-IA P1. Round 3 implements it end to end and also fixes a pre-existing compact content-collapse P1 uncovered by live probing.
+
+## Items closed in Round 3
+
+- **Duplicate `bullet`/`inline`/`pill`-position properties in the side panel (part of N8 / P1):** `PropertiesSidebar` now accepts the same `omitDisplayPositions` prop already used by `PropertiesSection`/`PropertiesTable`, and `NodeView` passes `["bullet", "inline", "pill"]` ONLY on focused Block-role panelled views whose root row renders in outline mode (where root `BlockRow`/`PillsRow` shows those positions). Ordinary Page-role pages and prose/freeform focused views keep full side-panel rows so nothing disappears from its only surface.
+- **Duplicate root class chips on focused Block pages (part of N8):** new non-recursive `hideClassPills` on root `BlockRow` (memo-compare registered, never passed to child recursion) fed by `hideRootClassPills` from `FocusedBlockView` via `NodeCollectionProps` — mirroring `hideRootPropertySection`. Panelled `NodeTopbar` `ClassesRow` owns the focused node's class chips; nested child class columns and the backlink gutter toggle remain.
+- **`Properties 0` count pill:** `PropertiesSidebar` passes `count` only when `count > 0`. The panel itself, `AliasesRow`, and the `+ Add property` door remain mounted at zero rows per the existing always-visible test contract.
+- **Cryptic `C` letter badges and accessible-name pollution:** shared `PropertyOriginHint` (`title="From a class"`, `aria-hidden`, `mdi-shape-outline` icon inside the quiet `.nt-property-hint` shell) replaces every `<span className="nt-property-hint">C</span>` across `PropertiesSidebar`, `PropertiesTable`, and the seven row editors. Labels/accessible names are now clean text (`Priority` is literally `textContent === "Priority"` in live DOM). `default`/`unbound` text hints in `TextPropertyRow` remain.
+- **Loud solid-orange `Doing` select chips (part of N8):** `SelectionPropertyControl` trigger option chips use `tonalPillStyle` (14% preset wash over `surface` + `on-surface` ink + colored option icon, or colored dot when the option has no icon). `coloredPillStyle` and its solid fills are untouched for `NodeSelector` swatches. Uncolored Priority options stay clean neutral pills instead of competing with a saturated orange block.
+- **Full-height side-panel slabs and narrow prose (N2 measure part):** side/context cards use `align-self: flex-start` (`max-height: 100%` + internal scroll preserved) and default clamps `clamp(13rem, 22%, 19rem)` properties / `clamp(13rem, 22%, 18rem)` context.
+- **NEW compact P1 found and fixed — content cell collapse at ≤768px:** `.nt-main-frame__content` compact `flex: none` was declared in a media block BEFORE the base `flex: 1` rule and overridden by source order, while `.nt-page-content` kept `flex: 1 1 0%` + `overflow-y: auto`. Live before measurement: Task focused content cell height **0px** (context card rendered over it); Project body **1,761.5px** of content trapped inside a **182.8px** inner scroll window. Earlier code special-cased only Freeform/embedded-whiteboard pages. Now one consolidated compact block at the END of `MainContentFrame.css` sets outer body as the single scroller and `.nt-main-frame .nt-main-frame__content > .nt-page-content { flex: none; overflow-y: visible }` (0,3,0 specificity beats cross-file base rules); redundant Freeform narrow special-case block removed from `PanelLayout.css`.
+
+## Explicit reclassifications (deliberate registers, not drift — no code churn)
+
+- **N3 dashed `Add …` pills:** `AddPill` is the documented kit register (`pill--add` dashed modifier, pinned in kit/tests). Reclassified from aesthetic drift to deliberate kit idiom.
+- **N4 bullets on headings/quotes/code:** outliner bullet markers are fold/menu/drag/click gesture anchors with measured indent rails (`BlockRow` geometry); `prose` view mode already flattens bullets via `nt-prose`. Not a rendering bug; removed from defect/open-drift list.
+- **N8 small task title typography:** `Task` seeds `parentlessRole: "block"` (Block-role entity per embedding law); zoomed/focused block surfaces render the block row rather than page-title chrome by design. The visual crowding around it (duplicate chips/dates) was real and is what Round 3 fixed.
+- **N2 orphan `+` outside the page card:** right workspace-cards rail's background-less top bar (`NodeCard.css` explicit comment + `pages.md` "background-less top bar" ruling). Deliberate rail chrome; reclassified.
+- **N14 adjacent `…` and `⋮` menus:** distinct menus (view-switcher secondary modes vs node action menu), not two copies of one menu. Kept.
+
+## Live verification (branch Vite server on `127.0.0.1:5201` against dev relay `:8379`, disposable test workspace)
+
+- **Task Block page at 1440 light and dark** (`captures/round3/final-task-light-1440.png`, `final-task-dark-1440.png`):
+  - Side Properties panel contains Status row `false`, Deadline row `false`, Scheduled row `false` (they render in status icon / `PillsRow` — `.nt-block-pills` text `Deadline: 2026-12-23 17:00+ Scheduled`); unpositioned Priority row `true`.
+  - Root row own `.nt-block-classes` column `false`; panelled top bar classes row holds the `Task` chip (the second pill in DOM is `Add class`).
+  - `priorityName.textContent` = `"Priority"` (no letter suffix); `originIcons` count 4 with `title="From a class"`.
+  - Side panel height **404px** vs body height **773px** (hugs content; empty Properties on Atlas **120px** vs **773px**).
+- **Prose measure on Project page at 1440 light and dark** (`captures/round3/final-atlas-light-1440.png`, `final-atlas-dark-1440.png`): measured first line of paragraph via cross-run Range client rects is **70 characters** in both modes (before width tuning it was 80 chars); panel widths measured **249.5px** each; document overflow `false`.
+- **Compact 390×844 and medium 768×1024 after compact-collapse fix** (`captures/round3/fixed-390-task-top.png`, `fixed-390-atlas-top.png`, `fixed-768-*`):
+  - 390 Task: content `order: -1`, `y: 137` (first), height **208px** (`flex: 0 0 auto`, `overflow-y: visible` on `.nt-page-content`), context card at `y: 357` below content with no overlap; `docScrollW = 390 = innerWidth`.
+  - 390 Project: content height **1,762px** (`y: 137`), context card at `y: 1910` below; `docScrollW = 390`.
+  - 768 Task: content `h: 196px` at `y: 110` first, context at `y: 318` below; 768 Project: content `h: 1,460px`, `docScrollW = 768`.
+
+## Residual observations and still-open items
+
+- **Stacked persistent reminder toasts** (`duration: 0`, deliberate per `useTaskReminders`): with multiple due reminders, two stacked toasts overlap lower content/FAB area on phone and bottom-right on desktop until dismissed. Retraction of persistence as a bug stands; toast grouping/stack-budget is a future UX option if the owner wants fewer simultaneous overlays (not changed in this slice).
+- **Minor pre-existing glyphs:** on the Project header at narrow widths a lone `<` / chevron glyph with a small blank gap appears between header actions and body headings (pre-existing header/cover collapse chrome, unmodified by this slice; P3).
+- **Still open outside this slice:** command palette ranking/selection/footer (`N9`), Sources spreadsheet vertical gridlines (`N10`), Calendar grey tiles/two today idioms (`N11`), non-accent Settings shell close/divider polish (`N12` remainder), Graph label density (`N13`), unlock autofocus on close button + brand logo glyph (`N15`), `App.tsx` 1,353 lines review trigger, raw `<button>` opportunistic migration, Flutter `Roboto`/`Georgia` font identity decision.
+- **Verification summary:** full monorepo `pnpm typecheck`, `pnpm test`, `pnpm gates`, `pnpm docs:check` and post-rebase equivalents recorded in root `CHANGELOG.md` and final session handoff; scoped local dev `notees-web` rebuild + `verify-min.mjs` smoke + CI watch outcomes in the session handoff.

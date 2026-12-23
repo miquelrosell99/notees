@@ -85,7 +85,8 @@ describe("bound-but-empty rows — the virtual property shows", () => {
     // empty bound row reduces away, so the hint rides the host's classBound.
     const hint = container.querySelector(`[data-property-schema-id="${schemaId}"] .nt-property-hint`);
     expect(hint).not.toBeNull();
-    expect(hint!.textContent).toBe("C");
+    expect(hint!.getAttribute("title")).toBe("From a class");
+    expect(hint!.classList.contains("nt-property-origin-hint")).toBe(true);
     // The header icon rides left of the label — the type fallback (no icon stored).
     const icon = container.querySelector(
       `[data-property-schema-id="${schemaId}"] .nt-property-name__icon use`,
