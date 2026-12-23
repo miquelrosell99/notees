@@ -453,7 +453,11 @@ class WorkflowService {
       final payload = await _payloadForApply(step);
       specs.add(
         UndoOpSpec(
-          opType: step.opType == 'class.create' && payload['objectId'] != null
+          opType:
+              (step.opType == 'class.create' ||
+                      step.opType == 'object.create') &&
+                  payload['active'] == true &&
+                  payload.length == 2
               ? 'object.update'
               : step.opType,
           payload: payload,
@@ -529,6 +533,25 @@ class WorkflowService {
       }
     }
     return payload;
+  }
+
+  Future<int> instanceCount() async {
+    final templateIds = _templateSpecs
+        .map(
+          (template) => workflowEntityId('template', template['key'] as String),
+        )
+        .toSet();
+    final memberIds = <String>{};
+    for (final classKey in _classSpecs.keys) {
+      final members = await _sync.cache.getClassMembers(
+        workflowEntityId('class', classKey),
+      );
+      for (final node in members) {
+        if (node.isClass || templateIds.contains(node.uuid)) continue;
+        memberIds.add(node.uuid);
+      }
+    }
+    return memberIds.length;
   }
 
   Future<String> createComparison(List<String> ids) async {

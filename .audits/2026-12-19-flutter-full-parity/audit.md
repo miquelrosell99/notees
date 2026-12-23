@@ -144,7 +144,8 @@ overlay/widget behavior still needs an Android device pass.
 | Import | JSON/Markdown/Logseq/vCard/table | Current-workspace Markdown file, typed CSV/XLSX table, BibTeX/CSL-JSON, and vCard | Broader workspace/Logseq imports open |
 | Export | Rich multi-format/batch/workspace | Rich Markdown/HTML, Markdown ZIP, PDF, DOCX, LaTeX, JSON archive, and CSV/XLSX with native sharing and live preview where applicable | Shipped in this branch |
 | Workspace admin | Members/roles/key rotation/security | Sharing sheet + server/workspace management | Partial |
-| Plugins/workflows/console | Shipped web administration surfaces | No native equivalents | Open |
+| Workflow vocabulary | Settings enable/disable with keep-data semantics | Shipped native Research workflow administration | Shipped in this branch |
+| Plugins/automation console | Shipped web administration surfaces | No native equivalents | Open |
 | Offline/sync | Derived store + WS + status/activity | Local-first + WS + native status | Strong parity |
 | Capture | Web quick add | QS tiles, bubble, shortcuts, share intake | Mobile leads |
 | Home-screen widgets | Not applicable | Tasks/favorites/Inbox providers | Mobile leads; device pass needed |
@@ -1324,3 +1325,25 @@ overlay/widget behavior still needs an Android device pass.
   `09r2-reference-actions.png`. A second settled-layout step retracted the
   apparent tablet shelve bars from the first resize frame; the final phone,
   tablet, and desktop captures all show the full-width shelve.
+
+## Workflow settings continuation
+
+- Settings now exposes the existing Research materializer with the web's
+  Available/Installed/Disabled anchor states, its three capability lines, and
+  Enable/Disable/Re-enable actions. Disable counts active user instances while
+  excluding starter templates, confirms the keep-data contract, and preserves
+  user class memberships.
+- The new database regression caught and fixed an archived-object re-enable
+  failure: the executor now emits a minimal `object.update {active: true}` for
+  every existing anchor/class/template instead of an invalid create payload.
+  Two deterministic UI regressions cover action/state transitions and required
+  confirmation; the real database regression covers counting, disable, and
+  re-enable. All six focused workflow tests pass with clean analysis.
+- The strict real walk drives the Settings row through enable, responsive
+  installed states, a one-instance confirmation, disable, and re-enable, with
+  `stepFailed=false`. Reviewed
+  `captures/workflows-settings/33-workflows-{available,installed,disable-confirm,disabled}.png`
+  plus tablet/desktop installed captures show the complete Research card,
+  state badges, and reachable actions without clipped chrome. The harness
+  reveals the row in both scroll directions after responsive recycling and
+  frames the whole card rather than only its button.

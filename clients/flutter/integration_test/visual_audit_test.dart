@@ -455,6 +455,141 @@ Future<void> main() async {
       return;
     }
 
+    if (env['NOTEES_AUDIT_WORKFLOWS_ONLY'] == '1') {
+      await step('workflow settings', () async {
+        Future<void> captureAt(String name, String size) async {
+          await pause('$name-resize', size: size);
+          await tester.pump(const Duration(milliseconds: 800));
+          await pause('$name-layout', size: size);
+          await tester.pump(const Duration(milliseconds: 250));
+          await pause(name, size: size);
+          await capture(name);
+        }
+
+        final workflows = WorkflowService(auth.syncService!);
+        expect(await workflows.state(), WorkflowState.available);
+        GoRouter.of(shellContext(tester)).push(Routes.settings);
+        const toggle = ValueKey('research-workflow-toggle');
+        for (var attempt = 0; attempt < 12; attempt++) {
+          if (tester.any(find.byKey(toggle))) break;
+          await tester.drag(
+            find.byType(ListView).first,
+            const Offset(0, -300),
+          );
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+        await waitUntil(
+          tester,
+          () => tester.any(find.byKey(toggle)),
+          waitingFor: 'workflow settings',
+        );
+        Future<void> revealToggle() async {
+          for (final delta in const [300.0, -300.0]) {
+            for (var attempt = 0; attempt < 8; attempt++) {
+              if (tester.any(find.byKey(toggle))) break;
+              await tester.drag(
+                find.byType(ListView).first,
+                Offset(0, delta),
+              );
+              await tester.pump(const Duration(milliseconds: 250));
+            }
+            if (tester.any(find.byKey(toggle))) break;
+          }
+          await tester.ensureVisible(find.byKey(toggle));
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+
+        Future<void> captureWorkflow(String name, String size) async {
+          await revealToggle();
+          await tester.drag(
+            find.byType(ListView).first,
+            const Offset(0, 320),
+          );
+          await tester.pump(const Duration(milliseconds: 300));
+          await captureAt(name, size);
+        }
+
+        await captureWorkflow('33-workflows-available', '390x844');
+
+        await tester.tap(find.byKey(toggle));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Installed')),
+          maxSteps: 120,
+          waitingFor: 'the installed research workflow',
+        );
+        expect(await workflows.state(), WorkflowState.installed);
+        expect(await workflows.instanceCount(), 0);
+        await captureWorkflow('33-workflows-installed', '390x844');
+        await captureWorkflow('33-workflows-installed-tablet', '768x1024');
+        await captureWorkflow('33-workflows-installed-desktop', '1440x900');
+
+        final instanceId = Uuid7.generate();
+        final synthesisId = workflowEntityId('class', 'synthesis');
+        await auth.syncService!.emitLocal(
+          opType: 'object.create',
+          payload: {
+            'objectId': instanceId,
+            'classIds': [synthesisId],
+            'contentAst': [
+              {'type': 'text', 'text': 'Workflow settings audit synthesis'},
+            ],
+          },
+          affectedNodeIds: [instanceId],
+        );
+        expect(await workflows.instanceCount(), 1);
+        await revealToggle();
+        await tester.tap(find.byKey(toggle));
+        await waitUntil(
+          tester,
+          () => tester.any(
+            find.text(
+              '1 node carries this vocabulary; they keep it — the vocabulary hides from pickers.',
+            ),
+          ),
+          waitingFor: 'the workflow disable confirmation',
+        );
+        await captureAt('33-workflows-disable-confirm', '390x844');
+        await tester.tap(find.byKey(const ValueKey('research-disable-confirm')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Re-enable')),
+          maxSteps: 120,
+          waitingFor: 'the disabled research workflow',
+        );
+        expect(await workflows.state(), WorkflowState.disabled);
+        final instance = await auth.syncService!.getCachedNode(instanceId);
+        expect(instance!.isArchived, isFalse);
+        expect(instance.classesUuid, contains(synthesisId));
+        await captureWorkflow('33-workflows-disabled', '390x844');
+
+        await tester.tap(find.byKey(toggle));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Disable')),
+          maxSteps: 120,
+          waitingFor: 'the re-enabled research workflow',
+        );
+        expect(await workflows.state(), WorkflowState.installed);
+        expect(
+          (await auth.syncService!.getCachedNode(instanceId))!.classesUuid,
+          contains(synthesisId),
+        );
+        await auth.syncService!.emitLocal(
+          opType: 'object.delete',
+          payload: {'objectId': instanceId},
+          affectedNodeIds: [instanceId],
+        );
+        await popTop(tester);
+      });
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the workflow settings walk must complete every step',
+      );
+      return;
+    }
+
     if (env['NOTEES_AUDIT_MARKDOWN_IMPORT_ONLY'] == '1') {
       await step('Markdown file import', () async {
         final previousPicker = FileSelectorPlatform.instance;

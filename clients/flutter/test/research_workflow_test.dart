@@ -9,12 +9,14 @@ import 'package:notees/data/repositories/node_cache_repository.dart';
 import 'package:notees/data/repositories/node_repository.dart';
 import 'package:notees/domain/services/local_workspace_seed.dart';
 import 'package:notees/domain/services/source_matrix.dart';
+import 'package:notees/domain/services/undo_journal.dart';
 import 'package:notees/domain/services/source_resolver_service.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:notees/domain/services/workflow_service.dart';
 import 'package:notees/features/editor/widgets/block_tree_editor.dart';
 import 'package:notees/features/editor/widgets/embed_ref_view.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:uuid/uuid.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -125,6 +127,43 @@ void main() {
         contentTokensFromSource(children[1].name).single['nodeId'],
         first.nodeUuid,
       );
+    },
+  );
+
+  test(
+    'instance counts exclude templates and disable preserves memberships',
+    () async {
+      await workflows.materialize('enabled');
+      expect(await workflows.instanceCount(), 0);
+      final synthesisId = workflowEntityId('class', 'synthesis');
+      final nodeId = const Uuid().v7();
+      await sync.emitLocalBatch(
+        verb: 'seed workflow instance',
+        ops: [
+          UndoOpSpec(
+            opType: 'object.create',
+            payload: {
+              'objectId': nodeId,
+              'classIds': [synthesisId],
+              'contentAst': [
+                {'type': 'text', 'text': 'A synthesis'},
+              ],
+            },
+            affectedNodeIds: [nodeId],
+          ),
+        ],
+      );
+      expect(await workflows.instanceCount(), 1);
+
+      await workflows.materialize('disabled');
+      final disabled = await sync.getCachedNode(nodeId);
+      expect(disabled!.isArchived, isFalse);
+      expect(disabled.classesUuid, contains(synthesisId));
+
+      await workflows.materialize('enabled');
+      final reenabled = await sync.getCachedNode(nodeId);
+      expect(reenabled!.isArchived, isFalse);
+      expect(reenabled.classesUuid, contains(synthesisId));
     },
   );
 

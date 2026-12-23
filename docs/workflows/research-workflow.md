@@ -2,7 +2,7 @@
 
 Notees ships machinery — a source library with resolver and citekeys, typed-link verb marks, live embeds, backlinks, a query language, first-class export — but no method. This page teaches one disciplined pipeline over that machinery. Everything here is **convention over shipped features**: defaults and checks, never a required sequence. The design law applies throughout — predictions become defaults, never prohibitions.
 
-The vocabulary this page uses (classes and property schemas below) is **documented convention, not seeds**: the normative list lives in [SCHEMA.md](../../packages/protocol/SCHEMA.md) ("Starter vocabulary"), you create the pieces you want with the names you want, and nothing here appears in any picker by decree.
+The vocabulary this page uses (classes and property schemas below) is **documented convention, not system seeds**: the normative list lives in [SCHEMA.md](../../packages/protocol/SCHEMA.md) ("Starter vocabulary"). On web and Flutter, **Settings → Workflows → Research → Enable** materializes the complete vocabulary as ordinary user-space nodes; you can also create the pieces you want with the names you want. Re-enabling converges without overwriting renamed or edited rows. Disable archives the workflow anchor, classes, and starter templates while preserving user nodes and their class memberships; when active instances exist, confirmation states how many nodes keep the vocabulary.
 
 ## The vocabulary
 

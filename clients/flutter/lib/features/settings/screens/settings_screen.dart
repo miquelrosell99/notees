@@ -20,6 +20,7 @@ import '../providers/settings_provider.dart';
 import '../widgets/pending_uploads_tile.dart';
 import '../widgets/rebuild_local_tile.dart';
 import '../widgets/sources_settings_section.dart';
+import '../widgets/workflows_settings_section.dart';
 import '../../home/widgets/sync_badges.dart';
 import '../../../shared/views/node_view_mode.dart';
 import '../../../shared/widgets/fleet_card.dart';
@@ -385,6 +386,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           ),
+          const SizedBox(height: 28),
+          const WorkflowsSettingsSection(),
           const SizedBox(height: 28),
           const SourcesSettingsSection(),
           const SizedBox(height: 28),
