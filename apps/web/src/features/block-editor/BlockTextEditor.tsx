@@ -1273,6 +1273,33 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
       onExitEdit(committedRef.current);
       return;
     }
+    if (commandId === "whiteboard") {
+      // A whiteboard child block is a normal block classed `whiteboard`
+      // (the table pattern — class says what-it-is; cards are its child
+      // blocks). Its geometry token is authored lazily on the first
+      // canvas write. Typed remainder ("whiteboard Meeting sketch") seeds
+      // the block's own text label above the canvas.
+      const trimmed = query.trim();
+      const remainder = /^whiteboard(\s+|$)/i.test(trimmed)
+        ? trimmed.replace(/^whiteboard(\s+|$)/i, "").trim()
+        : "";
+      applySplice(start, end, [], start);
+      const parentId = nodeRef.current.parentId;
+      void client
+        .createObject({
+          ...(parentId != null
+            ? { parentId, afterId: nodeRef.current.id }
+            : { parentId: nodeRef.current.id }),
+          isEmbedded: true,
+          classIds: [SYSTEM_CLASS_UUIDS.whiteboard],
+          ...(remainder !== "" ? { contentAst: [{ type: "text", text: remainder }] } : {}),
+        })
+        .then((boardId) => requestFocus(boardId, "end"))
+        .catch((error: unknown) => {
+          console.warn("[capture] /whiteboard failed:", error);
+        });
+      return;
+    }
     if (commandId === "property") {
       // the slash
       // "/property" command opens the pre-creation modal with the typed

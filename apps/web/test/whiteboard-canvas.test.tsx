@@ -15,10 +15,15 @@ import initSqlJs, { type SqlJsStatic } from "sql.js";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 import { MemoryRelay, MemoryTransport } from "@notees/sync";
+import { SYSTEM_CLASS_UUIDS } from "@notees/domain";
 import type { ContentAst } from "@notees/protocol";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
 import { PageView } from "../src/ui/PageView.js";
+import { NodeView } from "../src/ui/NodeView.js";
+import { NodeCollection } from "../src/features/collection/index.js";
+import { readDeviceSetting } from "../src/features/settings/deviceSettings.js";
+import { upsertWhiteboardLayout } from "../src/ui/whiteboard-layout.js";
 import {
   EMBEDDED_HEIGHT_PX,
   parseWhiteboardLayout,
@@ -87,9 +92,16 @@ async function seedWhiteboardPage(client: WorkspaceClient, layout?: unknown): Pr
 function storedLayout(client: WorkspaceClient, hostId: string): WhiteboardLayout {
   const host = client.getNode(hostId);
   expect(host).toBeDefined();
-  const token = host!.contentAst[0] as { type: string; layout?: unknown };
-  expect(token.type).toBe("whiteboard");
-  return parseWhiteboardLayout(token.layout);
+  const token = host!.contentAst.find(
+    (t) => (t as { type?: string }).type === "whiteboard",
+  ) as { type: string; layout?: unknown } | undefined;
+  expect(token).toBeDefined();
+  return parseWhiteboardLayout(token!.layout);
+}
+
+function switchViaOverflow(label: string): void {
+  fireEvent.click(screen.getByRole("button", { name: "More views" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: label }));
 }
 
 function surfaceEl(container: HTMLElement): HTMLElement {
@@ -148,6 +160,24 @@ describe("whiteboard layout schema", () => {
     expect(parseWhiteboardLayout(null)).toEqual({ cards: {}, shapes: [], strokes: [] });
     expect(parseWhiteboardLayout("nope")).toEqual({ cards: {}, shapes: [], strokes: [] });
   });
+
+  it("upsertWhiteboardLayout appends once on a token-less AST and updates the one token after", () => {
+    const prose = [{ type: "text", text: "Title" }];
+    const layout1: WhiteboardLayout = {
+      cards: { a: { x: 1, y: 2, w: 30, h: 40 } },
+      shapes: [],
+      strokes: [],
+    };
+    const once = upsertWhiteboardLayout(prose, layout1);
+    expect(once).toHaveLength(2);
+    expect(once[0]).toEqual({ type: "text", text: "Title" });
+
+    const layout2: WhiteboardLayout = { ...layout1, shapes: [{ id: "s", kind: "rect", x: 0, y: 0, w: 10, h: 10 }] };
+    const twice = upsertWhiteboardLayout(once, layout2);
+    expect(twice).toHaveLength(2);
+    expect(twice[0]).toEqual({ type: "text", text: "Title" });
+    expect(parseWhiteboardLayout((twice[1] as { layout: unknown }).layout).shapes).toHaveLength(1);
+  });
 });
 
 describe("whiteboard canvas (fullscreen page)", () => {
@@ -188,26 +218,39 @@ describe("whiteboard canvas (fullscreen page)", () => {
     expect(container.querySelector(".nt-wb-empty")).not.toBeNull();
   });
 
-  it("the main surface renders the canvas as the card's sole content: fullscreen, no page chrome around it", async () => {
+  it("a whiteboard node keeps the unified node viewer: topbar, header, and a working view switcher", async () => {
     const client = await seedClient();
-    const host = await seedWhiteboardPage(client);
-    const { container } = render(<PageView client={client} pageId={host} onOpenPage={() => {}} />);
+    const host = await client.createObject({
+      isEmbedded: false,
+      name: "Unified board",
+      classIds: [SYSTEM_CLASS_UUIDS.whiteboard],
+    });
+    const cardId = await client.createObject({ parentId: host, contentAst: text("card on board") });
+    const { container } = render(<NodeView client={client} nodeId={host} onOpenNode={() => {}} cornerMenu />);
 
-    // The fullscreen surface class owns the composition: no panelled
-    // columns, no nodeview top bar, no page header, no footer — the canvas
-    // fills the card edge to edge.
+    // Default mode is Freeform (from the class — no token pre-authored),
+    // and the chrome that was stripped on the old chromeless surface stays.
     const page = container.querySelector(".nt-page")!;
-    expect(page.classList.contains("nt-page--whiteboard")).toBe(true);
-    expect(page.classList.contains("nt-page--panelled")).toBe(false);
-    expect(container.querySelector(".nt-node-topbar")).toBeNull();
-    expect(container.querySelector(".page-header-section")).toBeNull();
-    expect(container.querySelector(".nt-page-footer")).toBeNull();
-    expect(container.querySelector(".nt-page-body")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Backlinks/ })).toBeNull();
-    // The canvas is the page's only element child (its own toolset and
-    // surface inside) — the 65vh in-flow cap no longer applies.
-    const canvas = container.querySelector(".nt-wb.nt-wb-fullscreen")!;
-    expect(canvas.parentElement).toBe(page);
+    expect(page.classList.contains("nt-page--freeform")).toBe(true);
+    expect(page.classList.contains("nt-page--panelled")).toBe(true);
+    expect(container.querySelector(".nt-wb.nt-wb-fullscreen")).not.toBeNull();
+    expect(container.querySelector(".nt-node-topbar")).not.toBeNull();
+    expect(container.querySelector(".nt-page-header")).not.toBeNull();
+    const bar = container.querySelector(".nt-node-topbar") as HTMLElement;
+    expect(within(bar).getByRole("group", { name: "Blocks view" })).not.toBeNull();
+    expect(cardEl(container, cardId)).not.toBeNull();
+
+    // Switching to Outline renders the children outline inside the same viewer.
+    fireEvent.click(within(bar).getByRole("radio", { name: "Outline" }));
+    expect(container.querySelector(".nt-wb")).toBeNull();
+    expect(container.querySelector(`[data-block-id="${cardId}"]`)).not.toBeNull();
+    expect(container.querySelector(".nt-page-header")).not.toBeNull();
+    expect(readDeviceSetting(`viewMode.nodeBlocks.${host}`, null)).toBe("outline");
+
+    // Outline persists as the device-local view preference across a remount.
+    const again = render(<NodeView client={client} nodeId={host} onOpenNode={() => {}} cornerMenu />);
+    expect(again.container.querySelector(".nt-wb")).toBeNull();
+    expect(again.container.querySelector(`[data-block-id="${cardId}"]`)).not.toBeNull();
   });
 
   it("an embedded page render (a journal feed entry) keeps the in-flow canvas with the page chrome around it", async () => {
@@ -217,17 +260,16 @@ describe("whiteboard canvas (fullscreen page)", () => {
       <PageView client={client} pageId={host} embedded onOpenPage={() => {}} />,
     );
 
-    // Not the fullscreen surface: the regular page composition wraps the
-    // in-flow canvas (the 65vh cap stays for feed entries), and the page
-    // chrome (header + sections) renders around it. The in-block
-    // `.nt-wb-embedded` mini-canvas is the BlockRow path, covered below.
+    // Embedded feed entries use the bounded, scroll-priority mini-canvas
+    // (`.nt-wb-embedded`) with the regular page chrome around it.
     const page = container.querySelector(".nt-page")!;
-    expect(page.classList.contains("nt-page--whiteboard")).toBe(false);
+    expect(page.classList.contains("nt-page--freeform")).toBe(false);
     expect(container.querySelector(".nt-page-header")).not.toBeNull();
-    // The reference sections are part of the chrome but hide at zero
-    // references (the hide-when-empty ruling) — this fixture page has none.
     expect(screen.queryByRole("button", { name: /Backlinks/ })).toBeNull();
-    expect(container.querySelector(".nt-wb.nt-wb-fullscreen")).not.toBeNull();
+    const canvas = container.querySelector<HTMLElement>(".nt-wb.nt-wb-embedded");
+    expect(canvas).not.toBeNull();
+    expect(canvas!.style.height).toBe(`${EMBEDDED_HEIGHT_PX}px`);
+    expect(container.querySelector(".nt-wb-fullscreen")).toBeNull();
   });
 
   it("drag coalesces to ONE layout update at drag end (no per-mousemove ops)", async () => {
@@ -564,3 +606,162 @@ describe("whiteboard canvas (embedded block)", () => {
     expect(client.getChildren(boardBlock.id).length).toBe(1);
   });
 });
+
+describe("unified Freeform view mode", () => {
+  it("a token-less classed whiteboard writes nothing on open and upserts one token after the title on first geometry", async () => {
+    const client = await seedClient();
+    const host = await client.createObject({
+      isEmbedded: false,
+      name: "Class board",
+      classIds: [SYSTEM_CLASS_UUIDS.whiteboard],
+    });
+    const updateSpy = vi.spyOn(client, "updateObject");
+    const { container } = render(<PageView client={client} pageId={host} />);
+
+    expect(container.querySelector(".nt-wb-fullscreen")).not.toBeNull();
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(client.getNode(host)!.contentAst).toEqual(text("Class board"));
+
+    // First geometry gesture appends the layout token AFTER the title text.
+    fireEvent.click(screen.getByRole("button", { name: "Add ellipse" }));
+    const surface = surfaceEl(container);
+    fireEvent.pointerDown(surface, { clientX: 20, clientY: 20, button: 0, pointerId: 1 });
+    fireEvent.pointerUp(surface, { pointerId: 1 });
+    await act(async () => {});
+
+    let ast = client.getNode(host)!.contentAst;
+    expect(ast).toHaveLength(2);
+    expect(ast[0]).toEqual({ type: "text", text: "Class board" });
+    expect((ast[1] as { type: string }).type).toBe("whiteboard");
+
+    // A second gesture updates the SAME token — never appends a second one.
+    fireEvent.click(screen.getByRole("button", { name: "Add rectangle" }));
+    fireEvent.pointerDown(surface, { clientX: 120, clientY: 120, button: 0, pointerId: 2 });
+    fireEvent.pointerUp(surface, { pointerId: 2 });
+    await act(async () => {});
+
+    ast = client.getNode(host)!.contentAst;
+    expect(ast).toHaveLength(2);
+    expect(storedLayout(client, host).shapes).toHaveLength(2);
+    expect(client.getNode(host)!.contentAst[0]).toEqual({ type: "text", text: "Class board" });
+  });
+
+  it("an ordinary node switches to Freeform from the switcher without gaining the whiteboard class, and remembers the mode per device", async () => {
+    const client = await seedClient();
+    const host = await client.createObject({ isEmbedded: false, name: "Plain page" });
+    const childId = await client.createObject({ parentId: host, contentAst: text("free child") });
+    const { container } = render(<NodeView client={client} nodeId={host} onOpenNode={() => {}} cornerMenu />);
+
+    expect(container.querySelector(".nt-wb")).toBeNull();
+    expect(container.querySelector(`[data-block-id="${childId}"]`)).not.toBeNull();
+
+    const bar = container.querySelector(".nt-node-topbar") as HTMLElement;
+    fireEvent.click(within(bar).getByRole("button", { name: "More views" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Freeform" }));
+
+    expect(container.querySelector(".nt-wb-fullscreen")).not.toBeNull();
+    expect(cardEl(container, childId)).not.toBeNull();
+    expect(container.querySelector(`[data-block-id="${childId}"]`)).toBeNull();
+    expect(client.getNode(host)!.classIds).not.toContain(SYSTEM_CLASS_UUIDS.whiteboard);
+    expect(readDeviceSetting(`viewMode.nodeBlocks.${host}`, null)).toBe("whiteboard");
+    // Entering Freeform alone authored no layout token (autoSlot positions).
+    expect(resolveTypes(client, host)).toEqual(["text"]);
+  });
+
+  it("a whiteboard-classed child block renders ONE collapsible live canvas in outline in place of bullet cards", async () => {
+    const client = await seedClient();
+    const host = await client.createObject({ isEmbedded: false, name: "Doc" });
+    const boardBlock = await client.createObject({
+      parentId: host,
+      isEmbedded: true,
+      contentAst: text("Sprint board"),
+      classIds: [SYSTEM_CLASS_UUIDS.whiteboard],
+    });
+    const cardId = await client.createObject({ parentId: boardBlock, contentAst: text("sticky note") });
+
+    const { container } = render(<PageView client={client} pageId={host} />);
+
+    expect(container.querySelectorAll(".nt-wb")).toHaveLength(1);
+    expect(container.querySelector(".nt-block-whiteboard .nt-wb-embedded")).not.toBeNull();
+    expect(container.querySelector(`.nt-block-whiteboard [data-card-id="${cardId}"]`)).not.toBeNull();
+    // The card is on the canvas, NOT repeated as an ordinary bullet row.
+    expect(container.querySelector(`.nt-block-children [data-block-id="${cardId}"]`)).toBeNull();
+
+    // Fold chevron hides and restores the canvas.
+    fireEvent.click(screen.getByRole("button", { name: "Collapse block" }));
+    expect(container.querySelector(".nt-wb")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Expand block" }));
+    expect(container.querySelector(".nt-wb-embedded")).not.toBeNull();
+
+    // Geometry write upserts the block's layout token without spawning a
+    // second inline canvas inside the block's text stream.
+    fireEvent.doubleClick(surfaceEl(container), { clientX: 120, clientY: 90 });
+    await act(async () => {});
+    expect(resolveTypes(client, boardBlock)).toEqual(["text", "whiteboard"]);
+    expect(client.getNode(boardBlock)!.contentAst[0]).toEqual({ type: "text", text: "Sprint board" });
+    expect(container.querySelectorAll(".nt-wb")).toHaveLength(1);
+    expect(client.getChildren(boardBlock).length).toBe(2);
+  });
+
+  it("a childless whiteboard-classed child block still has a chevron for its canvas", async () => {
+    const client = await seedClient();
+    const host = await client.createObject({ isEmbedded: false, name: "Doc" });
+    await client.createObject({
+      parentId: host,
+      isEmbedded: true,
+      classIds: [SYSTEM_CLASS_UUIDS.whiteboard],
+    });
+
+    const { container } = render(<PageView client={client} pageId={host} />);
+    expect(container.querySelector(".nt-wb-embedded")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse block" }));
+    expect(container.querySelector(".nt-wb-embedded")).toBeNull();
+  });
+
+  it("a focused whiteboard-classed block defaults to Freeform and its switcher Outline mode renders real outline bullets", async () => {
+    const client = await seedClient();
+    const host = await client.createObject({ isEmbedded: false, name: "Doc" });
+    const boardBlock = await client.createObject({
+      parentId: host,
+      isEmbedded: true,
+      classIds: [SYSTEM_CLASS_UUIDS.whiteboard],
+    });
+    const cardId = await client.createObject({ parentId: boardBlock, contentAst: text("focused card") });
+
+    const { container } = render(
+      <NodeView client={client} nodeId={boardBlock} onOpenNode={() => {}} cornerMenu />,
+    );
+    expect(container.querySelector(".nt-wb-fullscreen")).not.toBeNull();
+
+    fireEvent.click(
+      within(container.querySelector(".nt-node-topbar") as HTMLElement).getByRole("radio", {
+        name: "Outline",
+      }),
+    );
+    expect(container.querySelector(".nt-wb")).toBeNull();
+    expect(container.querySelector(`[data-block-id="${cardId}"]`)).not.toBeNull();
+  });
+
+  it("widget-suppressed flat outline lists keep ordinary rows without a live whiteboard canvas", async () => {
+    const client = await seedClient();
+    const host = await client.createObject({ isEmbedded: false, name: "Doc" });
+    const boardBlock = await client.createObject({
+      parentId: host,
+      isEmbedded: true,
+      classIds: [SYSTEM_CLASS_UUIDS.whiteboard],
+    });
+    const boardNode = client.getNode(boardBlock)!;
+    const { container } = render(
+      <NodeCollection viewMode="outline" client={client} items={[{ node: boardNode }]} />,
+    );
+
+    expect(container.querySelector(`.nt-block-content, [data-block-id="${boardBlock}"]`)).not.toBeNull();
+    expect(container.querySelector(".nt-block-whiteboard")).toBeNull();
+    expect(container.querySelector(".nt-wb")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Collapse block" })).toBeNull();
+  });
+});
+
+function resolveTypes(client: WorkspaceClient, nodeId: string): string[] {
+  return client.getNode(nodeId)!.contentAst.map((t) => (t as { type: string }).type);
+}

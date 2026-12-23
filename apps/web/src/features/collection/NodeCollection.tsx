@@ -220,7 +220,7 @@ export function NodeCollection({
   // (plain tree). A plain-tree `ghost` without `rootId` is a host bug —
   // warn once and render none.
   let ghostRootId: string | undefined;
-  if (props.ghost === true) {
+  if (props.ghost === true && entry.id !== "whiteboard") {
     if (props.parent !== undefined) ghostRootId = props.parent.id;
     else if (props.rootId !== undefined) ghostRootId = props.rootId;
     else if (!ghostWarnedRef.current) {
@@ -287,6 +287,7 @@ export function NodeCollection({
       </div>
     ) : viewProps.items.length === 0 &&
       entry.id !== "graph" &&
+      entry.id !== "whiteboard" &&
       props.emptyTitle !== undefined ? (
       <EmptyState
         title={props.emptyTitle}
@@ -295,6 +296,7 @@ export function NodeCollection({
       />
     ) : viewProps.items.length === 0 &&
       entry.id !== "graph" &&
+      entry.id !== "whiteboard" &&
       (hosted !== null || props.emptyText !== undefined) ? (
       <div className="nt-section-empty">{emptyLine}</div>
     ) : (

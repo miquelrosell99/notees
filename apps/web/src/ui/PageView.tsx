@@ -77,8 +77,8 @@
  * capped at the page's first body level (maxDepth 1 — outline only; other
  * view modes render uncapped), and NO section stack: the hover preview
  * (NodeHoverPreview) renders it, and the write machinery steps aside — no
- * banner/cover affordances, no properties list, no whiteboard
- * lazy-authoring, no block multi-selection. A trampoline, not a page.
+ * banner/cover affordances, no properties list, no block
+ * multi-selection. A trampoline, not a page.
  *
  * PageView also owns the OutlinerContext: the write surface, the per-render
  * outline position map (sibling/parent facts for Tab/Backspace), the focus
@@ -139,7 +139,7 @@ import { CommentsSection } from "../features/page-sections/CommentsSection.js";
 import { EmbedBoundary } from "./EmbedView.js";
 import { Icon } from "./Icon.js";
 import { BlockRow, useStableIdArray } from "./BlockRow.js";
-import { WhiteboardCanvas } from "./WhiteboardCanvas.js";
+import { resolveWhiteboardTokenIndex } from "./whiteboard-layout.js";
 import { OutlinerContext } from "./outliner-context.js";
 import { NodeCollection } from "../features/collection/index.js";
 import type { ViewMode } from "../features/collection/index.js";
@@ -157,10 +157,27 @@ import { MainContentFrame } from "./MainContentFrame.js";
 import { NodeTopbar, PageHeaderChrome } from "./PageChrome.js";
 
 /** The child-blocks modes, in switcher order: the outline/prose/cards triad
- *  plus the pivot (a page's child blocks pivot like any collection — the
- *  class bit alone is a dimension). Exported for the NodeView chrome,
- *  which hosts the switcher at the card's top-right. */
-export const BLOCKS_VIEW_MODES: ViewMode[] = ["outline", "prose", "cards", "pivot", "graph", "gantt", "calendar"];
+ *  plus the Freeform spatial canvas and the pivot (a page's child blocks
+ *  pivot like any collection — the class bit alone is a dimension).
+ *  Exported for the NodeView chrome, which hosts the switcher at the card's
+ *  top-right. */
+export const BLOCKS_VIEW_MODES: ViewMode[] = ["outline", "prose", "cards", "whiteboard", "pivot", "graph", "gantt", "calendar"];
+
+/**
+ * The default child-blocks view mode for a node: Freeform (`whiteboard`)
+ * for `whiteboard`-classed nodes and legacy token-bearing whiteboard hosts
+ * (no class yet), outline for every other node. An explicit stored device
+ * preference always wins over this default (`useViewModePreference`).
+ */
+export function defaultNodeBlocksMode(
+  client: { getNode(id: string): { classIds: readonly string[]; contentAst: readonly unknown[] } | undefined },
+  nodeId: string,
+): ViewMode {
+  const node = client.getNode(nodeId);
+  if (node === undefined) return "outline";
+  if (node.classIds.includes(SYSTEM_CLASS_UUIDS.whiteboard)) return "whiteboard";
+  return resolveWhiteboardTokenIndex(node.contentAst) >= 0 ? "whiteboard" : "outline";
+}
 
 /**
  * The preview surface's body cap: the page's FIRST body level only —
@@ -219,7 +236,7 @@ export function PageView({
    * no chromeRight/corner menu (NodeView guarantees), no global listeners,
    * a read-only body capped at the first body level, and no section stack.
    * The write machinery steps aside too: no banner/cover affordances, no
-   * properties list, no whiteboard lazy-authoring, no block
+   * properties list, no board auto-writes, no block
    * multi-selection — a trampoline, not an editor.
    */
   preview = false,
@@ -273,15 +290,16 @@ export function PageView({
   sectionsStartCollapsed?: boolean | undefined;
 }) {
   /**
-   * Child-blocks view mode (the outline/prose/cards triad): durable display
-   * state per page — device-local, never an op. Unset/stale
-   * values fall back to outline, the surface default. The main NodeView owns
+   * Child-blocks view mode (outline/prose/cards/Freeform/…): durable display
+   * state per node — device-local, never an op. Unset/stale values fall
+   * back to the class-aware default (`defaultNodeBlocksMode`: Freeform for
+   * whiteboard-classed nodes, outline otherwise). The main NodeView owns
    * the switcher (card top-right) and passes the mode down; standalone
    * renders keep the internal preference.
    */
   const [internalBlocksMode, setInternalBlocksMode] = useViewModePreference(
     `nodeBlocks.${pageId}`,
-    "outline",
+    defaultNodeBlocksMode(client, pageId),
     BLOCKS_VIEW_MODES,
   );
   const blocksMode = blocksModeProp ?? internalBlocksMode;
@@ -425,32 +443,14 @@ export function PageView({
   /** Month/year Created bounds (null on day pages and non-date nodes). */
   const createdPeriod = variant.createdPeriod ?? null;
 
-  // Fullscreen whiteboard (SCHEMA.md: a whiteboard page carries a
-  // `whiteboard` content token — the whiteboard CLASS, not any node kind,
-  // says so): the spatial canvas renders IN PLACE OF the outline tree — the
-  // children are the cards. The whiteboard CLASS is identity too: a node classed `whiteboard` whose content carries no token yet
-  // still opens in whiteboard mode — the token is authored lazily on open.
-  const whiteboardTokenIndex = page?.contentAst.findIndex(
-    (token) =>
-      typeof token === "object" && token !== null &&
-      (token as { type?: unknown }).type === "whiteboard",
-  ) ?? -1;
+  // Whiteboard chrome gating (cover/banner absence on dedicated whiteboard
+  // pages): class membership is identity; a legacy whiteboard token also
+  // marks a board page. The spatial canvas itself is just the `whiteboard`
+  // (Freeform) view mode of `blocksMode` — no bypass of the node viewer, and
+  // no lazy token write on open (`WhiteboardCanvas` upserts on first write).
+  const whiteboardTokenIndex = page !== undefined ? resolveWhiteboardTokenIndex(page.contentAst) : -1;
   const whiteboardClassed =
     page !== undefined && page.classIds.includes(SYSTEM_CLASS_UUIDS.whiteboard);
-  useEffect(() => {
-    if (
-      page === undefined ||
-      embedded ||
-      preview ||
-      whiteboardTokenIndex >= 0 ||
-      !whiteboardClassed
-    ) {
-      return;
-    }
-    void client.updateObject(page.id, {
-      contentAst: [...page.contentAst, { type: "whiteboard", layout: { cards: {}, shapes: [], strokes: [] } }],
-    });
-  }, [client, page, embedded, preview, whiteboardTokenIndex, whiteboardClassed]);
 
   /**
    * Alias property self-heal: the seeded multi-value `alias` text schema
@@ -476,7 +476,7 @@ export function PageView({
    * pre-tracking library and imports that bypassed the create form backfill
    * on open. The engine is idempotent (a converged node is a cheap no-op
    * read), so the per-render re-run costs nothing; embedded renders and the
-   * preview seam host no writes (the whiteboard lazy-authoring gating).
+   * preview seam host no writes (the preview write gating).
    */
   useEffect(() => {
     if (page === undefined || embedded || preview) return;
@@ -556,8 +556,9 @@ export function PageView({
    * over the open page's whole block tree; the search walks the subtree
    * DATA (findInPage.ts), so collapsed/hidden blocks are found like rendered
    * ones. Same surface gating as the find/replace chord: no stacked-surface
-   * listeners (embedded feeds, the preview seam), and no block tree on a
-   * whiteboard page. The honest-handoff rule: a mod+F keyed while focus sits
+   * listeners (embedded feeds, the preview seam), and off while the
+   * Freeform canvas mode is showing (no outline tree mounted). The
+   * honest-handoff rule: a mod+F keyed while focus sits
    * in an input/textarea/contentEditable that ISN'T the find bar's own is
    * left to the platform (the browser's native find, the editor's chords) —
    * this view only intercepts the chord it owns. While the bar is open the
@@ -566,7 +567,7 @@ export function PageView({
   const [findInPageOpen, setFindInPageOpen] = useState(false);
   const findInPageInputRef = useRef<HTMLInputElement>(null);
   const findInPageShortcuts =
-    (globalShortcuts ?? !preview) && !embedded && whiteboardTokenIndex < 0;
+    (globalShortcuts ?? !preview) && !embedded && blocksMode !== "whiteboard";
   useEffect(() => {
     if (!findInPageShortcuts) return;
     const handler = (e: KeyboardEvent) => {
@@ -658,27 +659,36 @@ export function PageView({
   const ghostVisible = !embedded && !preview;
 
   /**
-   * The page body: the whiteboard canvas, or the editable block tree + the
-   * aggregation/system sections (all inside the same workspace drag zone).
+   * The page body: the Freeform canvas or the editable block tree per
+   * `blocksMode`, plus the aggregation/system sections (block bodies ride
+   * the workspace drag zone).
    * In the panelled main layout this rides the content column between the
    * two panel columns (context left, properties right); compact layouts
    * render it full-width.
    */
   const bodyContent = (
     <>
-      {whiteboardTokenIndex >= 0 || (whiteboardClassed && !embedded) ? (
-        whiteboardTokenIndex >= 0 ? (
-          <>
-            <WhiteboardCanvas client={client} hostId={pageId} tokenIndex={whiteboardTokenIndex} />
-            {!preview && !focusMode && (
-              <div className="nt-page-section-stack">{variantSystemSections}</div>
-            )}
-          </>
-        ) : (
-          // Classed whiteboard without the token yet: the open effect is
-          // authoring it — one bare frame, then the canvas mounts.
-          <div className="nt-whiteboard-boot" aria-label="Opening whiteboard…" />
-        )
+      {blocksMode === "whiteboard" ? (
+        <>
+          {/* The Freeform spatial canvas is one view mode of the node's
+              children collection — same unified viewer, same sections
+              below, and no outliner selection/SortableContext wrapper
+              around it (the canvas owns its own marquee/drag gestures).
+              whiteboardEmbedded gives embedded feeds and previews the
+              capped scroll-priority canvas. */}
+          <NodeCollection
+            viewMode={blocksMode}
+            client={client}
+            rootId={pageId}
+            editable={!preview}
+            whiteboardEmbedded={embedded || preview}
+            onNodeClick={(id) => onOpenPage?.(id)}
+            onNodeShiftClick={(id) => onOpenInSidebar?.(id)}
+          />
+          {!preview && !focusMode && (
+            <div className="nt-page-section-stack">{variantSystemSections}</div>
+          )}
+        </>
       ) : (
         <>
           <EmbedBoundary rootId={pageId}>
@@ -843,14 +853,12 @@ export function PageView({
    * corner.
    */
   /**
-   * The fullscreen whiteboard surface: the MAIN surface's whiteboard page
-   * renders the canvas as the card's SOLE content — the page chrome (the
-   * panelled columns, the nodeview top bar, the header, the footer) steps
-   * aside entirely and the canvas fills the card edge to edge. Embedded
-   * feed entries and the preview seam keep the in-flow canvas (the capped
-   * branch in bodyContent below).
+   * The Freeform surface modifier on the MAIN node viewer: keeps the
+   * unified chrome (nodeview top bar + view switcher, header, panels) so a
+   * whiteboard node can switch to any other mode, while widening the body
+   * measure and sizing the canvas generously (PanelLayout.css).
    */
-  const fullscreenWhiteboard = whiteboardTokenIndex >= 0 && !embedded && !preview;
+  const freeformSurface = blocksMode === "whiteboard" && !embedded && !preview;
 
   /**
    * The Table-of-content entry jump: scroll the main
@@ -916,9 +924,7 @@ export function PageView({
       </>
     ) : undefined;
 
-  const pageChrome = fullscreenWhiteboard ? (
-    <WhiteboardCanvas client={client} hostId={pageId} tokenIndex={whiteboardTokenIndex} />
-  ) : (
+  const pageChrome = (
     <>
       {panelled ? (
         <>
@@ -1050,11 +1056,8 @@ export function PageView({
           className={
             [
               "nt-page",
-              fullscreenWhiteboard
-                ? "nt-page--whiteboard"
-                : panelled
-                  ? "nt-page--panelled"
-                  : "",
+              panelled ? "nt-page--panelled" : "",
+              freeformSurface ? "nt-page--freeform" : "",
               variant.variant === "class" ? "nt-class" : "",
             ].filter(Boolean).join(" ")
           }

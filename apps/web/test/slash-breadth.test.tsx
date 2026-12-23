@@ -154,6 +154,36 @@ describe("slash /query", () => {
   });
 });
 
+describe("slash /whiteboard", () => {
+  it("creates an embedded whiteboard-classed sibling block after the current block with its canvas live in outline", async () => {
+    const { client, pageId, blockId, container } = await setupPageWithBlock();
+    const editor = clickIntoBlock(container);
+    typeSlashCommand(editor, "whiteboard", "Ideas");
+    expect(slashPopup()).not.toBeNull();
+
+    fireEvent.keyDown(editor, { key: "Enter" });
+
+    let boardId: string | undefined;
+    await waitFor(() => {
+      const siblings = client.getChildren(pageId);
+      const index = siblings.findIndex((n) => n.id === blockId);
+      const board = siblings[index + 1];
+      expect(board).toBeDefined();
+      expect(board!.classIds).toContain(SYSTEM_CLASS_UUIDS.whiteboard);
+      expect(board!.isEmbedded).toBe(true);
+      expect(board!.contentAst).toEqual([{ type: "text", text: "Ideas" }]);
+      boardId = board!.id;
+      // The trigger text was stripped from the source block.
+      const sourceText = client.getNode(blockId)!.contentAst.map((t) => (t as { text?: string }).text ?? "").join("");
+      expect(sourceText).not.toContain("/whiteboard");
+    });
+    await waitFor(() => {
+      expect(container.querySelector(".nt-block-whiteboard .nt-wb-embedded")).not.toBeNull();
+    });
+    expect(boardId).toBeDefined();
+  });
+});
+
 describe("slash /date", () => {
   it("links a typed date, creating the daily page on demand", async () => {
     const { client, blockId, container } = await setupPageWithBlock();

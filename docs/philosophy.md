@@ -73,13 +73,13 @@ What this buys you:
 
 ## What-it-is lives in class; data lives in tokens
 
-The whiteboard is the worked example. A whiteboard is not a new node kind, a flag, or a special table. A whiteboard is **a node classed `whiteboard`** — the what-it-is axis — whose geometry lives in a `whiteboard` content token: shapes, strokes, connectors, and per-card `x, y, w, h` keyed by node id.
+The whiteboard is the worked example. A whiteboard is not a new node kind, a flag, or a special table. A whiteboard is **a node classed `whiteboard`** — the what-it-is axis — with its layout geometry carried in a `whiteboard` content token: shapes, strokes, connectors, and per-card `x, y, w, h` keyed by node id. Spatial layout is also a **view mode** (**Freeform**) in any node's view switcher: viewing an ordinary node in Freeform is device-local presentation state, not an identity change, and the geometry token is only authored once geometry actually changes.
 
 The cards on a whiteboard are its **child blocks**. Full content grammar, backlinks, search indexing, focused view, classing — everything a block gets, a card gets, because it *is* a block. The tree holds content; the token holds geometry. Dragging a card updates the layout token (debounced, coalesced — no per-mousemove op spam); the content never moves.
 
 The design rule that falls out, stated once and general: **semantic text lives in cards, not shape labels.** A shape label is chrome; text that matters to the graph gets a card. And the enforcement is — per the design law — a lint suggestion, never a prohibition.
 
-The same shape shows up everywhere: what something *is* is always class; the specialized data that kind carries lives in content tokens or assertion rows. Class↔token divergence (a node with whiteboard geometry but no whiteboard class) is a lint suggestion, not an error state.
+The same shape shows up everywhere: what something *is* is always class; the specialized data that kind carries lives in content tokens or assertion rows. Class↔token divergence (a node carrying whiteboard geometry without the whiteboard class, or a `whiteboard`-classed node before its first geometry write) is a lint suggestion or a transient normal state, never an error.
 
 ## Identity is UUID; names are projections
 

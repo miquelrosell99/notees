@@ -5,9 +5,10 @@
  * with the children nested under it (the zoom grammar — parent row, rail,
  * indented children); prose renders it as an editable top-level header
  * (the title-variant row — title-is-content: the block's own text IS the
- * header), the children flattened below by the prose transform. Cards and
- * table have no defined parent display yet — the view wears outline for
- * them until the mode decides.
+ * header), the children flattened below by the prose transform. The
+ * Freeform (`whiteboard`) mode renders the spatial canvas of the focused
+ * block's children under a title line. Cards and table have no defined
+ * parent display yet — the view wears outline for them until the mode decides.
  *
  * A bare call since: the collection's BODY MODE (`rootId`) +
  * the self-hosted bundle carry everything — the outliner context (rooted
@@ -77,8 +78,10 @@ export function FocusedBlockView({
   onOpenInSidebar?: ((nodeId: string) => void) | undefined;
 }) {
   // Cards/table have no defined parent display yet — the focused view wears
-  // outline for them until the mode decides.
-  const effectiveMode: ViewMode = viewMode === "prose" ? "prose" : "outline";
+  // outline for them until the mode decides. Freeform (`whiteboard`) has a
+  // direct parent display: the spatial canvas of the focused block's cards.
+  const effectiveMode: ViewMode =
+    viewMode === "prose" || viewMode === "whiteboard" ? viewMode : "outline";
   return (
     <div
       className={

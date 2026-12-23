@@ -72,30 +72,17 @@
   padding: 0;
 }
 
-/* The fullscreen whiteboard surface: the canvas is the card's sole
-   content. The page chrome (the panelled columns, the nodeview top bar,
-   the header, the footer) steps aside; the page padding goes and the
-   canvas frame loses its own border/radius and margin — the card frame
-   itself stays (it IS the main content container) and clips the canvas
-   at its corners. */
-.nt-page--whiteboard {
+/* The Freeform whiteboard view mode on the main node viewer: the unified
+   chrome (top bar with the view switcher, header, side panels) stays, and
+   the middle content column widens off the prose measure cap so the
+   spatial canvas gets room to lay out cards and shapes. */
+.nt-page--freeform .nt-nodeview-body {
   max-width: none;
-  height: 100%;
-  padding: 0;
 }
 
-.nt-page-card > .nt-node-view:has(.nt-page--whiteboard) {
-  max-width: none;
-  height: 100%;
-}
-
-.nt-page--whiteboard > .nt-wb.nt-wb-fullscreen {
-  flex: 1;
-  min-height: 0;
-  height: auto;
-  margin: 0;
-  border: 0;
-  border-radius: 0;
+.nt-page--freeform .nt-wb.nt-wb-fullscreen {
+  height: 68vh;
+  margin-bottom: var(--spacing-4);
 }
 
 /* The raised-card panel's card element and the context column's moved to

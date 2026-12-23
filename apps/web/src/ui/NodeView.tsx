@@ -43,7 +43,7 @@ import type { ReactNode } from "react";
 import type { WorkerClient } from "@/core/worker-client.js";
 import type { ClientNode, WorkspaceClient } from "@/core/workspace-client/index.js";
 
-import { PageView, BLOCKS_VIEW_MODES } from "./PageView.js";
+import { PageView, BLOCKS_VIEW_MODES, defaultNodeBlocksMode } from "./PageView.js";
 import { FocusedBlockView } from "./FocusedBlockView.js";
 import { NodeMenuButton, type ShareTarget } from "../features/node-menu/NodeMenuButton.js";
 import { rendersAsInlineBlockOf } from "./renderStateLabel.js";
@@ -61,11 +61,13 @@ import { MainContentFrame } from "./MainContentFrame.js";
 import { NodeTopbar } from "./PageChrome.js";
 
 /**
- * The focused view's switcher modes: the collection coerces every other
- * mode to outline until cards/table decide a parent display, so the bar
- * offers the honest pair only.
+ * The focused view's switcher modes: outline, prose, and the Freeform
+ * spatial canvas (which has a defined parent display — the spatial view of
+ * the focused block's children). The collection coerces every other mode
+ * to outline until cards/table decide a parent display, so the bar never
+ * offers modes it would render as something else.
  */
-const FOCUSED_BLOCKS_MODES: ViewMode[] = ["outline", "prose"];
+const FOCUSED_BLOCKS_MODES: ViewMode[] = ["outline", "prose", "whiteboard"];
 
 export function NodeView({
   client,
@@ -167,10 +169,13 @@ export function NodeView({
    * device preference PageView falls back to, so the choice survives the
    * move.
    */
+  const initialNode = client.getNode(nodeId);
+  const initialInlineBlock = initialNode !== undefined && rendersAsInlineBlockOf(client, initialNode);
+  const blocksModeModes = initialInlineBlock ? FOCUSED_BLOCKS_MODES : BLOCKS_VIEW_MODES;
   const [blocksMode, setBlocksMode] = useViewModePreference(
     `nodeBlocks.${nodeId}`,
-    "outline",
-    BLOCKS_VIEW_MODES,
+    defaultNodeBlocksMode(client, nodeId),
+    blocksModeModes,
   );
   /**
    * The panelled focused view wears the SAME global panel + focus-mode
@@ -203,7 +208,7 @@ export function NodeView({
     (pageView || inlineBlock) && cornerMenu && !preview ? (
       <div className="nt-node-view__modes" role="group" aria-label="Blocks view">
         <ViewToolbar
-          modes={inlineBlock ? FOCUSED_BLOCKS_MODES : BLOCKS_VIEW_MODES}
+          modes={blocksModeModes}
           value={blocksMode}
           onChange={(mode) => setBlocksMode(mode as ViewMode)}
         />

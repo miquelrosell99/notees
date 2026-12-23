@@ -178,12 +178,34 @@ export function serializeWhiteboardLayout(layout: WhiteboardLayout): Record<stri
   };
 }
 
+function isWhiteboardToken(value: unknown): boolean {
+  return isRecord(value) && value.type === "whiteboard";
+}
+
+/**
+ * Resolve which `whiteboard` token in the host's content AST holds the
+ * layout: `preferredIndex` when it points at a whiteboard token, else the
+ * first whiteboard token in the stream, or -1 when the host has none yet.
+ */
+export function resolveWhiteboardTokenIndex(
+  contentAst: readonly unknown[],
+  preferredIndex?: number,
+): number {
+  if (preferredIndex !== undefined && isWhiteboardToken(contentAst[preferredIndex])) {
+    return preferredIndex;
+  }
+  return contentAst.findIndex(isWhiteboardToken);
+}
+
 /**
  * Read the parsed layout of the whiteboard token at `tokenIndex` in a host
  * node's content AST; the empty layout when the token/index is missing.
  */
-export function layoutFromContentAst(contentAst: readonly unknown[], tokenIndex: number): WhiteboardLayout {
-  const token = contentAst[tokenIndex];
+export function layoutFromContentAst(
+  contentAst: readonly unknown[],
+  tokenIndex: number | undefined,
+): WhiteboardLayout {
+  const token = tokenIndex === undefined ? undefined : contentAst[tokenIndex];
   if (!isRecord(token) || token.type !== "whiteboard") return { ...EMPTY_LAYOUT, cards: {} };
   return parseWhiteboardLayout(token.layout);
 }
@@ -208,4 +230,27 @@ export function withWhiteboardLayout(
     token.layout = serializeWhiteboardLayout(layout);
   }
   return next;
+}
+
+/**
+ * Return a copy of `contentAst` carrying `layout` on the host's whiteboard
+ * token (resolved via `resolveWhiteboardTokenIndex` on the CURRENT AST), or
+ * with a fresh `{ type: "whiteboard", layout }` token appended when the host
+ * carries none yet. This is what lets Freeform view mode and classed child
+ * whiteboards run without an upfront token write: entering the view authors
+ * nothing; the first geometry change appends or updates the one token.
+ */
+export function upsertWhiteboardLayout(
+  contentAst: readonly unknown[],
+  layout: WhiteboardLayout,
+  preferredIndex?: number,
+): unknown[] {
+  const index = resolveWhiteboardTokenIndex(contentAst, preferredIndex);
+  if (index >= 0) return withWhiteboardLayout(contentAst, index, layout);
+  return [
+    ...contentAst.map((token) =>
+      isRecord(token) ? ({ ...token } as Record<string, unknown>) : token,
+    ),
+    { type: "whiteboard", layout: serializeWhiteboardLayout(layout) },
+  ];
 }

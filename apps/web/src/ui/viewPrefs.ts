@@ -4,7 +4,7 @@
  * INTO device settings — never the op log; device state is never an op).
  *
  * Three surfaces persist, each keyed honestly:
- *   - a page's child-blocks triad      → `viewMode.nodeBlocks.<pageId>`
+ *   - a node's child-blocks mode       → `viewMode.nodeBlocks.<pageId>`
  *   - a hub's collection mode          → `viewMode.hub.<hubKey>`
  *   - a class's classed-nodes mode     → `viewMode.classMembers.<classId>`
  *   - the card cover layout (one       → `cards.coverLayout` (one global

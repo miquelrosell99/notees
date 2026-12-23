@@ -660,7 +660,25 @@ export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, 
   // widget-suppressed projections render no section, so no chevron either).
   const isQuery =
     !focusMode && !suppressWidgets && node.classIds.includes(SYSTEM_CLASS_UUIDS.query);
-  const collapsible = children.length > 0 || isQuery;
+  // The whiteboard class marks an embedded spatial board on a CHILD block
+  // (the query/table class precedent — class = what-it-is): the block's
+  // children are its cards and render on one live embedded canvas in place
+  // of the bullet list (no token required up front; geometry upserts on
+  // first write). Fold hides it, so a childless classed board still earns
+  // its chevron. Flat widget-suppressed lists, read-only rows, title rows,
+  // table cells, and the focused block's own root row (rootEnterNests —
+  // switching a focused whiteboard block to Outline must outline its cards)
+  // keep their ordinary projection. Same boolean gates the chevron and
+  // the render so the fold never lies.
+  const showWhiteboardSurface =
+    !isTitle &&
+    !tableRow &&
+    !rootEnterNests &&
+    !focusMode &&
+    !suppressWidgets &&
+    !readOnly &&
+    node.classIds.includes(SYSTEM_CLASS_UUIDS.whiteboard);
+  const collapsible = children.length > 0 || isQuery || showWhiteboardSurface;
 
   // Table-row projection: the root is the subgrid row; only the cell blocks
   // render, each through the ordinary BlockRow path (a cell IS a block — the
@@ -905,15 +923,17 @@ export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, 
         ))
       }
       renderWhiteboard={
-        suppressWidget ??
-        widget((_token: unknown, index: number) => (
-          <WhiteboardCanvas
-            client={outlinerClient}
-            hostId={node.id}
-            tokenIndex={index}
-            embedded
-          />
-        ))
+        showWhiteboardSurface
+          ? () => null
+          : suppressWidget ??
+            widget((_token: unknown, index: number) => (
+              <WhiteboardCanvas
+                client={outlinerClient}
+                hostId={node.id}
+                tokenIndex={index}
+                embedded
+              />
+            ))
       }
       renderAsset={
         suppressWidget ??
@@ -1440,6 +1460,12 @@ export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, 
             </div>
           )}
         </>
+      ) : showWhiteboardSurface ? (
+        <div className="nt-block-whiteboard">
+          {!isCollapsed && (
+            <WhiteboardCanvas client={outlinerClient} hostId={node.id} embedded />
+          )}
+        </div>
       ) : (
       <>
         {(children.length > 0 || trailingGhost !== undefined) && !isCollapsed && (

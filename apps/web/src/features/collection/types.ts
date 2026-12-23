@@ -59,8 +59,8 @@ export interface HostedViewsConfig {
   onSelectTab?: ((tab: string) => void) | undefined;
 }
 
-/** The collection view modes (graph = the workspace/scoped map; pivot = the 2D group-by grid; gantt = the time-axis bars; calendar = the month grid). */
-export type ViewMode = "outline" | "prose" | "cards" | "table" | "graph" | "pivot" | "gantt" | "calendar";
+/** The collection view modes (graph = the workspace/scoped map; whiteboard = the Freeform spatial canvas of the host's child cards; pivot = the 2D group-by grid; gantt = the time-axis bars; calendar = the month grid). */
+export type ViewMode = "outline" | "prose" | "cards" | "table" | "graph" | "whiteboard" | "pivot" | "gantt" | "calendar";
 
 export type SortDirection = "asc" | "desc";
 
@@ -315,6 +315,13 @@ export interface NodeCollectionProps {
    * collection wears.
    */
   condensed?: boolean | undefined;
+  /**
+   * Freeform (`whiteboard`) view only: mount the bounded scroll-priority
+   * mini-canvas (`WhiteboardCanvas` `embedded=true`) instead of the full
+   * pan/zoom canvas. Embedded feeds and preview surfaces pass true; main
+   * node surfaces leave it false/absent.
+   */
+  whiteboardEmbedded?: boolean | undefined;
   /** Depth cap for recursive tree rendering (the outline surface; cards and
    *  table ignore it — cards always resolve children, table never shows them). */
   maxDepth?: number | undefined;

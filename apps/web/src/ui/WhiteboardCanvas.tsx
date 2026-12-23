@@ -8,14 +8,15 @@
  * strokes.
  *
  * Two mount modes, one component:
- * - fullscreen (embedded=false): the page IS the whiteboard (PageView renders
- *   this in place of the outline tree). Wheel zooms (cursor-anchored), the
- *   minimap and the zoom cluster navigate, middle-drag pans.
- * - embedded (embedded=true): the whiteboard is a block child of another
- *   block's content (BlockRow injects this via InlineTokens' renderWhiteboard
- *   callback; DeckView rides the same contract). Height is capped (scroll
- *   priority for the surrounding page: pan and wheel-zoom stay disabled; the
- *   full toolset still works).
+ * - fullscreen (embedded=false): the Freeform view of a node's children on a
+ *   main node surface (registered whiteboard view in `BLOCKS_VIEW_MODES`).
+ *   Wheel zooms (cursor-anchored), the minimap and the zoom cluster navigate,
+ *   middle-drag pans.
+ * - embedded (embedded=true): a whiteboard block child of another node in a
+ *   page body (BlockRow renders it for `whiteboard`-classed blocks or inline
+ *   `whiteboard` tokens; DeckView rides the same contract) or an embedded
+ *   feed/preview entry. Height is capped (scroll priority for the surrounding
+ *   page: pan and wheel-zoom stay disabled; the full toolset still works).
  *
  * Toolset: select/move (background drag box-selects,
  * with marquee live highlight), card, sticky note (a colored child block —
@@ -39,11 +40,12 @@
  * Writes: every gesture (card drag end, stroke end, shape add, placement,
  * nudge, align/distribute, color/size apply, card create/delete) produces
  * exactly ONE `object.update` of the host's content AST with the token's
- * layout replaced — drags mutate local view state per pointermove and
- * coalesce to a single op at gesture end, no per-mousemove op spam
- * (SCHEMA.md). Card color writes ride the node's own `color` field. The
- * write re-reads the host's current AST so it never clobbers interleaved
- * content edits.
+ * layout upserted (the token is appended on the first write when the host
+ * has none yet — merely opening Freeform view authors nothing). Drags
+ * mutate local view state per pointermove and coalesce to a single op at
+ * gesture end, no per-mousemove op spam (SCHEMA.md). Card color writes ride
+ * the node's own `color` field. The write re-reads the host's current AST
+ * so it never clobbers interleaved content edits.
  *
  * Card text editing: click a card body to swap the read-only InlineTokens
  * projection for a slim contentEditable that saves through the same
@@ -98,7 +100,8 @@ import { PRESET_COLOR_ENTRIES, cssColorFor } from "../components/ui/kit/colorPre
 import {
   layoutFromContentAst,
   parseWhiteboardLayout,
-  withWhiteboardLayout,
+  resolveWhiteboardTokenIndex,
+  upsertWhiteboardLayout,
   type CardGeometry,
   type WhiteboardLayout,
 } from "./whiteboard-layout.js";
@@ -131,6 +134,8 @@ export {
   serializeWhiteboardLayout,
   layoutFromContentAst,
   withWhiteboardLayout,
+  resolveWhiteboardTokenIndex,
+  upsertWhiteboardLayout,
 } from "./whiteboard-layout.js";
 export type { CardGeometry, WhiteboardLayout, WhiteboardShape, WhiteboardStroke } from "./whiteboard-layout.js";
 export type { WhiteboardTool } from "./whiteboard/tools.js";
@@ -155,6 +160,9 @@ export interface WhiteboardClient {
 
 /** Default cap for the embedded mini-canvas (scroll priority for the page). */
 export const EMBEDDED_HEIGHT_PX = 320;
+
+/** Sync-key sentinel for a host whose content AST carries no whiteboard token yet. */
+const ABSENT_TOKEN_LAYOUT = "__no_whiteboard_token__";
 
 /** New-card size, world units. */
 export const CARD_DEFAULT_W = 240;
@@ -352,10 +360,15 @@ export function WhiteboardCanvas({
   height = EMBEDDED_HEIGHT_PX,
 }: {
   client: WhiteboardClient;
-  /** The node whose content AST carries the whiteboard token. */
+  /** The host node whose children are the cards. */
   hostId: string;
-  /** Index of the whiteboard token in the host's content AST. */
-  tokenIndex: number;
+  /**
+   * Preferred whiteboard token index in the host's content AST. Optional:
+   * omitted (or stale) it resolves the first `whiteboard` token, and a host
+   * with no token yet renders an empty layout until the first geometry
+   * write upserts the token.
+   */
+  tokenIndex?: number;
   /** Embedded mini-canvas (block child): capped height, no pan/zoom. */
   embedded?: boolean;
   /** Embedded height cap in px (ignored fullscreen). */
@@ -371,7 +384,11 @@ export function WhiteboardCanvas({
 
   const [view, setView] = useState<WhiteboardLayout>(() => {
     const host = client.getNode(hostId);
-    return host ? layoutFromContentAst(host.contentAst, tokenIndex) : { cards: {}, shapes: [], strokes: [] };
+    if (!host) return { cards: {}, shapes: [], strokes: [] };
+    return layoutFromContentAst(
+      host.contentAst,
+      resolveWhiteboardTokenIndex(host.contentAst, tokenIndex),
+    );
   });
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -390,29 +407,45 @@ export function WhiteboardCanvas({
   const [labelEdit, setLabelEdit] = useState<{ id: string; text: string } | null>(null);
 
   const host = client.getNode(hostId);
+  const resolvedTokenIndex =
+    host !== undefined ? resolveWhiteboardTokenIndex(host.contentAst, tokenIndex) : -1;
   // The token's raw layout field, keyed by its JSON identity: the sync effect
   // below must re-run only when the STORED layout actually changes (every
   // render re-parses content into fresh objects, so identity deps would loop).
+  // A token-less host keys on ABSENT_TOKEN_LAYOUT so losing an existing token
+  // also re-projects (back to the empty layout once no write is pending).
   const storedLayoutJson = (() => {
     if (host === undefined) return null;
-    const token = host.contentAst[tokenIndex];
-    if (typeof token !== "object" || token === null) return null;
+    if (resolvedTokenIndex < 0) return ABSENT_TOKEN_LAYOUT;
+    const token = host.contentAst[resolvedTokenIndex];
+    if (typeof token !== "object" || token === null) return ABSENT_TOKEN_LAYOUT;
     const raw = (token as { layout?: unknown }).layout;
     return JSON.stringify(raw ?? null);
   })();
 
-  // Remote/other-source layout changes re-project unless a local gesture is
-  // in flight (its commit lands at gesture end, one op). The equality guard
-  // returns the previous state object when nothing changed, so the effect
-  // never re-renders in a loop.
+  // Remote/other-source layout changes re-project unless a local gesture or
+  // write is in flight (its commit lands at gesture end, one op). The
+  // equality guard returns the previous state object when nothing changed,
+  // so the effect never re-renders in a loop.
   useEffect(() => {
     if (storedLayoutJson === null || dragRef.current !== null) return;
+    if (storedLayoutJson === ABSENT_TOKEN_LAYOUT) {
+      if (pendingWriteRef.current === null) {
+        setView((prev) =>
+          prev.cards && Object.keys(prev.cards).length === 0 && prev.shapes.length === 0 && prev.strokes.length === 0
+            ? prev
+            : { cards: {}, shapes: [], strokes: [] },
+        );
+      }
+      return;
+    }
     const parsed = parseWhiteboardLayout(JSON.parse(storedLayoutJson));
-    setView((prev) => (JSON.stringify(prev) === storedLayoutJson ? prev : parsed));
+    setView((prev) => (JSON.stringify(prev) === JSON.stringify(parsed) ? prev : parsed));
   }, [storedLayoutJson]);
 
   /**
-   * One coalesced write: replace the token's layout in the host's CURRENT AST.
+   * One coalesced write: upsert the layout token in the host's CURRENT AST
+   * (append on first write for a token-less host, replace in place after).
    * While a previous canvas write is still applying (rapid successive
    * gestures — arrow-key nudges, quick recolors), the next write extends THAT
    * write's AST instead of re-reading the host, whose projection still lags:
@@ -430,7 +463,7 @@ export function WhiteboardCanvas({
       const inFlight = pendingWriteRef.current;
       const base = inFlight !== null ? inFlight.base : (client.getNode(hostId)?.contentAst ?? null);
       if (base === null) return;
-      const next = withWhiteboardLayout(base, tokenIndex, layout) as unknown as unknown[];
+      const next = upsertWhiteboardLayout(base, layout, tokenIndex);
       const promise = client
         .updateObject(hostId, { contentAst: next as ContentAst })
         .then(() => {
@@ -1294,7 +1327,7 @@ export function WhiteboardCanvas({
     : [];
   const renderedCardIds = cards.map((card) => card.id);
 
-  if (host === undefined || storedLayoutJson === null) {
+  if (host === undefined) {
     return <div className="nt-wb-missing">Whiteboard unavailable.</div>;
   }
 

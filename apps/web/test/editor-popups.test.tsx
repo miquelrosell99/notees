@@ -89,7 +89,7 @@ describe("slash trigger popup", () => {
     typeWithCaret(editor, "/");
     expect(slashPopup()).not.toBeNull();
     // All slash commands (the breadth rows post-lockstep + /property, the
-    // S1 creation-modal entry), Text first.
+    // S1 creation-modal entry + /whiteboard), Text first.
     const options = within(slashPopup()!).getAllByRole("option");
     expect(options.map((o) => o.textContent)).toEqual([
       "TextPlain text block",
@@ -101,6 +101,7 @@ describe("slash trigger popup", () => {
       "DateLink to a daily page (e.g. /date feb 14)",
       "TemplateCreate from a template at the caret",
       "TableInsert a table — cells are blocks (e.g. /table 5)",
+      "WhiteboardInsert an embedded whiteboard block — cards are blocks",
       "CodeConvert block to a code block (e.g. /code python)",
       "DividerInsert a horizontal rule",
       "PropertyAdd property to this block (e.g. /property year)",

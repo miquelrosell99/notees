@@ -8,6 +8,7 @@ import "./ProseView.js";
 import "./CardsView.js";
 import "./BoardView.js";
 import "./TableView.js";
+import "./WhiteboardView.js";
 import "./graph/GraphView.js";
 import "./pivot/PivotView.js";
 import "./gantt/GanttView.js";
