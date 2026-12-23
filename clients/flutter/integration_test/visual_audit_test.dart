@@ -679,6 +679,7 @@ Future<void> main() async {
     if (env['NOTEES_AUDIT_SOURCES_ONLY'] != '1' &&
         env['NOTEES_AUDIT_OCCURRENCE_ONLY'] != '1' &&
         env['NOTEES_AUDIT_ADVANCED_ONLY'] != '1' &&
+        env['NOTEES_AUDIT_REFERENCES_ONLY'] != '1' &&
         env['NOTEES_AUDIT_PRESENCE_ONLY'] != '1' &&
         env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] != '1' &&
         env['NOTEES_AUDIT_LIVE_ONLY'] != '1' &&
@@ -859,6 +860,7 @@ Future<void> main() async {
     if (env['NOTEES_AUDIT_SOURCES_ONLY'] != '1' &&
         env['NOTEES_AUDIT_OCCURRENCE_ONLY'] != '1' &&
         env['NOTEES_AUDIT_ADVANCED_ONLY'] != '1' &&
+        env['NOTEES_AUDIT_REFERENCES_ONLY'] != '1' &&
         env['NOTEES_AUDIT_PRESENCE_ONLY'] != '1' &&
         env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] != '1' &&
         env['NOTEES_AUDIT_LIVE_ONLY'] != '1' &&
@@ -1054,6 +1056,7 @@ Future<void> main() async {
       if (serverMode ||
           env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_ADVANCED_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_REFERENCES_ONLY'] == '1' ||
           env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1' ||
           env['NOTEES_AUDIT_LIVE_ONLY'] == '1' ||
@@ -1922,6 +1925,7 @@ Future<void> main() async {
       if (serverMode ||
           env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_ADVANCED_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_REFERENCES_ONLY'] == '1' ||
           env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1' ||
           env['NOTEES_AUDIT_LIVE_ONLY'] == '1' ||
@@ -3446,6 +3450,7 @@ Future<void> main() async {
       if (serverMode ||
           env['NOTEES_AUDIT_OCCURRENCE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_ADVANCED_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_REFERENCES_ONLY'] == '1' ||
           env['NOTEES_AUDIT_PRESENCE_ONLY'] == '1' ||
           env['NOTEES_AUDIT_CONFIDENTIAL_ONLY'] == '1' ||
           env['NOTEES_AUDIT_LIVE_ONLY'] == '1' ||
@@ -3604,7 +3609,11 @@ Future<void> main() async {
     });
 
     await step('occurrence deletion scopes', () async {
-      if (serverMode || env['NOTEES_AUDIT_ADVANCED_ONLY'] == '1') return;
+      if (serverMode ||
+          env['NOTEES_AUDIT_ADVANCED_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_REFERENCES_ONLY'] == '1') {
+        return;
+      }
       final repo = NodeRepository(
         dio: auth.dio!,
         syncService: auth.syncService,
@@ -3711,7 +3720,11 @@ Future<void> main() async {
     });
 
     await step('occurrence move scopes', () async {
-      if (serverMode || env['NOTEES_AUDIT_ADVANCED_ONLY'] == '1') return;
+      if (serverMode ||
+          env['NOTEES_AUDIT_ADVANCED_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_REFERENCES_ONLY'] == '1') {
+        return;
+      }
       final repo = NodeRepository(
         dio: auth.dio!,
         syncService: auth.syncService,
@@ -3855,7 +3868,11 @@ Future<void> main() async {
     });
 
     await step('agenda occurrences', () async {
-      if (serverMode || env['NOTEES_AUDIT_ADVANCED_ONLY'] == '1') return;
+      if (serverMode ||
+          env['NOTEES_AUDIT_ADVANCED_ONLY'] == '1' ||
+          env['NOTEES_AUDIT_REFERENCES_ONLY'] == '1') {
+        return;
+      }
       final repo = NodeRepository(
         dio: auth.dio!,
         syncService: auth.syncService,
@@ -3936,6 +3953,132 @@ Future<void> main() async {
         stepFailed,
         isFalse,
         reason: 'the recurrence walk must complete every step',
+      );
+      return;
+    }
+
+    await step('page reference sections', () async {
+      if (serverMode) return;
+      final target = Uuid7.generate();
+      final sourcePage = Uuid7.generate();
+      final linkedBlock = Uuid7.generate();
+      final unlinkedBlock = Uuid7.generate();
+      final ignoredBlock = Uuid7.generate();
+      Future<void> create(
+        String id,
+        String title, {
+        String? parentId,
+        List<Map<String, dynamic>>? contentAst,
+      }) async {
+        await auth.syncService!.emitLocal(
+          opType: 'object.create',
+          payload: OperationPayloads.objectCreate(
+            objectId: id,
+            parentId: parentId,
+            isEmbedded: parentId != null,
+            name: title,
+            contentAst: contentAst,
+          ),
+          affectedNodeIds: [id],
+        );
+      }
+
+      await create(target, 'Reference target probe');
+      await create(sourcePage, 'Reference source page');
+      await create(
+        linkedBlock,
+        'Reference source block',
+        parentId: sourcePage,
+        contentAst: [
+          {'type': 'text', 'text': 'Reference source block '},
+          {'type': 'mention', 'targetNodeId': target},
+        ],
+      );
+      await create(
+        unlinkedBlock,
+        'Reference target probe planning',
+        parentId: sourcePage,
+      );
+      await create(
+        ignoredBlock,
+        'Reference target probe ignored',
+        parentId: sourcePage,
+      );
+      await auth.syncService!.cache.reindexAll();
+      GoRouter.of(shellContext(tester)).push('${Routes.editor}/$target');
+      await waitUntil(
+        tester,
+        () => tester.any(find.text('Backlinks')),
+        maxSteps: 100,
+        waitingFor: 'the Backlinks section',
+      );
+      await tester.ensureVisible(find.text('Unlinked mentions'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('Unlinked mentions'));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Reference target probe planning'), findsOneWidget);
+      expect(find.text('Reference target probe ignored'), findsOneWidget);
+      Future<void> captureReferences(String name, String size) async {
+        await pause('$name-resize', size: size);
+        await tester.pump(const Duration(milliseconds: 800));
+        await pause('$name-layout', size: size);
+        await tester.pump(const Duration(milliseconds: 250));
+        await pause(name, size: size);
+        await capture(name);
+      }
+
+      await captureReferences('09r1-reference-sections', '390x844');
+      await captureReferences('09r1-reference-sections-tablet', '768x1024');
+      await captureReferences('09r1-reference-sections-desktop', '1440x900');
+      final promote = find.byKey(ValueKey('promote-$unlinkedBlock'));
+      await tester.ensureVisible(promote);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(promote);
+      for (var attempt = 0; attempt < 40; attempt++) {
+        await tester.pump(const Duration(milliseconds: 250));
+        final ids = (await auth.syncService!.cache.getLinkedReferences(
+          target,
+        )).references.map((row) => row.sourceNode.uuid).toSet();
+        if (ids.containsAll({linkedBlock, unlinkedBlock})) break;
+        if (attempt == 39) {
+          throw StateError('Promote did not create both expected backlinks');
+        }
+      }
+      final ignore = find.byKey(ValueKey('ignore-$ignoredBlock'));
+      await waitUntil(
+        tester,
+        () => tester.any(ignore),
+        maxSteps: 80,
+        waitingFor: 'the remaining unlinked row',
+      );
+      await tester.ensureVisible(ignore);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(ignore);
+      await tester.pump(const Duration(milliseconds: 500));
+      final ignoredIds =
+          (await SharedPreferences.getInstance()).getStringList(
+            'unlinked_ignored.$target',
+          ) ??
+          const <String>[];
+      expect(ignoredIds, contains(ignoredBlock));
+      await waitUntil(
+        tester,
+        () => !tester.any(find.text('Unlinked mentions')),
+        waitingFor: 'the ignored unlinked section to disappear',
+      );
+      await captureReferences('09r2-reference-actions', '390x844');
+      await tester.tap(find.text('Reference source block').first);
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(find.byType(NodeEditorScreen), findsOneWidget);
+      await popTop(tester);
+      await popTop(tester);
+    });
+
+    if (env['NOTEES_AUDIT_REFERENCES_ONLY'] == '1') {
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the page reference walk must complete every step',
       );
       return;
     }

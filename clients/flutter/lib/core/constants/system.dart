@@ -154,6 +154,7 @@ class SystemPropertyUuids {
   static const String attachments = '00000000-0000-0000-0000-000000000011';
   static const String hasTemplate = '00000000-0000-0000-0000-000000000026';
   static const String generatedFrom = '00000000-0000-0000-0000-000000000027';
+  static const String alias = '00000000-0000-0000-0000-000000000028';
 
   // RETYPED (source-library slice 1 task 4,
   // lockstep with the TS seed manifest `SYSTEM_PROPERTY_SPECS`): object →

@@ -121,7 +121,7 @@ overlay/widget behavior still needs an Android device pass.
 | Templates | Bind/instantiate/apply/variables | Class bind/open/unbind/apply with variables, ordered clone, and generatedFrom provenance | Library create-with-template and slash instantiation shipped |
 | Assets | Upload/download/render/record | Sealed queue + render + recorder | Strong mobile support |
 | Page context | Local graph/TOC/activity/history/comments | Native local graph/TOC/activity/comments + lazy offline history/snapshot restore shipped | Resolved in this branch |
-| Backlinks/system sections | Lazy page sections | Linked-reference data, limited UI | Partial |
+| Backlinks/system sections | Lazy page sections | Direct/containment/alias reads, lazy Unlinked mentions, Promote, and device-local Ignore | Shipped in this branch |
 | Properties | Full typed editors + assignment/history | All nine creation types + canonical cells + assign/realize/settings/scopes/defaults/conversion/empty/remove + offline value history; remaining advanced editors open | Broad lifecycle shipped |
 | Classes | Extends/defaults/bindings/templates | Pills + member browsing + full parent-set inheritance + direct/inherited binding management with active/pin/preview flags and schema settings + direct-edge Extended by tree + class template bind/apply with variables and provenance | Library create-with-template and slash instantiation shipped |
 | displayTemplate/citekeys | Resolved reference chrome | Shipped — list/card/table/search/picker/breadcrumb, effective properties, dual-key placeholders, deterministic collisions, offline fallbacks | Resolved in this branch |
@@ -1304,3 +1304,23 @@ overlay/widget behavior still needs an Android device pass.
   `09p2-gantt{,-tablet,-desktop}.png` show full-width Pivot grids, compact
   Gantt controls/bars, and no wide-mode bars. The short mode sheet now scrolls
   rather than overflowing, and the compact timeline keeps current bars in view.
+
+## Page references continuation
+
+- Page editors now read direct, outward containment, and alias-chain backlinks
+  from the offline projection. Unlinked mentions search display names, alias
+  page titles, and text aliases while excluding existing link sources. Exact
+  literal matches can be promoted into semantic links or ignored per device.
+- Backlinks are expanded and Unlinked mentions load only when opened. Separate
+  count and row request generations fix the stale-zero-count race exposed by
+  the real Ignore flow; the regression failed before that fix and now passes
+  with the repository and AST transformation suites. The full 1,987-test
+  Flutter suite and complete repository landing gate are green.
+- The strict real walk creates linked and unlinked sources, captures phone,
+  tablet, and desktop sections, promotes one literal mention, persists the
+  other ignore, verifies both expected backlink ids and source-node opening,
+  and finishes with `stepFailed=false`. Evidence lives under
+  `captures/page-references/09r1-reference-sections{,-tablet,-desktop}.png` and
+  `09r2-reference-actions.png`. A second settled-layout step retracted the
+  apparent tablet shelve bars from the first resize frame; the final phone,
+  tablet, and desktop captures all show the full-width shelve.

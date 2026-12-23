@@ -62,6 +62,8 @@ import '../widgets/export_bottom_sheet.dart';
 import '../widgets/extended_by_section.dart';
 import '../../../shared/widgets/fleet_card.dart';
 import '../widgets/local_graph_section.dart';
+import '../widgets/page_reference_sections.dart';
+import '../../../domain/services/unlinked_references.dart';
 import '../widgets/mention_picker.dart';
 import '../widgets/node_edit_modal.dart';
 import '../../../shared/widgets/node_picker.dart';
@@ -150,8 +152,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   bool _saving = false;
   String? _error;
   BlockNode? _focusedBlock;
-  List<LinkedReference> _linkedReferences = [];
-  int _linkedRefsTotal = 0;
+  int _referenceRefreshKey = 0;
   bool _isFavorite = false;
   bool _propertiesExpanded = false;
 
@@ -407,8 +408,12 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       var extendedBy = const <ClassExtender>[];
       var templateBindings = const <TemplateBinding>[];
       if (page.isClass) {
-        classBindings = await repo.fetchClassBindingDefinitions(widget.nodeUuid);
-        bindableProperties = await repo.fetchBindableProperties(widget.nodeUuid);
+        classBindings = await repo.fetchClassBindingDefinitions(
+          widget.nodeUuid,
+        );
+        bindableProperties = await repo.fetchBindableProperties(
+          widget.nodeUuid,
+        );
         extendedBy = await repo.fetchClassExtenders(widget.nodeUuid);
         templateBindings = await repo.fetchTemplateBindings(widget.nodeUuid);
       }
@@ -551,7 +556,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         }
         unawaited(_refreshBulletProperties());
         unawaited(_loadFavoriteStatus());
-        unawaited(_loadLinkedReferences());
+        _loadLinkedReferences();
       }
     } on DioException catch (e) {
       final status = e.response?.statusCode;
@@ -568,31 +573,51 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     }
   }
 
-  Future<void> _loadLinkedReferences() async {
-    final auth = context.read<AuthProvider>();
-    if (auth.dio == null) return;
+  void _loadLinkedReferences() {
+    if (!mounted) return;
+    setState(() => _referenceRefreshKey++);
+  }
 
-    try {
-      final repo = NodeRepository(
-        dio: auth.dio!,
-        syncService: auth.syncService,
-      );
-      final result = await repo.fetchLinkedReferences(widget.nodeUuid);
-      if (mounted) {
-        setState(() {
-          _linkedReferences = result.references;
-          _linkedRefsTotal = result.totalCount;
-        });
-      }
-    } catch (_) {
-      // Non-critical: hide the section on failure.
-      if (mounted) {
-        setState(() {
-          _linkedReferences = [];
-          _linkedRefsTotal = 0;
-        });
-      }
-    }
+  Future<bool> _promoteUnlinkedReference(LinkedReference reference) async {
+    final auth = context.read<AuthProvider>();
+    final targetName = _loadedPage?.displayName.trim() ?? '';
+    if (auth.dio == null || targetName.isEmpty) return false;
+    final ast = jsonDecode(reference.sourceNode.name) as List<dynamic>;
+    final next = promoteMentionInAst(ast, targetName, widget.nodeUuid);
+    if (next == null) return false;
+    final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+    await repo.updateNode(reference.sourceNode.uuid, name: jsonEncode(next));
+    _loadLinkedReferences();
+    return true;
+  }
+
+  Future<List<LinkedReference>> _loadUnlinkedReferences() async {
+    final auth = context.read<AuthProvider>();
+    final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+    final ignored = context.read<SharedPreferences>().getStringList(
+      'unlinked_ignored.${widget.nodeUuid}',
+    );
+    final dismissed = ignored?.toSet() ?? const <String>{};
+    final rows = await repo.fetchUnlinkedReferences(widget.nodeUuid);
+    return rows
+        .where((reference) => !dismissed.contains(reference.sourceNode.uuid))
+        .toList();
+  }
+
+  Future<int> _countUnlinkedReferences() async {
+    return (await _loadUnlinkedReferences()).length;
+  }
+
+  Future<bool> _ignoreUnlinkedReference(LinkedReference reference) async {
+    final prefs = context.read<SharedPreferences>();
+    final key = 'unlinked_ignored.${widget.nodeUuid}';
+    final ignored = <String>{
+      ...prefs.getStringList(key) ?? const <String>[],
+      reference.sourceNode.uuid,
+    };
+    await prefs.setStringList(key, ignored.toList()..sort());
+    _loadLinkedReferences();
+    return true;
   }
 
   Future<void> _loadFavoriteStatus() async {
@@ -967,7 +992,10 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       final settled = revision == _editRevision;
       _dirty = !settled;
       if (mounted) {
-        setState(() => _error = null);
+        setState(() {
+          _error = null;
+          if (settled) _referenceRefreshKey++;
+        });
         _saveVisual.value = settled ? _SaveVisual.saved : _SaveVisual.unsaved;
         _savedIndicatorTimer?.cancel();
         if (settled) {
@@ -3648,10 +3676,8 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       ),
       onCreate: _createAndBindProperty,
       onRemove: (binding) => _mutateClassBinding(
-        (repo) => repo.unsetClassProperty(
-          widget.nodeUuid,
-          binding.propertyUuid,
-        ),
+        (repo) =>
+            repo.unsetClassProperty(widget.nodeUuid, binding.propertyUuid),
       ),
       onOpenDefinition: _openClassBindingDefinition,
     );
@@ -3836,9 +3862,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
             p.property.uuid != SystemPropertyUuids.repeat,
         required: _classProperties[p.property.uuid]?.required ?? false,
         fromClass: p.boundBy != null,
-        onMenu: p.property.isReadOnly
-            ? null
-            : () => _showPropertyActions(p),
+        onMenu: p.property.isReadOnly ? null : () => _showPropertyActions(p),
         onChanged: (value) => p.property.uuid == SystemPropertyUuids.repeat
             ? _setRepeatRule(p.property, value as String?)
             : _setPropertyValue(p.property, value),
@@ -3941,7 +3965,8 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       (repo) => repo.updatePropertySchema(
         propertySchemaId: property.property.uuid,
         name: draft.name,
-        options: property.property.type == 'select' ||
+        options:
+            property.property.type == 'select' ||
                 property.property.type == 'multi_select' ||
                 property.property.type == 'selection'
             ? [for (final option in draft.options) option.toJson()]
@@ -3960,7 +3985,9 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     final auth = context.read<AuthProvider>();
     if (auth.dio == null) return;
     final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
-    final usageCount = await repo.countPropertyReferences(property.property.uuid);
+    final usageCount = await repo.countPropertyReferences(
+      property.property.uuid,
+    );
     if (!mounted) return;
     final converted = await PropertyConvertSheet.show(
       context,
@@ -4251,46 +4278,22 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   }
 
   Widget _buildLinkedReferencesSection(ColorScheme colors) {
-    if (_linkedReferences.isEmpty) return const SizedBox.shrink();
-    final dateFormat = context.read<SettingsProvider>().dateFormat;
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Linked References ($_linkedRefsTotal)',
-            style: Theme.of(
-              context,
-            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 4),
-          ..._linkedReferences.map((ref) {
-            final page = ref.sourcePage;
-            final subtitle = page != null && page.uuid != ref.sourceNode.uuid
-                ? resolveNodeDisplayName(page, dateFormat: dateFormat)
-                : null;
-            return ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: NodeIcon(
-                iconField: ref.sourceNode.icon,
-                fallbackColor: colors.onSurfaceVariant,
-                size: 22,
-              ),
-              title: Text(
-                resolveNodeDisplayName(ref.sourceNode, dateFormat: dateFormat),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: subtitle != null
-                  ? Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis)
-                  : null,
-              onTap: () => unawaited(_pushEditor(ref.sourceNode.uuid)),
-            );
-          }),
-        ],
-      ),
+    final auth = context.read<AuthProvider>();
+    if (auth.dio == null) return const SizedBox.shrink();
+    final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+    final page = _loadedPage;
+    return PageReferenceSections(
+      nodeUuid: widget.nodeUuid,
+      isJournal: page?.isJournal ?? false,
+      dateFormat: context.read<SettingsProvider>().dateFormat,
+      refreshKey: _referenceRefreshKey,
+      loadLinked: () => repo.fetchLinkedReferences(widget.nodeUuid),
+      loadBacklinkCount: () => repo.fetchBacklinkCount(widget.nodeUuid),
+      loadUnlinked: _loadUnlinkedReferences,
+      loadUnlinkedCount: _countUnlinkedReferences,
+      onOpenNode: (uuid) => unawaited(_pushEditor(uuid)),
+      onPromote: _promoteUnlinkedReference,
+      onIgnore: _ignoreUnlinkedReference,
     );
   }
 }

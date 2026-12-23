@@ -4108,9 +4108,179 @@ class NodeCacheRepository {
     return result.reversed.toList();
   }
 
-  /// Backlinks are not rebuilt locally yet.
   Future<LinkedReferencesResult> getLinkedReferences(String uuid) async {
-    return const LinkedReferencesResult(references: [], totalCount: 0);
+    final db = await _database.executor;
+    final rows = await db.rawQuery(
+      '''WITH RECURSIVE subtree(id, distance) AS (
+           SELECT uuid, 0 FROM node_cache WHERE uuid = ?
+           UNION ALL
+           SELECT n.uuid, s.distance + 1
+           FROM subtree s JOIN node_cache n ON n.parent_uuid = s.id
+         ),
+         alias_resolution(start_id, resolved_id, depth) AS (
+           SELECT uuid, uuid, 0 FROM node_cache
+           UNION ALL
+           SELECT ar.start_id, n.aliased_node_id, ar.depth + 1
+           FROM alias_resolution ar
+           JOIN node_cache n ON n.uuid = ar.resolved_id
+           WHERE n.aliased_node_id IS NOT NULL AND ar.depth < 32
+         ),
+         ranked AS (
+           SELECT e.id, e.source_id, e.target_id, e.verb,
+             CASE
+               WHEN e.target_id = ? THEN 'direct'
+               WHEN ar.resolved_id = ? THEN 'alias'
+               ELSE 'containment'
+             END AS kind,
+             CASE
+               WHEN e.target_id = ? OR ar.resolved_id = ? THEN 0
+               ELSE s.distance
+             END AS distance,
+             ROW_NUMBER() OVER (
+               PARTITION BY e.source_id,
+                 CASE
+                   WHEN e.target_id = ? THEN 'direct'
+                   WHEN ar.resolved_id = ? THEN 'alias'
+                   ELSE 'containment'
+                 END
+               ORDER BY e.id
+             ) AS rn
+           FROM edge e
+           LEFT JOIN subtree s ON s.id = e.source_id
+           LEFT JOIN alias_resolution ar ON ar.start_id = e.target_id
+           LEFT JOIN node_cache rt ON rt.uuid = e.target_id
+           WHERE e.target_id = ?
+             OR (ar.resolved_id = ?
+               AND rt.is_deleted = 0 AND rt.is_archived = 0 AND rt.is_class = 0
+               AND (rt.parent_uuid IS NULL OR rt.is_embedded = 0))
+             OR (s.distance > 0
+               AND COALESCE(ar.resolved_id, e.target_id) NOT IN
+                 (SELECT id FROM subtree))
+         )
+         SELECT source_id, target_id, verb, kind, distance
+         FROM ranked WHERE rn = 1
+         ORDER BY CASE WHEN kind = 'alias' THEN 1 ELSE 0 END,
+           distance, source_id, kind, id''',
+      [uuid, uuid, uuid, uuid, uuid, uuid, uuid, uuid, uuid],
+    );
+    final seen = <String>{};
+    final references = <LinkedReference>[];
+    for (final row in rows) {
+      final sourceId = row['source_id'] as String;
+      if (seen.contains(sourceId)) continue;
+      final source = await getByUuid(sourceId);
+      if (source == null || source.isDeleted || source.isArchived) continue;
+      final entry = await _referenceEntry(
+        source,
+        kind: row['kind'] as String,
+        verb: row['verb'] as String?,
+      );
+      if (entry.sourcePage?.uuid == uuid || source.uuid == uuid) continue;
+      final rawTarget = row['target_id'] as String?;
+      if (rawTarget != null &&
+          rawTarget != uuid &&
+          (entry.sourcePage?.uuid == rawTarget || source.uuid == rawTarget)) {
+        continue;
+      }
+      seen.add(sourceId);
+      references.add(entry);
+    }
+    return LinkedReferencesResult(
+      references: references,
+      totalCount: references.length,
+    );
+  }
+
+  Future<int> getBacklinkCount(String uuid) async {
+    final db = await _database.executor;
+    final rows = await db.rawQuery(
+      'SELECT COUNT(*) AS count FROM edge '
+      'JOIN node_cache n ON n.uuid = edge.source_id '
+      'WHERE edge.target_id = ? AND n.is_deleted = 0 AND n.is_archived = 0',
+      [uuid],
+    );
+    return rows.first['count'] as int? ?? 0;
+  }
+
+  Future<LinkedReference> _referenceEntry(
+    Node source, {
+    required String kind,
+    String? verb,
+  }) async {
+    var current = source;
+    for (var guard = 0; guard < 64; guard++) {
+      if (current.parentUuid == null || current.isPage) break;
+      final parent = await getByUuid(current.parentUuid!);
+      if (parent == null) break;
+      current = parent;
+    }
+    return LinkedReference(
+      sourceNode: source,
+      sourcePage: current,
+      linkType: kind,
+      context: current.displayName,
+    );
+  }
+
+  Future<List<String>> _unlinkedReferenceIds(String uuid) async {
+    final node = await getByUuid(uuid);
+    if (node == null || !node.isPage) return const [];
+    final linkedSources = <String>{
+      for (final row in await backlinks(uuid)) row['source_id'] as String,
+    };
+    final names = <String>{node.displayName};
+    for (final aliasId in await aliasNodeIdsOf(uuid)) {
+      for (final row in await backlinks(aliasId)) {
+        linkedSources.add(row['source_id'] as String);
+      }
+      final alias = await getByUuid(aliasId);
+      if (alias != null && alias.isPage && alias.displayName.isNotEmpty) {
+        names.add(alias.displayName);
+      }
+    }
+    for (final row in await getEffectiveProperties(uuid)) {
+      if (row.propertySchemaId != SystemPropertyUuids.alias) continue;
+      final values = row.value is List ? row.value as List : [row.value];
+      for (final value in values) {
+        if (value is String && value.isNotEmpty) names.add(value);
+      }
+    }
+    names.removeWhere((name) => name.trim().isEmpty);
+    final ids = <String>[];
+    final seen = <String>{};
+    final db = await _database.executor;
+    for (final name in names) {
+      final escaped = name.replaceAll('"', '""');
+      final rows = await db.rawQuery(
+        'SELECT node_id FROM search_index_fts_docid '
+        'JOIN search_index_fts ON search_index_fts.rowid = '
+        'search_index_fts_docid.docid WHERE search_index_fts MATCH ?',
+        ['"$escaped"'],
+      );
+      for (final row in rows) {
+        final id = row['node_id'] as String;
+        if (id == uuid || linkedSources.contains(id) || seen.contains(id)) {
+          continue;
+        }
+        seen.add(id);
+        ids.add(id);
+      }
+    }
+    return ids;
+  }
+
+  Future<List<LinkedReference>> getUnlinkedReferences(String uuid) async {
+    final result = <LinkedReference>[];
+    for (final id in await _unlinkedReferenceIds(uuid)) {
+      final source = await getByUuid(id);
+      if (source == null || source.isDeleted || source.isArchived) continue;
+      result.add(await _referenceEntry(source, kind: 'direct'));
+    }
+    return result;
+  }
+
+  Future<int> getUnlinkedReferenceCount(String uuid) async {
+    return (await _unlinkedReferenceIds(uuid)).length;
   }
 
   /// Structured local search with filters.

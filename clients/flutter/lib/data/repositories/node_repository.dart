@@ -857,6 +857,21 @@ class NodeRepository {
     return _cache!.getLinkedReferences(uuid);
   }
 
+  Future<List<LinkedReference>> fetchUnlinkedReferences(String uuid) async {
+    _requireCache();
+    return _cache!.getUnlinkedReferences(uuid);
+  }
+
+  Future<int> fetchBacklinkCount(String uuid) async {
+    _requireCache();
+    return _cache!.getBacklinkCount(uuid);
+  }
+
+  Future<int> fetchUnlinkedReferenceCount(String uuid) async {
+    _requireCache();
+    return _cache!.getUnlinkedReferenceCount(uuid);
+  }
+
   Future<List<Node>> searchWithFilters(SearchFilters filters) async {
     _requireCache();
     return _cache!.searchWithFilters(filters);
