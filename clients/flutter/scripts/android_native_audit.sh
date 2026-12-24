@@ -324,16 +324,12 @@ tap_switch_with_scroll 'Floating capture bubble'
 
 open_widget_picker() {
   adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
-  adb shell input keyevent KEYCODE_BACK
   sleep 2
-  adb shell input swipe 950 1100 950 1100 700
+  adb shell input tap 80 500
   sleep 1
-  if ! tap_if_node 'Widgets'; then
-    adb shell input keyevent KEYCODE_BACK
-    adb shell input swipe 500 1100 500 1100 700
-    sleep 1
-    tap_node 'Widgets'
-  fi
+  adb shell input swipe 80 500 80 500 700
+  sleep 1
+  tap_node 'Widgets'
   tap_node 'Search'
   adb shell input text 'Notees'
   sleep 1
