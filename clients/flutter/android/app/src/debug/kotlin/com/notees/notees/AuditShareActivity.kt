@@ -9,7 +9,7 @@ import android.os.Bundle
 class AuditShareActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val paths = intent.getStringArrayListExtra(Intent.EXTRA_STREAM).orEmpty()
+        val paths = intent.getStringArrayListExtra("com.notees.notees.extra.PATHS").orEmpty()
         if (paths.isNotEmpty()) {
             val uris = ArrayList(paths.map(Uri::parse))
             startActivity(
