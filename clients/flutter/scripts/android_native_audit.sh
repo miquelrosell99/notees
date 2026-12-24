@@ -199,11 +199,15 @@ log 'Opening Settings and enabling the capture bubble'
 tap_node 'More'
 tap_node 'Settings'
 tap_with_scroll 'Floating capture bubble'
+tap_node 'Enable'
 shot 02-overlay-permission
 adb shell appops set "$PACKAGE" SYSTEM_ALERT_WINDOW allow
 adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null
 sleep 2
 if ! tap_if_node 'Floating capture bubble'; then
+  true
+fi
+if ! tap_if_node 'Enable'; then
   true
 fi
 adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
