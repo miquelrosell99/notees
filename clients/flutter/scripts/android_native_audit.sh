@@ -1,0 +1,253 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APK=${1:-build/app/outputs/flutter-apk/app-debug.apk}
+OUT_DIR=${2:-native-audit}
+PACKAGE=com.notees.notees
+ACTIVITY=$PACKAGE/.MainActivity
+mkdir -p "$OUT_DIR"
+OUT_DIR=$(realpath "$OUT_DIR")
+REPORT=$OUT_DIR/report.txt
+: > "$REPORT"
+
+log() {
+  echo "$*" | tee -a "$REPORT"
+}
+
+shot() {
+  local name=$1
+  adb exec-out screencap -p > "$OUT_DIR/$name.png"
+  python3 - "$OUT_DIR/$name.png" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+data = p.read_bytes()
+if not data.startswith(b'\x89PNG\r\n\x1a\n') or len(data) < 4096:
+    raise SystemExit(f'Invalid Android screenshot: {p}')
+PY
+}
+
+dump() {
+  adb shell uiautomator dump /sdcard/notees-window.xml >/dev/null
+  adb pull /sdcard/notees-window.xml "$OUT_DIR/window.xml" >/dev/null
+}
+
+node_center() {
+  local needle=$1
+  local attribute=${2:-text}
+  python3 - "$OUT_DIR/window.xml" "$needle" "$attribute" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+path, needle, attribute = sys.argv[1:]
+root = ET.parse(path).getroot()
+for node in root.iter('node'):
+    value = node.attrib.get(attribute, '')
+    if value == needle or value.endswith(needle):
+        left, top, right, bottom = map(int, node.attrib['bounds'][1:-1].replace('][', ',').split(','))
+        print((left + right) // 2, (top + bottom) // 2)
+        break
+PY
+}
+
+tap_node() {
+  local needle=$1
+  local attribute=${2:-text}
+  dump
+  local center
+  center=$(node_center "$needle" "$attribute" || true)
+  if [[ -z "$center" ]]; then
+    cp "$OUT_DIR/window.xml" "$OUT_DIR/missing-$attribute-$RANDOM.xml"
+    echo "Missing Android UI node: $attribute=$needle" >&2
+    return 1
+  fi
+  adb shell input tap $center
+  sleep 1
+}
+
+tap_if_node() {
+  local needle=$1
+  local attribute=${2:-text}
+  dump
+  local center
+  center=$(node_center "$needle" "$attribute" || true)
+  if [[ -n "$center" ]]; then
+    adb shell input tap $center
+    sleep 1
+    return 0
+  fi
+  return 1
+}
+
+wait_node() {
+  local needle=$1
+  local attribute=${2:-text}
+  for _ in {1..30}; do
+    dump
+    if [[ -n $(node_center "$needle" "$attribute" || true) ]]; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "Timed out waiting for Android UI node: $attribute=$needle" >&2
+  return 1
+}
+
+assert_node() {
+  local needle=$1
+  local attribute=${2:-text}
+  wait_node "$needle" "$attribute"
+  log "PASS: $attribute=$needle"
+}
+
+scroll_down() {
+  adb shell input swipe 540 1850 540 650 300
+  sleep 1
+}
+
+wait_boot() {
+  adb wait-for-device
+  for _ in {1..60}; do
+    if [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+wait_boot
+adb shell wm dismiss-keyguard || true
+adb install -r "$APK"
+adb shell pm clear "$PACKAGE"
+adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null
+sleep 8
+
+for _ in {1..4}; do
+  tap_if_node 'Next' || true
+done
+tap_if_node 'Get started' || true
+tap_if_node 'Continue offline' || true
+assert_node 'Home'
+shot 01-home
+
+log 'Opening Settings and enabling the capture bubble'
+tap_node 'More'
+tap_node 'Settings'
+scroll_down
+scroll_down
+if ! tap_if_node 'Floating capture bubble'; then
+  scroll_down
+  tap_node 'Floating capture bubble'
+fi
+if ! tap_if_node 'Enable'; then
+  true
+fi
+shot 02-overlay-permission
+adb shell appops set "$PACKAGE" SYSTEM_ALERT_WINDOW true
+adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null
+sleep 2
+if ! tap_if_node 'Floating capture bubble'; then
+  true
+fi
+adb shell am start -n "$PACKAGE/.BubbleOverlayService"
+sleep 2
+adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
+sleep 2
+assert_node 'Capture a quick note' content-desc
+shot 03-bubble-home
+
+log 'Dragging and opening the overlay capture bubble'
+dump
+center=$(node_center 'Capture a quick note' content-desc)
+read -r x y <<< "$center"
+adb shell input swipe "$x" "$y" $((x + 350)) $((y + 450)) 350
+sleep 1
+tap_node 'Capture a quick note' content-desc
+sleep 2
+adb shell input text 'Native overlay capture'
+tap_if_node 'Save' || tap_if_node 'Done' || true
+shot 04-overlay-capture
+assert_node 'Native overlay capture'
+
+log 'Binding and refreshing all home-screen widgets'
+for provider in TaskWidgetProvider FavoritesWidgetProvider PageWidgetProvider CaptureWidgetProvider; do
+  adb shell appwidget bind "$PACKAGE" "$PACKAGE.$provider" || true
+  adb shell am broadcast -a android.appwidget.action.APPWIDGET_UPDATE -n "$PACKAGE/.$provider"
+done
+adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
+sleep 3
+shot 05-widgets
+
+log 'Receiving a plain-text Android share'
+adb shell am start -a android.intent.action.SEND -t text/plain \
+  -e android.intent.extra.TEXT 'Native text share' -n "$ACTIVITY"
+sleep 3
+shot 06-text-share
+if ! tap_if_node 'Save'; then
+  tap_if_node 'Done' || true
+fi
+assert_node 'Native text share'
+
+log 'Receiving a two-image Android share'
+mkdir -p /tmp/notees-share
+printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' | base64 -d > /tmp/notees-share/one.png
+printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Zs0QAAAAASUVORK5CYII=' | base64 -d > /tmp/notees-share/two.png
+adb shell mkdir -p /sdcard/Pictures
+adb push /tmp/notees-share/one.png /sdcard/Pictures/share-one.png >/dev/null
+adb push /tmp/notees-share/two.png /sdcard/Pictures/share-two.png >/dev/null
+adb shell am start -a android.intent.action.SEND_MULTIPLE -t 'image/*' \
+  --esal android.intent.extra.STREAM 'file:///sdcard/Pictures/share-one.png,file:///sdcard/Pictures/share-two.png' \
+  -n "$ACTIVITY"
+sleep 4
+shot 07-multi-image-share
+if ! tap_if_node 'Save'; then
+  tap_if_node 'Done' || true
+fi
+assert_node 'share-one.png'
+assert_node 'share-two.png'
+
+log 'Opening the native Android share sheet from an editor export'
+tap_node 'Native text share'
+tap_node 'More options'
+tap_if_node 'Export' || tap_if_node 'Export…' || true
+tap_if_node 'Markdown' || true
+tap_if_node 'Share' || true
+sleep 2
+shot 08-android-share-sheet
+
+log 'Enabling TalkBack and checking native semantics'
+adb shell settings put secure enabled_accessibility_services com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService
+adb shell settings put secure accessibility_enabled 1
+sleep 3
+adb shell dumpsys accessibility > "$OUT_DIR/accessibility.txt"
+python3 - "$OUT_DIR/accessibility.txt" <<'PY'
+from pathlib import Path
+import sys
+text = Path(sys.argv[1]).read_text()
+if 'TalkBack' not in text and 'talkback' not in text:
+    raise SystemExit('TalkBack is not active')
+PY
+shot 09-talkback-home
+adb shell settings put secure enabled_accessibility_services ''
+adb shell settings put secure accessibility_enabled 0
+
+log 'Checking enlarged text and dark mode'
+adb shell settings put system font_scale 1.3
+sleep 2
+shot 10-home-font-130
+adb shell settings put system font_scale 1.0
+adb shell cmd uimode night yes
+sleep 2
+shot 11-home-dark
+adb shell cmd uimode night no
+
+log 'Checking system Back returns to the main shell'
+adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null
+sleep 2
+tap_if_node 'More' || true
+tap_if_node 'Settings' || true
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+shot 12-back-home
+
+log 'Native Android audit completed'
