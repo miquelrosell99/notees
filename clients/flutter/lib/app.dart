@@ -291,7 +291,8 @@ class _ShareListenerState extends State<ShareListener> {
     if (payload == null) return;
     final ctx = _navigatorContext;
     if (ctx == null || !ctx.mounted) return;
-    if (!ctx.read<AuthProvider>().isAuthenticated) {
+    final auth = ctx.read<AuthProvider>();
+    if (auth.loading || !auth.isAuthenticated || !auth.onboardingCompleted) {
       _pending = payload;
       return;
     }
