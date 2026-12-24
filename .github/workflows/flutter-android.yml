@@ -39,6 +39,10 @@ on:
         description: 'Sign the APK with the uploaded keystore (release only)'
         type: boolean
         default: false
+      native-audit:
+        description: 'Run overlay, widget, share, and accessibility checks on an Android emulator (debug only)'
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       build-mode:
@@ -213,6 +217,24 @@ jobs:
               ;;
           esac
           cp "build/app/outputs/flutter-apk/$apk_file" dist/notees.apk
+
+      - name: Run native Android audit
+        if: ${{ github.event.inputs.native-audit == 'true' && env.BUILD_MODE == 'debug' }}
+        uses: reactivecircus/android-emulator-runner@c9c93e6ba9c4194322e114c40970d5983d9a07cc # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_8
+          script: clients/flutter/scripts/android_native_audit.sh
+
+      - name: Upload native audit evidence
+        if: always() && github.event.inputs.native-audit == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notees-native-audit-${{ github.run_id }}
+          path: clients/flutter/native-audit/
+          retention-days: 30
 
       - name: Sign release APK with production keystore
         if: ${{ (inputs.sign-release == true || github.event.inputs.sign-release == 'true') && env.BUILD_MODE == 'release' }}
