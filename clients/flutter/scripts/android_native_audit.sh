@@ -88,6 +88,26 @@ for node in root.iter('node'):
 PY
 }
 
+switch_center() {
+  local needle=$1
+  python3 - "$OUT_DIR/window.xml" "$needle" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+path, needle = sys.argv[1:]
+root = ET.parse(path).getroot()
+for node in root.iter('node'):
+    values = [node.attrib.get('text', ''), node.attrib.get('content-desc', '')]
+    if not any(value == needle or value.startswith(needle + '\n') for value in values):
+        continue
+    for candidate in node.iter('node'):
+        if candidate.attrib.get('class') != 'android.widget.Switch':
+            continue
+        left, top, right, bottom = map(int, candidate.attrib['bounds'][1:-1].replace('][', ',').split(','))
+        print((left + right) // 2, (top + bottom) // 2)
+        raise SystemExit(0)
+PY
+}
+
 tap_node() {
   local needle=$1
   local attribute=${2:-text}
@@ -148,16 +168,23 @@ scroll_down() {
   sleep 1
 }
 
-tap_with_scroll() {
+tap_switch_with_scroll() {
   local needle=$1
-  local attribute=${2:-text}
   for _ in {1..12}; do
-    if tap_if_node "$needle" "$attribute"; then
-      return 0
+    if dump; then
+      local center
+      center=$(switch_center "$needle" || true)
+      if [[ -n "$center" ]]; then
+        adb shell input tap $center
+        log "TAP: switch=$needle at $center"
+        sleep 1
+        return 0
+      fi
     fi
     scroll_down
   done
-  tap_node "$needle" "$attribute"
+  echo "Missing Android switch: $needle" >&2
+  return 1
 }
 
 wait_boot() {
@@ -198,15 +225,13 @@ shot 01-home
 log 'Opening Settings and enabling the capture bubble'
 tap_node 'More'
 tap_node 'Settings'
-tap_with_scroll 'Floating capture bubble'
+tap_switch_with_scroll 'Floating capture bubble'
 tap_node 'Enable'
 shot 02-overlay-permission
 adb shell appops set "$PACKAGE" SYSTEM_ALERT_WINDOW allow
 adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null
 sleep 2
-if ! tap_if_node 'Floating capture bubble'; then
-  true
-fi
+tap_switch_with_scroll 'Floating capture bubble'
 if ! tap_if_node 'Enable'; then
   true
 fi
