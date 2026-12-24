@@ -292,6 +292,12 @@ tap_node 'Inbox'
 assert_node 'Native overlay capture'
 shot 04-overlay-capture-saved
 
+log 'Disabling the capture bubble before opening the widget picker'
+tap_node 'Back'
+tap_node 'More'
+tap_node 'Settings'
+tap_switch_with_scroll 'Floating capture bubble'
+
 log 'Opening the Android home-screen widget picker'
 adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
 sleep 3
