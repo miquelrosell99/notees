@@ -142,6 +142,18 @@ scroll_down() {
   sleep 1
 }
 
+tap_with_scroll() {
+  local needle=$1
+  local attribute=${2:-text}
+  for _ in {1..12}; do
+    if tap_if_node "$needle" "$attribute"; then
+      return 0
+    fi
+    scroll_down
+  done
+  tap_node "$needle" "$attribute"
+}
+
 wait_boot() {
   adb wait-for-device
   for _ in {1..60}; do
@@ -179,12 +191,7 @@ shot 01-home
 log 'Opening Settings and enabling the capture bubble'
 tap_node 'More'
 tap_node 'Settings'
-scroll_down
-scroll_down
-if ! tap_if_node 'Floating capture bubble'; then
-  scroll_down
-  tap_node 'Floating capture bubble'
-fi
+tap_with_scroll 'Floating capture bubble'
 if ! tap_if_node 'Enable'; then
   true
 fi
