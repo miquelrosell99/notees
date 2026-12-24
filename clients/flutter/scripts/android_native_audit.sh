@@ -170,6 +170,8 @@ if ! tap_if_node 'Continue offline'; then
   wait_node 'Continue offline'
   tap_node 'Continue offline'
 fi
+wait_node 'Skip'
+tap_node 'Skip'
 shot 00-setup
 assert_node 'Home'
 shot 01-home
