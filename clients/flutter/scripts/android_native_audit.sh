@@ -535,8 +535,9 @@ if 'TalkBack' not in text and 'talkback' not in text:
     raise SystemExit('TalkBack is not active')
 PY
 shot 09-talkback-home
-adb shell settings put secure enabled_accessibility_services ''
+adb shell settings delete secure enabled_accessibility_services
 adb shell settings put secure accessibility_enabled 0
+tap_if_node "Don't allow" || true
 
 log 'Checking enlarged text and dark mode'
 adb shell settings put system font_scale 1.3
