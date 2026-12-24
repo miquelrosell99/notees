@@ -283,7 +283,7 @@ fi
 adb shell input tap $center
 log "TAP: native overlay at $center"
 sleep 2
-adb shell input text 'Native overlay capture'
+adb shell input text 'Native%soverlay%scapture'
 shot 04-overlay-capture
 tap_if_node 'Save' || tap_if_node 'Done' || true
 tap_node 'Back'
@@ -303,7 +303,7 @@ shot 05-widgets
 
 log 'Receiving a plain-text Android share'
 adb shell am start -a android.intent.action.SEND -t text/plain \
-  -e android.intent.extra.TEXT 'Native text share' -n "$ACTIVITY"
+  -e android.intent.extra.TEXT 'Native%stext%sshare' -n "$ACTIVITY"
 sleep 3
 shot 06-text-share
 if ! tap_if_node 'Save'; then
