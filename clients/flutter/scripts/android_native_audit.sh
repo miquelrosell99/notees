@@ -321,8 +321,8 @@ add_widget() {
     return 1
   fi
   read -r x y <<< "$center"
-  adb shell input longclick "$x" "$y"
-  adb shell input swipe "$x" "$y" "$x" 1900 600
+  adb shell input longclick "$x" $((y - 200))
+  adb shell input swipe "$x" $((y - 200)) "$x" 1900 600
   sleep 2
   shot "05-widget-$name"
 }
@@ -361,8 +361,9 @@ printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z
 adb shell mkdir -p /sdcard/Pictures
 adb push /tmp/notees-share/one.png /sdcard/Pictures/share-one.png >/dev/null
 adb push /tmp/notees-share/two.png /sdcard/Pictures/share-two.png >/dev/null
+adb shell chmod 644 /sdcard/Pictures/share-one.png /sdcard/Pictures/share-two.png
 adb shell am start -a com.notees.notees.action.AUDIT_SEND_MULTIPLE -t 'image/*' \
-  --esal com.notees.notees.extra.PATHS 'content://com.android.externalstorage.documents/document/primary%3APictures%2Fshare-one.png,content://com.android.externalstorage.documents/document/primary%3APictures%2Fshare-two.png' \
+  --esal com.notees.notees.extra.PATHS 'file:///sdcard/Pictures/share-one.png,file:///sdcard/Pictures/share-two.png' \
   -n "$PACKAGE/.AuditShareActivity"
 sleep 4
 shot 07-multi-image-share
