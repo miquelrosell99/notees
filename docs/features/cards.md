@@ -90,3 +90,11 @@ arrow returns to the hub.
 
 The surface owns its URL and tab title (law 9): `/cards/review` deep-links
 straight into a session and the tab reads "Review - Notees".
+
+## Flutter cards
+
+Flutter provides native `/cards` and `/cards/review` routes with the same due,
+fresh, and later buckets, FSRS/SM-2 selection, filtered or single-card review
+hand-offs, front-first reveal, four grades, and the completion summary. Card
+rows open the ordinary native editor. The web's transient structured query
+builder and its one-undo grade revert are not reproduced in the Flutter hub.

@@ -112,8 +112,8 @@ overlay/widget behavior still needs an Android device pass.
 | Open-node stack | Right rail cards | Persistent bottom shelve | Shipped |
 | Editor saves | Local-first op log | Diffed structural/content saves | Shipped |
 | Text structure | Split/join/indent/paste | Native equivalents | Shipped |
-| Undo/redo | Global undo journal | Session operation-inverse journal for text/structure, class/tag membership, and property values; other inverse families open | Partial |
-| Selection/DnD | Multi-block selection + previews | Single-block DnD; selection exists | Partial |
+| Undo/redo | Global undo journal | Session operation-inverse journal covering every web-backed operation-inverse family, including RGA text merges | Shipped in this branch |
+| Selection/DnD | Multi-block selection + previews | Ordered multi-block drag sessions with previews and guarded before/after/child drops | Shipped in this branch |
 | Prose/condensed | Page triad + condensed layer | Shipped — flattened live editing, one-line excerpts with dedicated stretch mark, per-page persistence | Resolved in this branch |
 | Inline content | Marks/links/mentions/class/tags | Native tokens + shared pills | Broad parity |
 | Embeds | Live read-only transclusion | Shipped — lone-block recursive projection, small/wide cards, cycle/unavailable guards, offline reads | Resolved in this branch |

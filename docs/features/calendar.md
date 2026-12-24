@@ -72,3 +72,9 @@ The other direction: Settings → **Calendars** → **Publish a calendar feed** 
 ## Quick capture
 
 **Ctrl/Cmd+Shift+N** quick-adds to today's page or the Inbox from anywhere; at narrow widths a floating **+ button** opens the same quick-add modal ([pages.md](pages.md#narrow-screens)).
+
+On Android, Quick Settings tiles and app shortcuts open note, task, journal, and audio capture flows. An opt-in draggable capture bubble works over other apps after the user grants overlay permission. Home-screen widgets provide Quick capture, today's tasks, favorites, and an Inbox preview; captures use the same local-first queue while offline.
+
+## Android sharing
+
+The Android system share sheet sends text, URLs, and one or more images into Notees. Incoming content stays pending until authentication, then saves to the chosen Inbox block, journal, or page with every image attached. In the other direction, public fragment-bearing links and exported or decrypted files open the operating system's share sheet; the native sharing models and their security contracts are documented in [sharing.md](sharing.md).
