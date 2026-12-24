@@ -321,7 +321,8 @@ add_widget() {
     return 1
   fi
   read -r x y <<< "$center"
-  adb shell input draganddrop "$x" $((y - 200)) "$x" 1900 1500
+  log "DRAG: $needle preview from $x $y"
+  adb shell input draganddrop "$x" "$y" "$x" 1900 1500
   sleep 2
   if ! dump; then
     return 1
@@ -329,6 +330,7 @@ add_widget() {
   if [[ -n $(node_center 'Widgets' || true) ]]; then
     echo "Widget picker is still open after placing: $needle" >&2
     cp "$OUT_DIR/window.xml" "$OUT_DIR/widget-$name-placement-failed.xml"
+    shot "05-widget-$name-placement-failed"
     return 1
   fi
   log "PASS: placed $needle on the Android home screen"
