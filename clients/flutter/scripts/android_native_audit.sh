@@ -206,8 +206,6 @@ sleep 2
 if ! tap_if_node 'Floating capture bubble'; then
   true
 fi
-adb shell am startservice -n "$PACKAGE/.BubbleOverlayService"
-sleep 2
 adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
 sleep 2
 assert_node 'Capture a quick note' content-desc
