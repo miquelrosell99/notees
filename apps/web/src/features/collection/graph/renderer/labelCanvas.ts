@@ -156,7 +156,7 @@ export function drawLabels(frame: LabelFrame): number {
     const created = frame.createdTimes.get(id);
     return created !== undefined && created > frame.timeCutoffSec;
   };
-  const drawAt = (id: string, index: number, color: string, extraDy = 0, cull?: { placed: Array<{ x: number; y: number; w: number; h: number }> }): boolean => {
+  const drawAt = (id: string, index: number, themeColor: string, extraDy = 0, cull?: { placed: Array<{ x: number; y: number; w: number; h: number }> }): boolean => {
     const name = frame.names.get(id);
     if (name === undefined) return false;
     if (timeHidden(id)) return false;
@@ -186,13 +186,13 @@ export function drawLabels(frame: LabelFrame): number {
         );
         if (hit) continue;
         cull.placed.push(rect);
-        ctx.fillStyle = color;
+        ctx.fillStyle = themeColor;
         ctx.fillText(text, sp.x, y);
         return true;
       }
       return false;
     }
-    ctx.fillStyle = color;
+    ctx.fillStyle = themeColor;
     ctx.fillText(text, sp.x, baseY);
     return true;
   };

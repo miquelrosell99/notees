@@ -35,7 +35,7 @@
 
 .confirmation-modal__secondary-message {
   color: var(--md-sys-color-outline);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   line-height: 1.5;
   margin-top: calc(var(--spacing-4) * -1);
   margin-bottom: var(--spacing-6);

@@ -36,7 +36,7 @@ import { useRef, useState } from "react";
 import type { AccountUser } from "@/core/auth-api.js";
 import type { SyncStatusSnapshot } from "@/core/workspace-client/index.js";
 
-import { Icon } from "../Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 
 import { FavoritesRecents, sidebarSection } from "../../features/sidebar/FavoritesRecents.js";
 import type { AnyClient } from "../../features/sidebar/FavoritesRecents.js";

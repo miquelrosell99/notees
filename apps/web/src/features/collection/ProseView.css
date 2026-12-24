@@ -116,7 +116,7 @@
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   opacity: var(--opacity-60);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   cursor: pointer;
   touch-action: manipulation;
   font: inherit;
@@ -162,7 +162,7 @@
   background: var(--md-sys-color-primary-container);
   color: var(--md-sys-color-on-primary-container);
   opacity: var(--opacity-100);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
 }
 
 .nt-block-excerpt__ellipsis--pinned:hover,
@@ -189,7 +189,7 @@
   margin-left: var(--spacing-2);
   vertical-align: baseline;
   opacity: 0;
-  transition: opacity var(--motion-duration-short) var(--motion-easing-standard);
+  transition: opacity var(--motion-short) var(--easing-standard);
 }
 
 /* Hover-reveal: the row hover shows the badge chrome, and focus-within
@@ -220,7 +220,7 @@
   border: none;
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   cursor: pointer;
   touch-action: manipulation;
   position: relative;

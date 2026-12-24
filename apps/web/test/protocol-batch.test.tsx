@@ -251,7 +251,7 @@ describe("Workspace Settings Features tab (lockstep SHIPPED)", () => {
     for (const toggle of switches) {
       // Lockstep shipped (Flutter v3.0.0): the toggles write.
       expect(toggle).toBeEnabled();
-      expect(toggle).toHaveAttribute("aria-checked", "true");
+      expect(toggle).toBeChecked();
     }
     // The lockstep-pending note is gone.
     expect(screen.queryByText(/mobile and desktop clients catch up/i)).toBeNull();
@@ -276,9 +276,9 @@ describe("Workspace Settings Features tab (lockstep SHIPPED)", () => {
     // (The Sources settings section adds its own switches below — the
     // family assertions scope to the feature rows.)
     const switches = familyToggleRows().map((row) => within(row).getByRole("switch"));
-    expect(switches[0]).toHaveAttribute("aria-checked", "false");
+    expect(switches[0]).not.toBeChecked();
     for (const toggle of switches.slice(1)) {
-      expect(toggle).toHaveAttribute("aria-checked", "true");
+      expect(toggle).toBeChecked();
     }
     expect(screen.getByText(/3 existing objects/)).toBeInTheDocument();
     expect(screen.getByText(/1 existing object\b/)).toBeInTheDocument();

@@ -4,7 +4,7 @@ import type { EffectiveProperty } from "@/core/workspace-client/index.js";
 
 import { rendersAsInlineBlockOf } from "../../ui/renderStateLabel.js";
 import { formatNumberValue, propertyLinkHref } from "../collection/propertyDisplay.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { ReferenceSubtree } from "../block-editor/ReferenceSubtree.js";
 import type { AnyClient } from "./shared.js";
 import { fromEditableText, toEditableText } from "./shared.js";

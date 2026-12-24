@@ -187,7 +187,7 @@ export function FloatingToolbar({ rootRef, activeMarks, onToggleMark, onMention,
         // goes through React renders.
         visibility: "hidden",
         // --z-floating: transient popups fly above the modal band.
-        zIndex: "var(--z-floating)",
+        zIndex: "var(--z-floating-above-modal)",
         pointerEvents: "auto",
       }}
       onMouseDown={handleMouseDown}

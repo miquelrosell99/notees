@@ -47,7 +47,7 @@
   overflow-y: auto;
   padding: var(--spacing-2);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-item);
 }
 
 @media (width <= 60ch) {

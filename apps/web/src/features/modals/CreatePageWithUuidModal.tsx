@@ -5,9 +5,9 @@
  * a page or a block. For blocks, a parent page is required.
  */
 import { useState, useCallback, useRef, useEffect } from "react";
+import { SelectionButton } from '../../components/ui/kit/SelectionButton.js';
 import { Modal } from "../../components/ui/kit/Modal.js";
 import { Button } from "../../components/ui/kit/Button.js";
-import { ToggleSwitch } from "../../components/ui/kit/ToggleSwitch.js";
 import type { ClientNode } from "@/core/workspace-client/index.js";
 import type { WorkerClient } from "@/core/worker-client.js";
 import { titleOf } from "../../ui/dateDisplay.js";
@@ -166,19 +166,22 @@ export function CreatePageWithUuidModal({
       <div className="create-uuid-modal">
         {/* Page / Block toggle */}
         <div className="create-uuid-modal__field">
-          <label htmlFor="cup-type" className="create-uuid-modal__label">
+          <span className="create-uuid-modal__label">
             Type
-          </label>
-          <ToggleSwitch
+          </span>
+          <SelectionButton
             id="cup-type"
-            leftLabel="Page"
-            rightLabel="Block"
-            checked={!isPage}
-            onChange={(checked) => {
-              setIsPage(!checked);
+            options={[
+              { value: "page", label: "Page", icon: "mdi-file-document-outline" },
+              { value: "block", label: "Block", icon: "mdi-text-box-outline" },
+            ]}
+            value={isPage ? "page" : "block"}
+            onChange={(value) => {
+              setIsPage(value === "page");
               setError(null);
             }}
             size="md"
+            aria-label="Node type"
           />
         </div>
 

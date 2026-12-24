@@ -4,7 +4,7 @@ import type { EffectiveProperty } from "@/core/workspace-client/index.js";
 
 import { RepeatControl } from "../../components/ui/kit/RepeatControl.js";
 import { useClientVersion } from "../../components/ui/kit/useClientVersion.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { PropertyOriginHint } from "./PropertyOriginHint.js";
 import { drivingDateRow, repeatFactsOfNode, setRepeatRule } from "../calendar/repeatProperty.js";
 import type { AnyClient } from "./shared.js";

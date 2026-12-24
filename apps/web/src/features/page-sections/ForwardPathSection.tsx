@@ -26,7 +26,7 @@ import type { PathRow } from "@notees/store";
 import type { WorkerClient } from "@/core/worker-client.js";
 import type { ClientNode, WorkspaceClient } from "@/core/workspace-client/index.js";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { titleOfNode } from "../../ui/dateDisplay.js";
 import { parentlessBlockResolverOf } from "../../ui/renderStateLabel.js";
 import { useSectionData } from "../collection/useSectionData.js";

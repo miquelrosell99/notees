@@ -11,7 +11,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Button } from './Button.js';
-import { Icon } from '../../../ui/Icon.js';
+import { MdiIcon as Icon } from '../../../lib/MdiIcon.js';
 import './NotificationToast.css';
 
 export interface ToastNotification {

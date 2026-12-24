@@ -98,7 +98,7 @@
   height: 0.9lh;
   min-width: 0.8ch;
   border: none;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-primary);
   cursor: pointer;
 }

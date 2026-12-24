@@ -20,7 +20,7 @@ import { createPortal } from "react-dom";
 import { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from "./Button.js";
 import { Card } from "./Card.js";
 import { Tooltip } from "./Tooltip.js";
-import { useClickOutside, useFocusTrap, useOverlaySurface } from "./overlay-hooks.js";
+import { usePopupDismissal } from "./usePopupDismissal.js";
 import "./ButtonWithPanel.css";
 
 /** Space between the trigger and the floating panel. */
@@ -143,21 +143,14 @@ export function ButtonWithPanel({
 
   // Register with the global overlay stack so Escape closes the panel
   // regardless of where DOM focus is.
-  useOverlaySurface({
-    type: "popup",
-    enabled: isOpen && closeOnEscape,
+  usePopupDismissal({
+    popupRef: panelRef,
+    anchorRefs: [containerRef],
+    isOpen,
     onClose: closePanel,
+    closeOnOutsidePress: closeOnClickOutside,
+    closeOnEscape,
   });
-
-  // Trap focus while the panel is open and return focus to the trigger on close.
-  useFocusTrap(panelRef, {
-    enabled: isOpen,
-    onEscape: undefined,
-    restoreFocus: true,
-  });
-
-  // Close on click outside
-  useClickOutside([containerRef, panelRef], closePanel, isOpen && closeOnClickOutside);
 
   // Keyboard navigation handler
   useEffect(() => {
@@ -372,7 +365,7 @@ export function ButtonWithPanel({
               // top/left are written imperatively by the positioning effect
               // --z-floating: the portaled panel flies above the modal band.
               position: "fixed",
-              zIndex: "var(--z-floating)",
+              zIndex: "var(--z-floating-above-modal)",
             }}
             role="dialog"
             aria-modal="true"

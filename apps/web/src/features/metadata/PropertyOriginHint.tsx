@@ -1,4 +1,4 @@
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 
 export function PropertyOriginHint() {
   return (

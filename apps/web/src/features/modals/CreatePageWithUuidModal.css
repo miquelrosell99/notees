@@ -30,7 +30,7 @@
   background: var(--md-sys-color-surface-container-low);
   color: var(--md-sys-color-on-surface);
   font: var(--font-body-medium);
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
   box-sizing: border-box;
 }
 
@@ -39,8 +39,8 @@
 }
 
 .create-uuid-modal__input--mono {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-button);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
   flex: 1;
 }
 

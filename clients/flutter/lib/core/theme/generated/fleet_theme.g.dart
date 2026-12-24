@@ -2,7 +2,7 @@
 // Do NOT edit by hand: regenerate with
 //   node scripts/build-tokens.mjs --accents <app-accents.json> \
 //       --default-accent <id> --out <dir>
-// from the rosellramos-design-system skill. The parity matrix
+// from the interface-design-library skill. The parity matrix
 // (parity_matrix.json) proves this runtime resolves the same hex as the CSS
 // color-mix runtime, channel ±1.
 // The fleet theme runtime — emitted VERBATIM into every fleet Flutter app's

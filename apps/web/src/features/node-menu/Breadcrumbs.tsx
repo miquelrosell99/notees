@@ -44,7 +44,7 @@ import type { ClientNode, WorkspaceClient } from "@/core/workspace-client/index.
 
 import { titleOfNode } from "../../ui/dateDisplay.js";
 import { parentlessBlockResolverOf } from "../../ui/renderStateLabel.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { AddPill } from "../../components/ui/kit/AddPill.js";
 import { ContextMenu, type ContextMenuItem } from "../../components/ui/kit/ContextMenu.js";
 import { HoverRevealButton } from "../../components/ui/kit/HoverRevealButton.js";

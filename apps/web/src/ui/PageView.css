@@ -35,7 +35,7 @@
 
 .nt-annotation-page {
   color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   white-space: nowrap;
 }
 
@@ -48,10 +48,10 @@
 
 .nt-annotation-form input {
   font: inherit;
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   padding: var(--spacing-tiny) var(--spacing-2);
   border: 1px solid var(--md-sys-color-outline);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-surface);
 }
 
@@ -69,11 +69,11 @@
 
 .nt-annotation-add {
   font: inherit;
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   color: var(--md-sys-color-on-surface-variant);
   background: none;
   border: 1px solid var(--md-sys-color-outline);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   padding: var(--spacing-tiny) var(--spacing-2-5);
 }
 
@@ -85,6 +85,6 @@
   margin: 0;
   padding-left: var(--spacing-5);
   color: var(--md-sys-color-error-hover);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
 }
 

@@ -17,7 +17,7 @@
 import { useMemo, useState } from "react";
 
 import type { AnyClient } from "../../ui/app/clients.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { Button, EmptyState, Spinner } from "../../components/ui/kit/index.js";
 import { groupSourceDuplicates, type SourceDuplicateGroup } from "./duplicates.js";
 import type { SourceRow } from "./sourcesQuery.js";

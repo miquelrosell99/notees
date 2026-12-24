@@ -42,7 +42,7 @@
   gap: var(--spacing-3);
   padding: var(--spacing-2) var(--spacing-3);
   background: var(--md-sys-color-surface-container);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-popover);
 }
 
 .template-variable-dialog__dynamic-name {

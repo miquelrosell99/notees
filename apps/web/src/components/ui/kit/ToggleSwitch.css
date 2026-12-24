@@ -1,0 +1,94 @@
+.toggle-switch-container {
+  display: inline-flex;
+  align-items: center;
+}
+
+.toggle-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  cursor: pointer;
+  user-select: none;
+  border-radius: var(--radius-item);
+  outline: var(--border-width-thick) solid transparent;
+  outline-offset: var(--spacing-0-5);
+  --toggle-w: var(--toggle-track-width-md);
+  --toggle-h: var(--height-xs);
+  --toggle-thumb: var(--icon-size-xs);
+}
+
+.toggle-switch--size-sm { --toggle-w: var(--toggle-track-width-md); --toggle-h: var(--height-xs); --toggle-thumb: var(--icon-size-xs); }
+.toggle-switch--size-md { --toggle-w: var(--toggle-track-width-lg); --toggle-h: var(--height-sm); --toggle-thumb: var(--icon-size-sm); }
+.toggle-switch--size-lg { --toggle-w: var(--toggle-track-width-lg); --toggle-h: var(--height-md); --toggle-thumb: var(--icon-size-md); }
+
+.toggle-switch--label-left {
+  flex-direction: row-reverse;
+}
+
+.toggle-label-wrapper {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--spacing-0-5);
+}
+
+.toggle-label {
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--font-size-sm);
+}
+
+.toggle-description {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--font-size-xs);
+}
+
+.toggle-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  width: var(--toggle-w);
+  height: var(--toggle-h);
+  border-radius: var(--radius-full);
+  background: var(--md-sys-color-surface-container-highest);
+  border: var(--shape-hairline) solid var(--md-sys-color-outline-variant);
+  transition: background-color var(--motion-short) var(--easing-standard), border-color var(--motion-short) var(--easing-standard);
+}
+
+.toggle-thumb {
+  position: absolute;
+  left: var(--spacing-0-5);
+  width: var(--toggle-thumb);
+  height: var(--toggle-thumb);
+  border-radius: var(--radius-full);
+  background: var(--md-sys-color-on-surface-variant);
+  transition: transform var(--motion-short) var(--easing-standard), background-color var(--motion-short) var(--easing-standard);
+}
+
+.toggle-switch[data-selected] .toggle-track {
+  background: var(--md-sys-color-primary);
+  border-color: var(--md-sys-color-primary);
+}
+
+.toggle-switch[data-selected] .toggle-thumb {
+  background: var(--md-sys-color-on-primary);
+  transform: translateX(calc(var(--toggle-w) - var(--toggle-thumb) - var(--spacing-1)));
+}
+
+.toggle-switch:hover:not([data-disabled]) .toggle-track {
+  border-color: var(--md-sys-color-primary);
+}
+
+.toggle-switch:active:not([data-disabled]) .toggle-track {
+  box-shadow: 0 0 0 var(--spacing-1) var(--md-sys-color-pressed-overlay);
+}
+
+.toggle-switch[data-focus-visible] {
+  outline-color: var(--md-sys-color-primary);
+}
+
+.toggle-switch[data-disabled] {
+  opacity: var(--opacity-45);
+  cursor: default;
+}

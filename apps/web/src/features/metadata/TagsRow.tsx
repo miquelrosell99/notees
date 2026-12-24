@@ -5,7 +5,7 @@ import { usePeekInSidebar } from "../../ui/outliner-context.js";
 import type { ClientNode } from "@/core/workspace-client/index.js";
 
 import { titleOf } from "../../ui/dateDisplay.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { AddPill } from "../../components/ui/kit/AddPill.js";
 import { NodeSelector } from "../pickers/NodeSelector.js";
 import { NodeContextMenu } from "../node-menu/NodeContextMenu.js";

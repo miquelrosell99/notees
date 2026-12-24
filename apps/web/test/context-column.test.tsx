@@ -224,7 +224,7 @@ describe("context-column feed type rides the §7 list-row register (CSS source)"
   it("the Activity log rows: 14px/600 primary, 12px muted stamps", () => {
     const primary = /\.list-row__primary \{[^}]*\}/.exec(listRowCss);
     expect(primary).not.toBeNull();
-    expect(primary![0]).toContain("font-size: var(--font-size-base)");
+    expect(primary![0]).toContain("font-size: var(--font-size-sm)");
     expect(primary![0]).toContain("var(--font-weight-semibold)");
     expect(primary![0]).toContain("var(--md-sys-color-on-surface)");
     const row = /\.activity-log__row \{[^}]*\}/.exec(activityCss);
@@ -232,13 +232,13 @@ describe("context-column feed type rides the §7 list-row register (CSS source)"
     expect(row![0]).toContain("min-height: var(--height-md)");
     const stamp = /\.activity-log__row \.list-row__trailing \{[^}]*\}/.exec(activityCss);
     expect(stamp).not.toBeNull();
-    expect(stamp![0]).toContain("font-size: var(--font-size-sm)");
+    expect(stamp![0]).toContain("font-size: var(--font-size-xs)");
   });
 
   it("the Version history rows: 14px/600 primary, 12px muted stamps", () => {
     const primary = /\.list-row__primary \{[^}]*\}/.exec(listRowCss);
     expect(primary).not.toBeNull();
-    expect(primary![0]).toContain("font-size: var(--font-size-base)");
+    expect(primary![0]).toContain("font-size: var(--font-size-sm)");
     expect(primary![0]).toContain("var(--font-weight-semibold)");
     expect(primary![0]).toContain("var(--md-sys-color-on-surface)");
     const row = /\.version-history__line \{[^}]*\}/.exec(versionCss);
@@ -246,13 +246,13 @@ describe("context-column feed type rides the §7 list-row register (CSS source)"
     expect(row![0]).toContain("min-height: var(--height-md)");
     const stamp = /\.version-history__line \.list-row__trailing \{[^}]*\}/.exec(versionCss);
     expect(stamp).not.toBeNull();
-    expect(stamp![0]).toContain("font-size: var(--font-size-sm)");
+    expect(stamp![0]).toContain("font-size: var(--font-size-xs)");
   });
 
   it("the Comments rows: 14px/600 with the single-line ellipsis contract kept", () => {
     const primary = /\.list-row__primary \{[^}]*\}/.exec(listRowCss);
     expect(primary).not.toBeNull();
-    expect(primary![0]).toContain("font-size: var(--font-size-base)");
+    expect(primary![0]).toContain("font-size: var(--font-size-sm)");
     expect(primary![0]).toContain("var(--font-weight-semibold)");
     const text = /\.nt-comments__text \{[^}]*\}/.exec(commentsCss);
     expect(text).not.toBeNull();

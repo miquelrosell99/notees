@@ -20,12 +20,12 @@
   border: none;
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   cursor: pointer;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   min-height: var(--button-min-height);
-  transition: background var(--motion-duration-short) var(--motion-easing-standard),
-              color var(--motion-duration-short) var(--motion-easing-standard);
+  transition: background var(--motion-short) var(--easing-standard),
+              color var(--motion-short) var(--easing-standard);
 }
 
 .system-settings__tab:hover {
@@ -47,7 +47,7 @@
 
 .system-settings__users-header h3 {
   margin: 0;
-  font-size: var(--font-size-title-lg);
+  font-size: var(--font-size-lg);
   color: var(--md-sys-color-on-surface);
 }
 
@@ -60,6 +60,6 @@
 
 .system-settings__metrics h3 {
   margin: 0 0 var(--spacing-4) 0;
-  font-size: var(--font-size-title-lg);
+  font-size: var(--font-size-lg);
   color: var(--md-sys-color-on-surface);
 }

@@ -14,7 +14,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { Icon } from "../Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { titleOfNode } from "../dateDisplay.js";
 import { SearchField } from "../../components/ui/kit/SearchField.js";
 import { useAnchoredPopup } from "../../components/ui/kit/useAnchoredPopup.js";
@@ -131,7 +131,7 @@ export function TemplateListPopup({
       style={{
         position: "fixed",
         // --z-floating: transient popups fly above the modal band.
-        zIndex: "var(--z-floating)",
+        zIndex: "var(--z-floating-above-modal)",
         visibility: isPositioned ? "visible" : "hidden",
         maxHeight: placement === "above" ? position.caretTop - 4 : undefined,
       }}

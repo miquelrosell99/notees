@@ -43,7 +43,7 @@ import {
 
 import type { AnyClient } from "../../ui/app/Sidebar.js";
 import { titleOf } from "../../ui/dateDisplay.js";
-import { BooleanToggle } from "../../components/ui/kit/BooleanToggle.js";
+import { ToggleSwitch } from "../../components/ui/kit/ToggleSwitch.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { Checkbox } from "../../components/ui/kit/Checkbox.js";
 import { TextField } from "../../components/ui/kit/TextField.js";
@@ -227,7 +227,7 @@ export function SourcesSettingsSection({
       </div>
 
       <div className="settings-item">
-        <BooleanToggle
+        <ToggleSwitch
           label="Metadata resolver"
           description={
             <>
@@ -243,7 +243,7 @@ export function SourcesSettingsSection({
       </div>
 
       <div className="settings-item">
-        <BooleanToggle
+        <ToggleSwitch
           label="Reading tracker"
           description={
             <>

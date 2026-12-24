@@ -64,7 +64,7 @@
   gap: 1px;
   padding: var(--spacing-1);
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-surface);
   cursor: pointer;
 }
@@ -83,7 +83,7 @@
   align-self: flex-start;
   min-width: 2ch;
   text-align: center;
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   padding: 0 var(--spacing-1);
   font-weight: 500;
   color: var(--md-sys-color-on-surface);
@@ -108,7 +108,7 @@
   min-width: 0;
   padding: 0 var(--spacing-1);
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-surface-container-high);
   color: var(--md-sys-color-on-surface);
   font: inherit;
@@ -122,7 +122,7 @@
   width: 0.3em;
   align-self: stretch;
   min-height: 1em;
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   background: var(--md-sys-color-primary);
 }
 
@@ -161,7 +161,7 @@
   gap: var(--spacing-2);
   padding: var(--spacing-1);
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-surface-container-high);
   color: var(--md-sys-color-on-surface);
   font: inherit;

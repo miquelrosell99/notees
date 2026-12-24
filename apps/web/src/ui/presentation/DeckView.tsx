@@ -25,7 +25,7 @@ import { PresentationOverlay } from "../../components/ui/kit/PresentationOverlay
 import { cssColorFor } from "../../components/ui/kit/colorPresets.js";
 import { openNodeLinkMenu } from "../../features/node-menu/NodeLinkContextMenu.js";
 import { EmbedBoundary, EmbedView } from "../EmbedView.js";
-import { Icon } from "../Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { InlineTokens } from "../InlineTokens.js";
 
 import { WhiteboardCanvas } from "../WhiteboardCanvas.js";

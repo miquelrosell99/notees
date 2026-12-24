@@ -29,11 +29,11 @@ import { useState, type ReactNode } from "react";
 import { cva } from "class-variance-authority";
 
 import { cn } from "./cn.js";
-import { Icon } from "../../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../../lib/MdiIcon.js';
 import "./Banner.css";
 
 const bannerVariants = cva(
-  "banner inline-flex w-full items-center justify-center gap-2 border-0 border-b border-solid px-4 py-2 text-center font-medium text-button",
+  "banner inline-flex w-full items-center justify-center gap-2 border-0 border-b border-solid px-4 py-2 text-center font-medium text-sm",
   {
     variants: {
       tone: {

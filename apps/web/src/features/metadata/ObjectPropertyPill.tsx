@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import type { EffectiveProperty } from "@/core/workspace-client/index.js";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { NodePill } from "./NodePills.js";
 import { usePeekInSidebar } from "../../ui/outliner-context.js";
 import type { AnyClient } from "./shared.js";

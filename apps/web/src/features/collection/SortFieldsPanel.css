@@ -30,7 +30,7 @@
   align-items: center;
   gap: var(--spacing-1);
   padding: var(--spacing-1) var(--spacing-2);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
 }
 
 .sort-fields-panel__row:hover {
@@ -50,7 +50,7 @@
   border: none;
   background: none;
   padding: 0 var(--spacing-1);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--font-size-sm);
   cursor: pointer;
@@ -85,7 +85,7 @@
   border: none;
   background: none;
   padding: var(--spacing-1) var(--spacing-2);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--font-size-sm);
   text-align: left;
@@ -106,7 +106,7 @@
   border: none;
   background: none;
   padding: var(--spacing-1) var(--spacing-2);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   color: var(--md-sys-color-primary);
   font-size: var(--font-size-sm);
   text-align: left;

@@ -6,7 +6,7 @@
 .property-cell {
   padding: var(--spacing-2) var(--spacing-3);
   min-height: var(--height-md);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   color: var(--md-sys-color-on-surface);
   cursor: default;
   display: flex;
@@ -21,7 +21,7 @@
 
 .property-cell--editable {
   cursor: pointer;
-  transition: background var(--motion-duration-short) var(--motion-easing-standard);
+  transition: background var(--motion-short) var(--easing-standard);
 }
 
 .property-cell--editable:hover {
@@ -52,11 +52,11 @@
   display: flex;
   align-items: center;
   gap: var(--spacing-1);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
 }
 
 .property-cell__trigger:focus-visible {
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
   box-shadow: var(--shadow-focus-ring);
 }
 
@@ -92,7 +92,7 @@
   font: inherit;
   line-height: 1;
   cursor: pointer;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
 }
 
 .property-cell__clear:hover,
@@ -118,14 +118,14 @@
    (see the component); top/left arrive inline. */
 .property-cell__picker {
   position: fixed;
-  z-index: var(--z-floating);
+  z-index: var(--z-floating-above-modal);
   background: var(--md-sys-color-surface);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-floating-panel);
+  border-radius: var(--radius-popover);
   max-height: var(--layout-size-7xl);
   overflow-y: auto;
   min-width: var(--layout-size-2xl);
-  box-shadow: var(--shadow-elevation-2);
+  box-shadow: var(--elevation-2);
 }
 
 .property-cell__picker-option {
@@ -140,7 +140,7 @@
   text-align: left;
   font: inherit;
   color: var(--md-sys-color-on-surface);
-  transition: background var(--motion-duration-short) var(--motion-easing-standard);
+  transition: background var(--motion-short) var(--easing-standard);
 }
 
 .property-cell__picker-option:hover,
@@ -214,7 +214,7 @@
   align-items: center;
   justify-content: center;
   border: var(--border-width-default) solid var(--md-sys-color-outline);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   color: var(--md-sys-color-on-primary);
 }
 

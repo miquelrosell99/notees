@@ -7,7 +7,7 @@ import type {
   PropertyDisplay,
 } from "@/core/workspace-client/index.js";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { IconPickerPopup } from "../icon-picker/IconPickerPopup.js";
 import { Modal } from "../../components/ui/kit/Modal.js";
 import { Button } from "../../components/ui/kit/Button.js";
@@ -241,8 +241,7 @@ export function PropertySettingsModal({
           <ToggleSwitch
             id="property-hide-when-empty"
             size="sm"
-            leftLabel="Always show"
-            rightLabel="Hide when empty"
+            label="Hide when empty"
             checked={schema.hideWhenEmpty === true}
             onChange={(value) => patch({ hideWhenEmpty: value ? true : null })}
             aria-label="Hide when empty"

@@ -33,8 +33,8 @@
   white-space: pre-wrap;
   word-break: break-word;
   cursor: text;
-  border-radius: var(--shape-small);
-  outline: none;
+  border-radius: var(--radius-popover);
+  outline: var(--border-width-thick) solid transparent;
 }
 
 /* An untitled page reads "Untitled" (the old editable-title placeholder
@@ -167,7 +167,7 @@
 .nt-view-toggle {
   border: 1px solid var(--md-sys-color-outline);
   background: var(--md-sys-color-surface);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   padding: var(--spacing-micro) var(--spacing-2-5);
   font-size: var(--font-size-sm);
   color: var(--md-sys-color-on-surface-variant);

@@ -4,7 +4,7 @@ import { isReadonlyProperty, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
 
 import type { EffectiveProperty } from "@/core/workspace-client/index.js";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { NodeViewSection } from "../page-sections/NodeViewSection.js";
 import { ContextMenu } from "../../components/ui/kit/ContextMenu.js";
 import { PropertyView } from "./PropertyView.js";

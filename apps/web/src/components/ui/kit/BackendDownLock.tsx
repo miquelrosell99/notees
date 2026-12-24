@@ -101,7 +101,7 @@ export function BackendDownLock({ syncStatus }: BackendDownLockProps) {
           by last-writer-wins, not by what you meant.
         </p>
         <div className="backend-down-lock__actions">
-          <Button variant="danger" hapticIntensity="medium" onClick={() => setContinuedAnyway(true)}>
+          <Button variant="danger" onClick={() => setContinuedAnyway(true)}>
             Continue anyway
           </Button>
         </div>

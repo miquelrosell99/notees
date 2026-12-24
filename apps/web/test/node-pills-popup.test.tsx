@@ -71,7 +71,7 @@ describe("NodePills overflow popup — pill contract", () => {
 
     fireEvent.click(trigger);
     expect(trigger.getAttribute("aria-pressed")).toBe("true");
-    expect(trigger.classList.contains("bg-surface-container-active")).toBe(true);
+    expect(trigger.classList.contains("btn--active")).toBe(true);
     expect(screen.getByRole("dialog", { name: "All classes" })).toBeInTheDocument();
 
     fireEvent.click(trigger);

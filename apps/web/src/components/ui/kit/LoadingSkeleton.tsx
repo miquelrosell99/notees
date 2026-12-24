@@ -51,8 +51,8 @@ export interface SkeletonProps {
 const SHAPE_CLASSES: Record<SkeletonShape, string> = {
   // The row heights ride the em-based skeleton tokens (adaptive — they
   // track the surrounding type metrics, per the adaptive-values law).
-  text: 'skeleton--text h-skeleton-text rounded-shape-xs',
-  heading: 'skeleton--heading h-skeleton-heading rounded-shape-xs',
+  text: 'skeleton--text h-skeleton-text rounded-popover',
+  heading: 'skeleton--heading h-skeleton-heading rounded-popover',
   circle: 'skeleton--circle rounded-full',
   rect: 'skeleton--rect rounded-item',
   card: 'skeleton--card rounded-card',

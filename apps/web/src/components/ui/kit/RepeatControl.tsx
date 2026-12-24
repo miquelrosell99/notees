@@ -22,7 +22,7 @@
  * absent the panel still works — the summary falls back to a fixed
  * epoch day and the until floor check is skipped.
  *
- * Composition (kit law): BooleanToggle, Dropdown, Chip, Radio/RadioGroup
+ * Composition (kit law): ToggleSwitch, Dropdown, Chip, Radio/RadioGroup
  * and Button are the kit primitives; repeatSummaryOf/repeatIssueOf are
  * the sibling pure pins; @notees/domain supplies the rule types. CSS
  * idiom follows the retired date-pickers RepeatPicker (nt-repeat-*).
@@ -37,7 +37,7 @@ import {
   type RecurrenceWeekday,
 } from "@notees/domain";
 
-import { BooleanToggle } from "./BooleanToggle.js";
+import { ToggleSwitch } from "./ToggleSwitch.js";
 import { Button } from "./Button.js";
 import { Chip } from "./Chip.js";
 import { Dropdown } from "./Dropdown.js";
@@ -214,7 +214,7 @@ export function RepeatControl({
 
   const toggleRow = (
     <div className="nt-repeat-toggle-row">
-      <BooleanToggle
+      <ToggleSwitch
         checked={open}
         onChange={handleToggle}
         disabled={disabled}

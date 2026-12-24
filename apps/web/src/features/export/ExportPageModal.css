@@ -63,7 +63,7 @@
   width: 100%;
   min-height: 22.5rem; /* token-gate: constant export preview min-height ruling (22.5rem/360px), not a scale step */
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-surface-container);
 }
 
@@ -82,7 +82,7 @@
   padding: var(--spacing-2) var(--spacing-3);
   background: var(--md-sys-color-surface-container);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   width: 100%;
 }
 
@@ -138,13 +138,13 @@
 .export-modal__preview {
   width: 100%;
   min-height: 22.5rem; /* token-gate: constant export preview min-height ruling (22.5rem/360px), not a scale step */
-  font-family: var(--font-mono);
+  font-family: var(--font-family-mono);
   font-size: var(--font-size-sm);
   line-height: 1.5;
   padding: var(--spacing-3);
   background: var(--md-sys-color-surface-container);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   color: var(--md-sys-color-on-surface);
   resize: vertical;
   box-sizing: border-box;
@@ -152,13 +152,13 @@
 }
 
 .export-modal__preview:focus {
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
   border-color: var(--md-sys-color-outline);
 }
 
 .export-modal__preview--loading {
   opacity: var(--opacity-40);
-  transition: opacity var(--motion-duration-short) var(--motion-easing-standard);
+  transition: opacity var(--motion-short) var(--easing-standard);
 }
 
 /* Static note in place of the preview for the Word card — a .docx is a
@@ -169,7 +169,7 @@
   padding: var(--spacing-3);
   background: var(--md-sys-color-surface-container);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--font-size-sm);
   line-height: 1.5;
@@ -180,7 +180,7 @@
   padding: var(--spacing-2) var(--spacing-3);
   background: color-mix(in srgb, var(--md-sys-color-error) 10%, transparent);
   color: var(--md-sys-color-error);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   font-size: var(--font-size-sm);
 }
 

@@ -347,7 +347,7 @@ describe("GraphView component", () => {
       expect(screen.getByRole("radio", { name: "Force" })).toBeTruthy();
       expect(screen.getByRole("radio", { name: "Circle" })).toBeTruthy();
       const timeLapse = screen.getByRole("button", { name: "Time lapse" });
-      expect(timeLapse.className).toContain("bg-transparent");
+      expect(timeLapse.className).toContain("btn--ghost");
       expect(timeLapse.getAttribute("aria-pressed")).toBe("false");
 
       // The Visibility popover carries what-to-draw: families, orphans,
@@ -355,7 +355,7 @@ describe("GraphView component", () => {
       fireEvent.click(screen.getByRole("button", { name: "Visibility" }));
       expect(await screen.findByRole("switch", { name: "Class nodes" })).toBeTruthy();
       // …and the open panel lights the trigger (the ButtonWithPanel register).
-      expect(visibility.className).toContain("bg-surface-container-active");
+      expect(visibility.className).toContain("btn--active");
       expect(screen.getByRole("switch", { name: "Orphans" })).toBeTruthy();
       expect(screen.getByRole("switch", { name: "Day pages" })).toBeTruthy();
       expect(screen.getByRole("switch", { name: "Month pages" })).toBeTruthy();
@@ -374,7 +374,7 @@ describe("GraphView component", () => {
       expect(screen.getByRole("switch", { name: "Central gravity" })).toBeTruthy();
       // The stored prefs bag predates the gravity-default flip (no marker),
       // so its old-default true retires to off — the switch rests unchecked.
-      expect(screen.getByRole("switch", { name: "Central gravity" }).getAttribute("aria-checked")).toBe("false");
+      expect((screen.getByRole("switch", { name: "Central gravity" }) as HTMLInputElement).checked).toBe(false);
       expect(screen.getByRole("switch", { name: "Mass accumulation" })).toBeTruthy();
     } finally {
       window.localStorage.clear();
@@ -398,11 +398,11 @@ describe("GraphView component", () => {
       await screen.findByText("All nodes hidden by filters");
       fireEvent.click(screen.getByRole("button", { name: "Graph settings" }));
       const gravity = await screen.findByRole("switch", { name: "Central gravity" });
-      expect(gravity.getAttribute("aria-checked")).toBe("false");
+      expect((gravity as HTMLInputElement).checked).toBe(false);
       // The migrated bag is re-persisted with the marker — a later explicit
       // enable (owner choice) must survive the next load.
       fireEvent.click(gravity);
-      expect(gravity.getAttribute("aria-checked")).toBe("true");
+      expect((gravity as HTMLInputElement).checked).toBe(true);
 
       // The semantic-default flip rides the same one-time pattern: the chip
       // rests off on a pre-marker bag (the old default), and an explicit

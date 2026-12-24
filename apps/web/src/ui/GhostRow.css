@@ -34,7 +34,7 @@
   background: var(--md-sys-color-on-surface-variant);
   opacity: var(--opacity-30);
   flex: none;
-  transition: opacity var(--motion-duration-short) var(--motion-easing-standard);
+  transition: opacity var(--motion-short) var(--easing-standard);
 }
 
 .nt-ghost-row__add {
@@ -48,7 +48,7 @@
   color: var(--md-sys-color-on-surface-variant);
   font: var(--font-body-small);
   opacity: 0;
-  transition: opacity var(--motion-duration-short) var(--motion-easing-standard);
+  transition: opacity var(--motion-short) var(--easing-standard);
 }
 
 /* Reaching for the row brightens the bullet and reveals the label (the
@@ -111,14 +111,14 @@
   cursor: pointer;
   border: var(--border-width-default) dashed
     color-mix(in srgb, var(--md-sys-color-outline) 50%, var(--md-sys-color-outline-variant));
-  border-radius: var(--shape-extra-large);
+  border-radius: var(--radius-input);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   font: var(--font-body-small);
   opacity: var(--opacity-30);
   transition:
-    opacity var(--motion-duration-short) var(--motion-easing-standard),
-    background-color var(--motion-duration-short) var(--motion-easing-standard);
+    opacity var(--motion-short) var(--easing-standard),
+    background-color var(--motion-short) var(--easing-standard);
 }
 
 .nt-ghost-card:hover,

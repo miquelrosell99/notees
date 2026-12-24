@@ -84,7 +84,7 @@
   font: var(--font-title-small);
   color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
 }
 
 .calendar-title-btn:hover {

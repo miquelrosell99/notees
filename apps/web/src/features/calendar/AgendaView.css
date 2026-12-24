@@ -44,7 +44,7 @@
   justify-content: center;
   width: var(--spacing-10);
   height: var(--spacing-10);
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   font: var(--font-headline-medium);
   color: var(--md-sys-color-on-surface);
 }
@@ -81,7 +81,7 @@
   width: 100%;
   padding: var(--spacing-2) var(--spacing-3);
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-surface-container-highest);
   font: var(--font-body-large);
   color: var(--md-sys-color-on-surface);
@@ -142,7 +142,7 @@
 @media (hover: hover) and (pointer: fine) {
   .cal-agenda__open {
     opacity: 0;
-    transition: opacity var(--motion-duration-short) var(--motion-easing-standard);
+    transition: opacity var(--motion-short) var(--easing-standard);
   }
 
   .cal-agenda__day-header:hover .cal-agenda__open,

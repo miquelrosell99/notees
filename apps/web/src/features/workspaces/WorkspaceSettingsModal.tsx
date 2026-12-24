@@ -23,13 +23,12 @@ import {
 import type { AnyClient } from "../../ui/app/Sidebar.js";
 import { titleOf } from "../../ui/dateDisplay.js";
 import { Modal } from "../../components/ui/kit/Modal.js";
-import { BooleanToggle } from "../../components/ui/kit/BooleanToggle.js";
+import { ToggleSwitch } from "../../components/ui/kit/ToggleSwitch.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { ConfirmationModal } from "../../components/ui/kit/ConfirmationModal.js";
 import { Dropdown } from "../../components/ui/kit/Dropdown.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { Tabs } from "../../components/ui/kit/Tabs.js";
-import { ToggleSwitch } from "../../components/ui/kit/ToggleSwitch.js";
 import { cssColorFor } from "../../components/ui/kit/colorPresets.js";
 import { ReadItLaterFeatureRow } from "./ReadItLaterFeatureRow.js";
 import { renameWorkspace } from "./workspaceApi.js";
@@ -302,8 +301,6 @@ export function WorkspaceSettingsModal({
                           </span>
                         </span>
                         <ToggleSwitch
-                          leftLabel="Off"
-                          rightLabel="On"
                           checked={enabled}
                           onChange={(next) => handleFeatureToggle(feature, spec.label, instances, next)}
                           disabled={!FEATURE_TOGGLE_WRITES_ENABLED || client === null}
@@ -333,8 +330,6 @@ export function WorkspaceSettingsModal({
                           </span>
                         </span>
                         <ToggleSwitch
-                          leftLabel="Off"
-                          rightLabel="On"
                           checked={journalEnabled}
                           onChange={(next) => handleFeatureToggle("journal", "Journal", 0, next)}
                           disabled={!FEATURE_TOGGLE_WRITES_ENABLED || client === null}
@@ -502,7 +497,7 @@ export function WorkspaceSettingsModal({
               </h3>
 
               <div className="settings-item">
-                <BooleanToggle
+                <ToggleSwitch
                   label="Journals"
                   description="Show the Journals button in the sidebar"
                   checked={showJournals}
@@ -512,7 +507,7 @@ export function WorkspaceSettingsModal({
               </div>
 
               <div className="settings-item">
-                <BooleanToggle
+                <ToggleSwitch
                   label="Inbox"
                   description="Show the Inbox button in the sidebar"
                   checked={showInbox}
@@ -522,7 +517,7 @@ export function WorkspaceSettingsModal({
               </div>
 
               <div className="settings-item">
-                <BooleanToggle
+                <ToggleSwitch
                   label="Calendar"
                   description="Show the Calendar button in the sidebar"
                   checked={showCalendar}
@@ -557,7 +552,7 @@ export function WorkspaceSettingsModal({
               </div>
 
               <div className="settings-item retention-toggle-item">
-                <BooleanToggle
+                <ToggleSwitch
                   label="Activity log retention"
                   description="Automatically delete activity log entries older than the selected number of days"
                   checked={false}
@@ -569,7 +564,7 @@ export function WorkspaceSettingsModal({
               </div>
 
               <div className="settings-item retention-toggle-item">
-                <BooleanToggle
+                <ToggleSwitch
                   label="Task completion retention"
                   description="Automatically delete task completion history older than the selected number of days"
                   checked={false}

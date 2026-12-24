@@ -1,4 +1,4 @@
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { NodeViewSection } from "../page-sections/NodeViewSection.js";
 import type { AnyClient } from "./shared.js";
 import { propertiesCountOf, propertyGroupsOf } from "./propertyGroups.js";

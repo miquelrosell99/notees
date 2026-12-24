@@ -80,7 +80,7 @@ import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 
 import { parseDateNodeId, SYSTEM_CLASS_UUIDS } from "@notees/domain";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { BlockRow } from "../../ui/BlockRow.js";
 import { titleOfNode, titleOf } from "../../ui/dateDisplay.js";
 import { rendersWithDocumentChromeOf } from "../../ui/renderStateLabel.js";

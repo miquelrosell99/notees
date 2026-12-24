@@ -15,7 +15,7 @@ import type { Condition, DatePeriod, PropertyOp, TargetRef } from "@notees/query
 
 import type { AnyClient } from "./index.js";
 import { applyBooleanValue } from "./filterBlockModel.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { titleOfNode } from "../../ui/dateDisplay.js";
 import { NodeSelector } from "../pickers/NodeSelector.js";
 import { NodePill } from "../metadata/NodePills.js";

@@ -299,7 +299,7 @@ describe("AddSourceDialog", () => {
     const fetchRow = dialog.querySelector(".add-source-dialog__fetch-row") as HTMLElement;
     expect(fetchRow).not.toBeNull();
     const fetch = within(fetchRow).getByRole("button", { name: /^fetch$/i }) as HTMLButtonElement;
-    expect(fetch.classList.contains("bg-primary")).toBe(true);
+    expect(fetch.classList.contains("btn--primary")).toBe(true);
   });
 
   it("the resolved record's own classKey creates the node directly (the class lock retired, round 4)", async () => {
@@ -941,13 +941,13 @@ describe("AddSourceDialog", () => {
 
     // No fetch in hand — Fetch is the PRIMARY action; Create is disabled.
     fireEvent.change(field, { target: { value: "10.1000/xyz" } });
-    expect(fetchOf().classList.contains("bg-primary")).toBe(true);
+    expect(fetchOf().classList.contains("btn--primary")).toBe(true);
     expect(createButtonOf(dialog).disabled).toBe(true);
     fireEvent.click(fetchOf());
     await previewCardOf(dialog);
 
     // Fetched — Fetch demotes to outline; Create takes the lead.
-    expect(fetchOf().classList.contains("bg-surface-container-low")).toBe(true);
+    expect(fetchOf().classList.contains("btn--outline")).toBe(true);
     expect(createButtonOf(dialog).disabled).toBe(false);
 
     // Any edit invalidates the fetched preview — Create greys out again.

@@ -65,9 +65,9 @@
   position: relative !important;
   left: 0 !important;
   top: 0 !important;
-  border-radius: 0 0 var(--shape-large) var(--shape-large);
+  border-radius: 0 0 var(--radius-item) var(--radius-item);
 }
 
 .node-pill-context-menu__color-row {
-  border-radius: var(--shape-large) var(--shape-large) 0 0;
+  border-radius: var(--radius-item) var(--radius-item) 0 0;
 }

@@ -81,11 +81,11 @@
 /* Density sizing (P4): sparse slides read large, dense slides compact and
    scroll rather than overflow the stage. */
 .nt-deck-slide--sparse .nt-deck-body {
-  font-size: 1.5em;
+  font-size: var(--font-size-xl);
 }
 
 .nt-deck-slide--dense .nt-deck-body {
-  font-size: 0.875em;
+  font-size: var(--font-size-sm);
 }
 
 /* Read-only block projection (the embed idiom, stage-tinted). */
@@ -135,7 +135,7 @@
   width: auto;
   height: auto;
   object-fit: contain;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
 }
 
 .nt-deck-image-solo {
@@ -165,6 +165,6 @@
   width: auto;
   max-width: 100%;
   object-fit: contain;
-  border-radius: var(--shape-medium);
-  box-shadow: var(--shadow-elevation-1);
+  border-radius: var(--radius-item);
+  box-shadow: var(--elevation-1);
 }

@@ -48,9 +48,9 @@ describe("cn custom scale registration", () => {
     expect(out).toContain("border-on-surface");
   });
 
-  it("keeps the font-size registrations working (text-button is a size, not a color)", () => {
-    const out = cn("text-button text-on-error");
-    expect(out).toContain("text-button");
+  it("keeps the font-size registrations working (text-2xs is a size, not a color)", () => {
+    const out = cn("text-2xs text-on-error");
+    expect(out).toContain("text-2xs");
     expect(out).toContain("text-on-error");
   });
 });

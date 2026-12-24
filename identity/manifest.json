@@ -1,0 +1,125 @@
+{
+  "schema": "notees-identity-manifest/1",
+  "adapterVersion": "1.0.0",
+  "designLibrary": "interface-design-library",
+  "generatorVersion": "2.1.0",
+  "generatorSha256": "305391a78a55b948e6c241d4ce4651fb65cea8b3bbb7508cd8d33d761669e051",
+  "brandCommit": "65b3f2070686caf050f80c6a9caad9ecda11fbfd",
+  "identity": {
+    "paradigm": "digital-paper",
+    "archetype": "knowledge-workspace",
+    "shell": "B",
+    "interactionModels": [
+      "information-architecture",
+      "direct-manipulation",
+      "optimistic-motion-feedback"
+    ],
+    "hueDirection": "warm",
+    "palette": "warm",
+    "typeStack": "a",
+    "defaultAccent": "moss",
+    "defaultTheme": "system",
+    "accents": [
+      "moss",
+      "monochrome",
+      "coffee",
+      "sea",
+      "azure"
+    ]
+  },
+  "inputs": {
+    "brand/palette.json": "92dc7e20bc8b34cf1191724f29878f5aeab4ae20796d4fba2b627a549efaa12a",
+    "brand/identity.json": "062b818da8652b44dbd3a5e3de9d038163ed19e3a7ddadb4bf71001be6475b41",
+    "identity/config.json": "bd40b2142f658c0ff61d63a50802204dc73d00aec7dea507bf241f591be085b9",
+    "identity/palette.json": "2528ac7caa7903d4005fc02255536bace2b19abef9d8ab551e6dac4dadb4cff2",
+    "identity/accents.json": "a8d01b90873516a2d0c41d34845823f3d81e15a856b3c54cf11db7377c17defa"
+  },
+  "outputs": {
+    "apps/web/src/styles/theme.css": "0cc986afd0916ece04c96fbdd9da4be43e09248e8b8eabd9984896cf35b85ed6",
+    "apps/web/src/styles/variables.css": "5b2413e167205f4d3ff64e941c968a3b4ea5f22ae7368f71996c21d3e6a9c8d7",
+    "clients/flutter/lib/core/theme/generated/fleet_theme.g.dart": "2fa8b7d9c7c2a2ac3a211c5aa809747244995644052ea9ee8e6d0e30fca6563a",
+    "clients/flutter/test/fixtures/parity_matrix.json": "a6bb6ef441145606770ac6f7214c033b23f35dc1ad655a5172ff98243eb69053",
+    "apps/web/public/app-icon-512.png": "340e36f8a0e1c1402073c464a71d69bedfb61f4c71b5df959bab838c8c874769",
+    "apps/web/public/app-icon-512.svg": "b186edda4d48525a380fcf2ebd15c50a5d5c541e90e3271f93936fdf0292c61e",
+    "apps/web/public/pwa-512.png": "340e36f8a0e1c1402073c464a71d69bedfb61f4c71b5df959bab838c8c874769",
+    "apps/web/public/favicon-16.png": "bb17d232b44d39c16669e2ffaa93ceb4f6c46de2aeaed23af697083ba5377886",
+    "apps/web/public/favicon-32.png": "d6a187d24bb3299045f7556e8931ecb8e545ad1879cf42de79b30617f4b2e6b8",
+    "apps/web/public/favicon-48.png": "54287d1d6e18ded0135d9b0df0a22978766c4b3860b614eaa05b3396b6f6f1d7"
+  },
+  "contrast": {
+    "monochrome": {
+      "light": {
+        "onPrimary": 15.81,
+        "primaryOnSurface": 17.37,
+        "primaryOnBackground": 15.81
+      },
+      "dark": {
+        "onPrimary": 16.57,
+        "primaryOnSurface": 15.47,
+        "primaryOnBackground": 16.57
+      }
+    },
+    "moss": {
+      "light": {
+        "onPrimary": 7.48,
+        "primaryOnSurface": 7.48,
+        "primaryOnBackground": 6.81
+      },
+      "dark": {
+        "onPrimary": 6.88,
+        "primaryOnSurface": 6.16,
+        "primaryOnBackground": 6.6
+      }
+    },
+    "coffee": {
+      "light": {
+        "onPrimary": 6.55,
+        "primaryOnSurface": 6.55,
+        "primaryOnBackground": 5.96
+      },
+      "dark": {
+        "onPrimary": 8.09,
+        "primaryOnSurface": 7.24,
+        "primaryOnBackground": 7.75
+      }
+    },
+    "sea": {
+      "light": {
+        "onPrimary": 6.12,
+        "primaryOnSurface": 6.12,
+        "primaryOnBackground": 5.57
+      },
+      "dark": {
+        "onPrimary": 12.46,
+        "primaryOnSurface": 11.15,
+        "primaryOnBackground": 11.95
+      }
+    },
+    "azure": {
+      "light": {
+        "onPrimary": 5.64,
+        "primaryOnSurface": 5.64,
+        "primaryOnBackground": 5.13
+      },
+      "dark": {
+        "onPrimary": 8.53,
+        "primaryOnSurface": 7.64,
+        "primaryOnBackground": 8.18
+      }
+    },
+    "neutral": {
+      "light": {
+        "minOnSurface": 13.76,
+        "minOnSurfaceVariant": 6.18
+      },
+      "dark": {
+        "minOnSurface": 10.82,
+        "minOnSurfaceVariant": 5.99
+      },
+      "oled": {
+        "minOnSurface": 14.65,
+        "minOnSurfaceVariant": 7.81
+      }
+    }
+  }
+}

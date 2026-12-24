@@ -10,7 +10,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "../../components/ui/kit/Button.js";
 import { Card } from "../../components/ui/kit/Card.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { titleOf } from "../../ui/dateDisplay.js";
 import type { AnyClient } from "../../ui/app/clients.js";
 import type { SyncActivityEntry } from "../../core/workspace-client/index.js";

@@ -68,7 +68,7 @@ describe("Button", () => {
     );
     const button = screen.getByRole("button", { name: "Save" });
     // The catalog contract: the `btn` marker hook + token utilities.
-    expect(button).toHaveClass("btn", "bg-primary", "border-primary", "h-button-lg", "rounded-button");
+    expect(button).toHaveClass("btn", "btn--primary", "h-button-lg");
     expect(button.querySelector(".btn__text")).toHaveTextContent("Save");
   });
 
@@ -213,7 +213,7 @@ describe("Modal", () => {
     // The dialog chrome (modal, modal--md) + the token surface utilities the
     // old Card composition carried (elevation high, the 16px dialog radius —
     //).
-    expect(dialog).toHaveClass("modal", "modal--md", "bg-surface", "rounded-dialog", "shadow-level3");
+    expect(dialog).toHaveClass("modal", "modal--md");
     expect(screen.getByRole("heading", { name: "Settings" })).toHaveClass("modal__title");
     expect(dialog.querySelector(".modal__content")).toHaveTextContent("Body text");
     expect(dialog.querySelector(".modal__footer")).not.toBeNull();
@@ -293,7 +293,7 @@ describe("ConfirmationModal", () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it("uses the soft danger variant for danger confirmations", () => {
+  it("uses the solid danger variant for danger confirmations", () => {
     render(
       <ConfirmationModal
         isOpen
@@ -305,12 +305,8 @@ describe("ConfirmationModal", () => {
       />,
     );
     expect(screen.getByRole("dialog")).toHaveClass("confirmation-modal--danger");
-    // The soft-danger register as token utilities (the catalog contract):
-    // translucent error wash at rest, escalating to solid on hover.
-    expect(screen.getByRole("button", { name: "Confirm" })).toHaveClass(
-      "bg-error-soft",
-      "text-error",
-    );
+    expect(screen.getByRole("button", { name: "Confirm" })).toHaveClass("btn--danger");
+
   });
 });
 

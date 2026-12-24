@@ -57,7 +57,7 @@
   min-height: 0;
   min-width: 0;
   padding: var(--spacing-1);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   border: var(--border-width-default) solid transparent;
   background: var(--md-sys-color-surface-container-low);
   overflow: hidden;
@@ -83,7 +83,7 @@
   padding: 0 var(--spacing-1);
   font: var(--font-label-large);
   color: var(--md-sys-color-on-surface);
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   cursor: pointer;
 }
 
@@ -101,7 +101,7 @@
 
 .cal-block {
   border: none;
-  border-radius: var(--shape-extra-small);
+  border-radius: var(--radius-popover);
   padding: 1px var(--spacing-1);
   font: var(--font-body-small);
   font-weight: 500;
@@ -126,7 +126,7 @@
   color: var(--md-sys-color-on-surface-variant);
   text-align: left;
   cursor: pointer;
-  border-radius: var(--shape-extra-small);
+  border-radius: var(--radius-popover);
 }
 
 .cal-grid__more:hover {
@@ -179,7 +179,7 @@
   color: var(--md-sys-color-on-surface);
   text-align: center;
   cursor: pointer;
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
 }
 
 .cal-year__day--pad {
@@ -197,7 +197,7 @@
   transform: translateX(-50%);
   width: var(--spacing-tiny);
   height: var(--spacing-tiny);
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   background: var(--md-sys-color-primary);
 }
 
@@ -214,9 +214,9 @@
   flex-direction: column;
   min-width: 12ch;
   padding: var(--spacing-1);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-surface-container-high);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--elevation-2);
 }
 
 .cal-block-menu button {
@@ -227,7 +227,7 @@
   color: var(--md-sys-color-on-surface);
   text-align: left;
   cursor: pointer;
-  border-radius: var(--shape-extra-small);
+  border-radius: var(--radius-popover);
 }
 
 .cal-block-menu button:hover {
@@ -254,7 +254,7 @@
   flex-direction: column;
   gap: var(--spacing-3);
   padding: var(--spacing-5);
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-surface-container-high);
 }
 
@@ -307,7 +307,7 @@
 
 .cal-scope__btn {
   border: var(--border-width-default) solid var(--md-sys-color-outline);
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   padding: var(--spacing-1) var(--spacing-4);
   font: var(--font-label-large);
   color: var(--md-sys-color-primary);

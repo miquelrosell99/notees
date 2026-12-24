@@ -33,7 +33,7 @@
   height: 100%;
   background: var(--md-sys-color-primary);
   border-radius: var(--radius-full);
-  transition: width var(--motion-duration-short) var(--motion-easing-standard);
+  transition: width var(--motion-short) var(--easing-standard);
 }
 
 @media (prefers-reduced-motion: reduce) {

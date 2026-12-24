@@ -12,7 +12,7 @@
   margin: var(--spacing-1) 0;
   border: 1px solid var(--md-sys-color-outline-variant);
   border-left: var(--border-width-extra-thick) solid var(--md-sys-color-primary);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   padding: var(--spacing-1-5) var(--spacing-2-5);
   background: var(--md-sys-color-surface-container-high);
 }
@@ -42,7 +42,7 @@
   flex: none;
   gap: 0;
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   overflow: hidden;
 }
 

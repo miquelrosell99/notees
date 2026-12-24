@@ -17,7 +17,7 @@ export function ThemeToggle() {
   const resolved = resolveTheme(theme);
 
   const toggle = () => {
-    const next: ThemePreference = resolved === "dark" ? "light" : "dark";
+    const next: ThemePreference = resolved === "light" ? "dark" : "light";
     writeDeviceSetting("theme", next);
     applyAppearance();
   };
@@ -27,8 +27,8 @@ export function ThemeToggle() {
       type="button"
       variant="ghost"
       size="sm"
-      icon={resolved === "dark" ? "mdi mdi-weather-night" : "mdi mdi-white-balance-sunny"}
-      title={resolved === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+      icon={resolved !== "light" ? "mdi mdi-weather-night" : "mdi mdi-white-balance-sunny"}
+      title={resolved !== "light" ? "Switch to light theme" : "Switch to dark theme"}
       aria-label="Toggle theme"
       onClick={toggle}
     />

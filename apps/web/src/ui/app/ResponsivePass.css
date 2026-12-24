@@ -32,10 +32,10 @@
     height: var(--height-button-lg);
     min-width: var(--height-button-lg);
     border: none;
-    border-radius: var(--shape-large);
+    border-radius: var(--radius-item);
     background: var(--md-sys-color-primary-container);
     color: var(--md-sys-color-on-surface);
-    box-shadow: var(--shadow-elevation-2);
+    box-shadow: var(--elevation-2);
     cursor: pointer;
     /* The z-index scale owns stacking (audit: was a hardcoded
        40 — under every floating layer). FAB rides the fixed layer: above

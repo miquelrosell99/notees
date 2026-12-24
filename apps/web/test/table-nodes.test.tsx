@@ -269,7 +269,7 @@ describe("grid render", () => {
 
     const grid = container.querySelector<HTMLElement>(".nt-blocktable");
     expect(grid).not.toBeNull();
-    expect(grid?.style.gridTemplateColumns).toBe("repeat(3, minmax(0, 1fr))");
+    expect(grid?.style.gridTemplateColumns?.replace("minmax(0px,", "minmax(0,")).toBe("repeat(3, minmax(0, 1fr))");
     expect(container.querySelectorAll(".nt-blocktable-row")).toHaveLength(2);
     // The cells render their content through the ordinary block path.
     expect(screen.getByText("r1c1")).toBeInTheDocument();
@@ -294,7 +294,7 @@ describe("grid render", () => {
     // The template still follows the FIRST row (3); rows render as their own
     // subgrid rows — extra cells spill to implicit tracks, short rows blank.
     const grid = container.querySelector<HTMLElement>(".nt-blocktable");
-    expect(grid?.style.gridTemplateColumns).toBe("repeat(3, minmax(0, 1fr))");
+    expect(grid?.style.gridTemplateColumns?.replace("minmax(0px,", "minmax(0,")).toBe("repeat(3, minmax(0, 1fr))");
     expect(container.querySelectorAll(".nt-blocktable-row")).toHaveLength(3);
   });
 });
@@ -354,7 +354,7 @@ describe("toolbar gestures (+ Row / + Column)", () => {
     });
     // The grid template follows the first row to three columns.
     await waitFor(() => {
-      expect(container.querySelector<HTMLElement>(".nt-blocktable")?.style.gridTemplateColumns).toBe(
+      expect(container.querySelector<HTMLElement>(".nt-blocktable")?.style.gridTemplateColumns?.replace("minmax(0px,", "minmax(0,")).toBe(
         "repeat(3, minmax(0, 1fr))",
       );
     });

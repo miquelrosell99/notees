@@ -7,7 +7,7 @@
  */
 
 import type { SyncStatusSnapshot } from "@/core/workspace-client/index.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 
 import "./SyncStatusHero.css";
 

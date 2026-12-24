@@ -57,51 +57,39 @@
   flex-direction: column;
 }
 
-/* The raised-card panels: each sidebar rides INSIDE the
-   main content card wearing the SAME card element the container itself
-   wears (.nt-page-card, PageCard.css: hairline frame, --shape-card radius,
-   --shadow-elevation-1) — a card nested in a card, not a column split by a
-   continuous vertical divider. Panels hug their content height and scroll
-   inside their own max-height rather than stretching empty space down to
-   the card bottom; the spacing-3 bottom margin keeps a bounded panel off
-   the card edge (one step more than the top bar's own spacing-2 below
-   itself — the bar is chrome, the panels are surfaces). The fill is
-   --md-sys-color-sidebar-card: the same surface in light, one tone lighter
-   in dark so the cards stand out. */
+/* Inner panes are separated by outline-variant hairlines inside the one
+   Shell B content card — never nested bordered cards with their own radius
+   and elevation. */
 .nt-page-side-panel {
-  /* The flex-basis rides the custom property: the host may override the
-     column width per view (the calendar's mini-month sets
-     var(--layout-size-8xl)), undefined falls back to
-     the register default. */
-  flex: 0 0 var(--nt-side-panel-width, clamp(13rem, 22%, 19rem)); /* token-gate: constant side-panel flex-basis clamp ruling (13rem/19rem panel min/max), not a scale step */
+  flex: 0 0 var(--nt-side-panel-width, var(--panel-width));
   min-width: 0;
-  align-self: flex-start;
+  align-self: stretch;
   max-height: 100%;
   overflow-y: auto;
-  margin-bottom: var(--spacing-3);
+  margin-bottom: 0;
   padding: var(--spacing-4);
-  background: var(--md-sys-color-sidebar-card);
-  border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-card);
+  background: transparent;
+  border: none;
+  border-left: var(--border-width-default) solid var(--md-sys-color-outline-variant);
+  border-radius: 0;
 }
 
-/* The context column register: same card element as the properties panel
-   AND the main content container (see above): the very card the container
-   wears, nested inside it; the old full-height divider retired. */
+/* The left context sub-pane: mirror hairline on its right edge. */
 .nt-page-context {
-  flex: 0 0 var(--nt-context-panel-width, clamp(13rem, 22%, 18rem)); /* token-gate: constant context-panel flex-basis clamp ruling (13rem/18rem panel min/max), not a scale step */
+  flex: 0 0 var(--nt-context-panel-width, var(--panel-width));
   min-width: 0;
-  align-self: flex-start;
+  align-self: stretch;
   max-height: 100%;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: var(--spacing-4);
-  margin-bottom: var(--spacing-3);
+  margin-bottom: 0;
   padding: var(--spacing-4);
-  background: var(--md-sys-color-sidebar-card);
-  border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-card);
+  background: transparent;
+  border: none;
+  border-right: var(--border-width-default) solid var(--md-sys-color-outline-variant);
+  border-radius: 0;
 }
 
 /* The canonical panel-CONTENT register ("the style
@@ -157,5 +145,8 @@
     align-self: auto;
     max-height: none;
     padding: var(--spacing-2);
+    border-left: none;
+    border-right: none;
+    border-top: var(--border-width-default) solid var(--md-sys-color-outline-variant);
   }
 }

@@ -1,14 +1,13 @@
-@import "./fonts.css";
-@import "./variables.css";
-@import "./variables-app.css";
+@import "../styles/fonts.css";
+@import "../styles/variables.css";
+@import "../styles/tokens.css";
+@import "../styles/theme.css";
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
 
-/* Tailwind (the shadcn bridge — see tailwind.config.ts). Preflight is
-   disabled: the app's co-located CSS owns element resets. */
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@source "../";
+@source "../../index.html";
 
-/* Preflight-lite: with preflight off, the `border-*` utilities set widths
+/* Preflight-lite: with Tailwind preflight off, the `border-*` utilities set widths
    but no style (preflight normally supplies border-style: solid). Scoped
    to @layer base so feature CSS and utilities both override it. */
 @layer base {
@@ -52,13 +51,13 @@ select {
   font-family: inherit;
   font-size: inherit;
   caret-color: var(--md-sys-color-on-surface);
-  border-radius: var(--shape-extra-large);
+  border-radius: var(--radius-input);
 }
 
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
   box-shadow: var(--shadow-focus-ring);
 }
 
@@ -68,8 +67,8 @@ select:focus-visible {
 }
 
 ::-webkit-scrollbar {
-  width: var(--shape-large);
-  height: var(--shape-large);
+  width: var(--radius-item);
+  height: var(--radius-item);
 }
 
 ::-webkit-scrollbar-track {
@@ -78,7 +77,7 @@ select:focus-visible {
 
 ::-webkit-scrollbar-thumb {
   background: var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -107,5 +106,5 @@ select:focus-visible {
   outline: var(--border-width-default) dashed var(--md-sys-color-primary);
   outline-offset: calc(-1 * var(--border-width-default));
   background: var(--md-sys-color-pressed-overlay);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
 }

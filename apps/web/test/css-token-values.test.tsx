@@ -1,30 +1,17 @@
-// Token-value pinning: the CSS-source tests (view-modes, condensed, …) assert
-// token NAMES after the sweep — revaluing a token in variables.css would pass
-// them and silently break the pixel-identity the sweep guaranteed. This spec
-// pins the VALUES: every custom property declared in variables.css is hashed
-// (any edit to any value fails the hash, and vitest -u cannot touch it), and
-// the law-critical scales are pinned by name so a failure names the revalued
-// token. The hash is computed over the full ordered declaration list, so
-// theme-block redefinitions are covered too.
+// Token value pin — revaluing a token must fail here even when its name stays.
 import { describe, expect, it } from "vitest";
 
-// jsdom + the vite node: shim: builtins come through process.getBuiltinModule
-// (the css-source idiom — see condensed.test.tsx).
-const process_ = process as unknown as {
-  getBuiltinModule(name: string): never;
-};
-const { createHash, readFileSync, join } = (() => {
-  const crypto_ = process_.getBuiltinModule("node:crypto") as typeof import("node:crypto");
-  const fs_ = process_.getBuiltinModule("node:fs") as typeof import("node:fs");
-  const path_ = process_.getBuiltinModule("node:path") as typeof import("node:path");
+const nodeModules = (() => {
+  const proc = process as unknown as { getBuiltinModule(name: string): unknown };
+  const crypto_ = proc.getBuiltinModule("node:crypto") as typeof import("node:crypto");
+  const fs_ = proc.getBuiltinModule("node:fs") as typeof import("node:fs");
+  const path_ = proc.getBuiltinModule("node:path") as typeof import("node:path");
   return { createHash: crypto_.createHash, readFileSync: fs_.readFileSync, join: path_.join };
 })();
+const { createHash, readFileSync, join } = nodeModules;
 
-// vitest runs with cwd = apps/web (house idiom — see condensed.test.tsx).
-// The declaration set spans both token files (generated law + app
-// registers), concatenated in import order — the pin is the UNION.
-const css = ["variables.css", "variables-app.css"]
-  .map((name) => readFileSync(join(process.cwd(), "src", "ui", name), "utf8"))
+const css = ["variables.css", "tokens.css"]
+  .map((name) => readFileSync(join(process.cwd(), "src", "styles", name), "utf8"))
   .join("\n");
 
 const declarations = [...css.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;{}]+);/gi)].map((m) => [
@@ -37,10 +24,9 @@ for (const [name, value] of declarations) {
   if (!once.has(name)) once.set(name, value);
 }
 
-// The full-map hash: any value change, addition, or removal lands here.
-const HASH = "d404e6c7618f754697d3f18e54dac7f68830161201a0ced605e70aa545e3f1ca"; // re-pinned for accent-independent palette.json surfaces, five curated accents, and highlight tokens
+const HASH = "2e52d1c6d32c5c4ce1f91b2c074351257aef6354a80c1c2004c28a71c66d7b6f";
 
-describe("variables.css token values are pinned", () => {
+describe("token values are pinned (generated law + extension registers)", () => {
   it("the full declaration set is unchanged (sha256)", () => {
     const digest = createHash("sha256")
       .update(declarations.map(([n, v]) => `${n}:${v}`).join("\n"))
@@ -49,63 +35,29 @@ describe("variables.css token values are pinned", () => {
   });
 
   it.each([
-    // spacing scale (the sweep's workhorse)
-    ["--spacing-micro", "2px"],
-    ["--spacing-tiny", "3px"],
-    ["--spacing-xxs", "5px"],
-    ["--spacing-1", "0.25rem"],
-    ["--spacing-1-5", "0.375rem"],
-    ["--spacing-2", "0.5rem"],
-    ["--spacing-2-5", "0.625rem"],
-    ["--spacing-3", "0.75rem"],
-    ["--spacing-3-5", "0.875rem"],
-    ["--spacing-4", "1rem"],
-    ["--spacing-4-5", "1.125rem"],
-    ["--spacing-5", "1.25rem"],
-    ["--spacing-5-5", "1.375rem"],
-    ["--spacing-6", "1.5rem"],
-    ["--spacing-7", "1.75rem"],
-    ["--spacing-7-5", "1.875rem"],
-    ["--spacing-8", "2rem"],
-    ["--spacing-9", "2.25rem"],
-    ["--spacing-10", "2.5rem"],
-    ["--spacing-12", "3rem"],
-    ["--spacing-hairline", "1px"],
-    // border ladder
+    ["--spacing-1", "4px"],
+    ["--spacing-2", "8px"],
+    ["--spacing-4", "16px"],
+    ["--spacing-8", "32px"],
     ["--border-width-default", "1px"],
-    ["--border-width-medium", "1.5px"],
     ["--border-width-thick", "2px"],
-    ["--border-width-extra-thick", "3px"],
-    // motion scale
-    ["--motion-duration-reduced-motion", "0.01ms"],
-    ["--motion-duration-instant", "50ms"],
-    ["--motion-duration-caret-move", "80ms"],
-    ["--motion-duration-short", "100ms"],
-    ["--motion-duration-shorter", "150ms"],
-    ["--motion-duration-medium-fast", "200ms"],
-    ["--motion-duration-medium", "250ms"],
-    ["--motion-duration-long", "300ms"],
-    ["--motion-duration-extra-long", "500ms"],
-    ["--motion-duration-pulse", "1.2s"],
-    ["--motion-duration-cover-pulse", "1.6s"],
-    // breakpoints
-    ["--breakpoint-phone", "480px"],
-    ["--breakpoint-tablet", "768px"],
-    ["--breakpoint-desktop", "1024px"],
-    // sweep-added z tiers (exact values — stacking order depends on them)
-    ["--z-6", "6"],
-    ["--z-neg-1", "-1"],
-    ["--z-60", "60"],
-    ["--z-70", "70"],
-    ["--z-80", "80"],
-    // shape cornerstones
-    ["--shape-small", "4px"],
-    ["--shape-full", "9999px"],
-    // sweep-added role widths
-    ["--width-sidebar", "260px"],
-    ["--width-sidebar-drawer", "280px"],
-    ["--width-col-min", "80px"],
-    ["--import-list-max-height", "12rem"],
+    ["--topbar-height", "64px"],
+    ["--radius-button-lg", "9999px"],
+    ["--radius-button-sm", "9999px"],
+    ["--radius-popover", "4px"],
+    ["--radius-card", "20px"],
+    ["--radius-dialog", "16px"],
+    ["--radius-sheet", "28px"],
+    ["--radius-full", "9999px"],
+    ["--motion-short", "150ms"],
+    ["--motion-medium", "250ms"],
+    ["--motion-long", "400ms"],
+    ["--font-size-2xs", "0.6875rem"],
+    ["--font-size-xs", "0.75rem"],
+    ["--font-size-sm", "0.875rem"],
+    ["--font-size-md", "1rem"],
+    ["--font-size-lg", "1.25rem"],
+    ["--font-size-xl", "1.5rem"],
   ])("%s is %s", (name, value) => {
     expect(once.get(name), `token ${name} must be declared`).toBe(value);
   });

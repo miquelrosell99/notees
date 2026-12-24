@@ -160,8 +160,6 @@ export function PluginsSettingsTab({ serverUrl, credential }: PluginsSettingsTab
               </span>
               <ToggleSwitch
                 id={`plugin-enabled-${entry.id}`}
-                leftLabel="Off"
-                rightLabel="On"
                 checked={entry.enabled}
                 onChange={(next) => void handleToggle(entry, next)}
                 disabled={busyId !== null}

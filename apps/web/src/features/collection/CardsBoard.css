@@ -15,7 +15,7 @@
   gap: var(--spacing-2);
   min-height: var(--layout-size-sm);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-surface-container-low);
   padding: var(--spacing-2);
 }
@@ -40,7 +40,7 @@
   height: var(--icon-size-md);
   padding: 0;
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;
@@ -84,7 +84,7 @@
 .board-column__empty {
   min-height: var(--spacing-10);
   border: var(--border-width-default) dashed var(--md-sys-color-outline-variant);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-popover);
 }
 
 .board-card {
@@ -101,11 +101,11 @@
 
 .board-ghost {
   padding: var(--spacing-2) var(--spacing-3);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-surface-container-high);
   color: var(--md-sys-color-on-surface);
   font-size: var(--font-size-sm);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--elevation-2);
   max-width: clamp(16rem, 22vw, 20rem); /* token-gate: constant board column width clamp ruling (16rem/20rem column min/max), not a scale step */
   overflow: hidden;
   text-overflow: ellipsis;
@@ -127,7 +127,7 @@
 .board-card:focus-visible {
   outline: var(--border-width-thick) solid var(--md-sys-color-primary);
   outline-offset: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-item);
 }
 
 .board-card--readonly {

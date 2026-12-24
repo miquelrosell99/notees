@@ -1,7 +1,7 @@
 /* PillsRow — the pill display position's register: a row of rounded pills
    under the block, one per pill-position property. The valued pill wears
    the quiet bordered chip; the EMPTY pill (the add affordance) reads dim
-   with a dashed border — clickable, never a dead control. The panel rides
+   in a quiet ghost register — clickable, never a dead control. The panel rides
    the ButtonWithPanel floating surface. Token-only (variables.css). */
 
 .nt-block-pills {
@@ -14,11 +14,11 @@
 }
 
 .nt-prop-pill {
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--font-size-xs);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   min-height: 0;
   height: auto;
   padding: var(--spacing-tiny) var(--spacing-2);
@@ -29,10 +29,20 @@
   color: var(--md-sys-color-on-surface);
 }
 
-/* The empty state — the add affordance register (dashed + dimmed). */
-.nt-prop-pill--empty {
-  border-style: dashed;
-  opacity: var(--opacity-80);
+/* The empty state — quiet ghost add register (no dashed wireframe border). */
+.nt-prop-pill--empty,
+.nt-prop-pill--empty:hover {
+  border-color: transparent;
+  background: transparent;
+}
+
+.nt-prop-pill--empty:hover {
+  background: var(--md-sys-color-hover-overlay);
+  color: var(--md-sys-color-on-surface);
+}
+
+.nt-prop-pill--empty:active {
+  background: var(--md-sys-color-pressed-overlay);
 }
 
 .nt-prop-pill--empty:hover {

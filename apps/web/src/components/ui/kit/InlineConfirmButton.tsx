@@ -8,7 +8,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import { Button } from './Button.js';
 import { Tooltip } from './Tooltip.js';
-import { Icon } from '../../../ui/Icon.js';
+import { MdiIcon as Icon } from '../../../lib/MdiIcon.js';
 import './InlineConfirmButton.css';
 
 interface InlineConfirmButtonProps {

@@ -23,7 +23,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { titleOf, titleOfNode } from "../../ui/dateDisplay.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { parentlessBlockResolverOf } from "../../ui/renderStateLabel.js";
 import { cssColorFor } from "../../components/ui/kit/colorPresets.js";
 import { Button } from "../../components/ui/kit/Button.js";

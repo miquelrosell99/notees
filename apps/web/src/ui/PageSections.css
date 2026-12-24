@@ -26,10 +26,10 @@
   text-align: left;
   border: none;
   background: transparent;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   padding: var(--spacing-1) var(--spacing-2) var(--spacing-1) var(--spacing-5);
   color: var(--md-sys-color-on-surface);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
 }
 
 .nt-section-item:hover {
@@ -52,9 +52,9 @@
   border: none;
   background: transparent;
   padding: var(--spacing-1) var(--spacing-2-5);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   color: var(--md-sys-color-on-surface-variant);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
 }
 
 .nt-class-member-remove:hover {
@@ -67,7 +67,7 @@
 
 .nt-section-source {
   color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -76,14 +76,14 @@
 
 .nt-section-context {
   color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   font-style: italic;
   white-space: nowrap;
 }
 
 .nt-section-empty {
   color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   padding: var(--spacing-1) var(--spacing-2) var(--spacing-1) var(--spacing-5);
 }
 

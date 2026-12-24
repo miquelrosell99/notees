@@ -38,7 +38,7 @@ const badgeVariants = cva(
       size: {
         xs: 'badge--xs h-xs min-w-xs px-1 text-xs',
         sm: 'badge--sm h-sm min-w-sm px-2 text-sm',
-        md: 'badge--md h-md min-w-md px-2 text-base',
+        md: 'badge--md h-md min-w-md px-2 text-sm',
       },
     },
     defaultVariants: {

@@ -30,7 +30,7 @@
   text-align: left;
   font: inherit;
   color: var(--md-sys-color-on-surface);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   cursor: pointer;
 }
 
@@ -69,7 +69,7 @@
 }
 
 .filter-menu__label {
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -16,8 +16,8 @@
   width: var(--modal-width-xs);
   background: var(--md-sys-color-surface);
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-large);
-  box-shadow: var(--shadow-elevation-2);
+  border-radius: var(--radius-item);
+  box-shadow: var(--elevation-2);
   padding: var(--spacing-2);
 }
 
@@ -31,11 +31,11 @@
 .nt-datepicker-nav,
 .nt-datepicker-close {
   font: inherit;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   color: var(--md-sys-color-on-surface-variant);
   background: none;
   border: none;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   padding: var(--spacing-micro) var(--spacing-2);
   cursor: pointer;
 }
@@ -48,14 +48,14 @@
 .nt-datepicker-breadcrumb {
   flex: 1;
   text-align: center;
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--md-sys-color-on-surface-variant);
 }
 
 .nt-datepicker-crumb {
   font: inherit;
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--md-sys-color-primary-hover);
   background: none;
@@ -84,7 +84,7 @@
 .nt-datepicker-cellbox {
   display: flex;
   align-items: stretch;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
 }
 
 .nt-datepicker-cellbox:hover {
@@ -94,11 +94,11 @@
 .nt-datepicker-cell {
   flex: 1;
   font: inherit;
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   color: var(--md-sys-color-on-surface-variant);
   background: none;
   border: none;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   padding: var(--spacing-xxs) 0 var(--spacing-xxs) var(--spacing-1);
   cursor: pointer;
   text-align: center;
@@ -107,7 +107,7 @@
 .nt-datepicker-cell:hover,
 .nt-datepicker-cell:focus {
   background: var(--md-sys-color-hover-overlay);
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
 }
 
 .nt-datepicker-cell:focus-visible {
@@ -123,12 +123,12 @@
 
 .nt-datepicker-cell-drill {
   font: inherit;
-  font-size: var(--font-size-3xs);
+  font-size: var(--font-size-2xs);
   line-height: 1;
   color: var(--md-sys-color-on-surface-variant);
   background: none;
   border: none;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   padding: 0 var(--spacing-tiny);
   cursor: pointer;
 }
@@ -136,7 +136,7 @@
 .nt-datepicker-cell-drill:hover,
 .nt-datepicker-cell-drill:focus {
   color: var(--md-sys-color-primary-hover);
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
 }
 
 .nt-datepicker-cell-muted .nt-datepicker-cell,

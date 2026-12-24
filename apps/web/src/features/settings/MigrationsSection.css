@@ -25,7 +25,7 @@
   gap: var(--spacing-4);
   padding: var(--spacing-3);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-item);
 }
 
 .migrations-section__info {

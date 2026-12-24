@@ -74,7 +74,7 @@ import {
 
 import type { AnyClient } from "./index.js";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { titleOfNode } from "../../ui/dateDisplay.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { ButtonWithPanel } from "../../components/ui/kit/ButtonWithPanel.js";

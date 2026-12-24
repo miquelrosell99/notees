@@ -30,7 +30,7 @@
   gap: var(--spacing-3);
   padding: var(--spacing-3);
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-extra-large);
+  border-radius: var(--radius-input);
   background: var(--md-sys-color-surface-variant);
 }
 
@@ -49,7 +49,7 @@
   min-block-size: var(--button-min-height);
   padding: 0 var(--spacing-2);
   border: 1px solid var(--md-sys-color-outline);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-surface);
   color: var(--md-sys-color-on-surface);
   font-size: var(--font-size-sm);
@@ -61,7 +61,7 @@
   min-block-size: var(--button-min-height);
   padding: 0 var(--spacing-2);
   border: 1px solid var(--md-sys-color-outline);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-surface);
   color: var(--md-sys-color-on-surface);
   font-size: var(--font-size-sm);
@@ -70,7 +70,7 @@
 
 .nt-repeat-number:focus-visible,
 .nt-repeat-date:focus-visible {
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
   box-shadow: var(--shadow-focus-ring);
 }
 

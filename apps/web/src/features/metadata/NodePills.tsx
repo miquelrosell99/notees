@@ -63,7 +63,7 @@ import type { WorkerClient } from "@/core/worker-client.js";
 import type { ClientNode, WorkspaceClient } from "@/core/workspace-client/index.js";
 
 import { titleOf } from "../../ui/dateDisplay.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { AddPill } from "../../components/ui/kit/AddPill.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { ColorPickerRow } from "../pickers/ColorPickerRow.js";

@@ -71,7 +71,7 @@ function selectSource(label: string): void {
   const titles = [...document.querySelectorAll(".import-unified__radio-title")];
   const target = titles.find((el) => el.textContent === label);
   if (target === undefined) throw new Error(`source ${label} missing`);
-  fireEvent.click(target.closest(".radio-container")!.querySelector("button")!);
+  fireEvent.click(target.closest(".radio-container")!.querySelector('input[type="radio"]')!);
 }
 
 const SOURCE_LABELS = [

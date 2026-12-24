@@ -6,14 +6,14 @@
 .sync-details {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--spacing-4);
   min-width: min(42ch, 100%);
 }
 
 .sync-details-grid {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--spacing-2);
   margin: 0;
 }
 
@@ -21,12 +21,12 @@
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: var(--space-2);
+  gap: var(--spacing-3);
 }
 
 .sync-details-row dt {
   color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
 }
 
 .sync-details-row dd {
@@ -40,9 +40,9 @@
 .sync-error-panel {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
+  gap: var(--spacing-3);
+  padding: var(--spacing-3) var(--spacing-4);
+  border-radius: var(--radius-item);
   color: var(--md-sys-color-on-error-container);
   background: var(--md-sys-color-error-container);
 }
@@ -60,7 +60,7 @@
 }
 
 .sync-error-panel__message {
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
 }
 
@@ -73,7 +73,7 @@
   position: static;
   flex-wrap: wrap;
   justify-content: flex-start;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--spacing-3) var(--spacing-4);
   text-align: left;
 }
 
@@ -89,13 +89,13 @@
 .sync-details-progress {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--spacing-3);
 }
 
 .sync-details-rebuild {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--spacing-2);
 }
 
 .sync-details-rebuild__elapsed {
@@ -107,7 +107,7 @@
    muted and smaller — present for support, never competing with the
    state. */
 .sync-details-tech {
-  padding-block-start: var(--space-2);
+  padding-block-start: var(--spacing-3);
   border-top: var(--border-width-default) solid
     var(--md-sys-color-outline-variant);
 }
@@ -123,7 +123,7 @@
    run, so the badge cannot pull the centering). */
 .sync-details-tab-count {
   display: inline-flex;
-  margin-inline-start: var(--space-1);
+  margin-inline-start: var(--spacing-2);
 }
 
 /* The Queue tab's in-flight pull header moved to the top progress block;
@@ -133,14 +133,14 @@
 .sync-details-queue-panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--spacing-3);
 }
 
 .sync-details-queue-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--spacing-3);
 }
 
 .sync-details-queue-clear-error {
@@ -155,9 +155,9 @@
 .sync-queue-shared-error {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
+  gap: var(--spacing-3);
+  padding: var(--spacing-3) var(--spacing-4);
+  border-radius: var(--radius-item);
   color: var(--md-sys-color-on-error-container);
   background: var(--md-sys-color-error-container);
   font-size: var(--font-size-sm);
@@ -187,8 +187,8 @@
 .sync-details-queue-item {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-1);
+  gap: var(--spacing-3);
+  padding: var(--spacing-3) var(--spacing-2);
 }
 
 .sync-details-queue-item + .sync-details-queue-item {
@@ -199,26 +199,26 @@
 /* An expanded group's members: indented past the header's direction disc,
    no name/chip of their own — the header carries the group's identity. */
 .sync-details-queue-item--child {
-  margin-inline-start: calc(1.9em + var(--space-2));
-  padding-block: var(--space-1);
+  margin-inline-start: calc(1.9em + var(--spacing-3));
+  padding-block: var(--spacing-2);
 }
 
 .sync-details-queue-trailing {
   display: inline-flex;
   align-items: flex-start;
-  gap: var(--space-1);
+  gap: var(--spacing-2);
   flex-shrink: 0;
   /* The cluster aligns with the first text line like the direction flag. */
   margin-block-start: 0.1em;
 }
 
 .sync-details-queue-count {
-  margin-inline-start: var(--space-1);
+  margin-inline-start: var(--spacing-2);
 }
 
 /* The group's expand chevron flips when open. */
 .sync-details-queue-chevron > i {
-  transition: transform var(--motion-duration-short) var(--motion-easing-standard);
+  transition: transform var(--motion-short) var(--easing-standard);
 }
 
 .sync-details-queue-chevron.is-expanded > i {
@@ -228,10 +228,10 @@
 .sync-details-queue-change {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  margin-block-start: var(--space-1);
-  padding: var(--space-2);
-  border-radius: var(--shape-small);
+  gap: var(--spacing-2);
+  margin-block-start: var(--spacing-2);
+  padding: var(--spacing-3);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-surface-container-high);
   font: var(--font-body-small);
   overflow-wrap: anywhere;
@@ -239,7 +239,7 @@
 
 .sync-details-queue-change__row {
   display: flex;
-  gap: var(--space-2);
+  gap: var(--spacing-3);
 }
 
 .sync-details-queue-change__label {
@@ -258,7 +258,7 @@
 .sync-details-queue-open,
 .sync-details-queue-copy {
   opacity: 0;
-  transition: opacity var(--motion-duration-short) var(--motion-easing-standard);
+  transition: opacity var(--motion-short) var(--easing-standard);
 }
 
 .sync-details-queue-item:hover .sync-details-queue-open,
@@ -292,7 +292,7 @@
   height: 1.9em;
   /* Disc aligns with the first text line. */
   margin-block-start: 0.1em;
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
 }
 
 .sync-details-queue-dir--out {
@@ -343,7 +343,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.15em;
-  padding: var(--space-2) var(--space-1);
+  padding: var(--spacing-3) var(--spacing-2);
 }
 
 .sync-details-conflict + .sync-details-conflict {
@@ -358,7 +358,7 @@
 
 .sync-details-conflict-type {
   color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
 }
 
 .sync-details-conflict-meta {
@@ -395,7 +395,7 @@
    static chrome, full-width within the modal body. */
 .sync-details__readiness-banner {
   position: static;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   text-align: left;
   justify-content: flex-start;
 }

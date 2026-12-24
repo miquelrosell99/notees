@@ -30,7 +30,7 @@
 import type { OutlinerContextValue } from "./outliner-context.js";
 import type { WorkspaceClient } from "@/core/workspace-client/index.js";
 
-import { Icon } from "./Icon.js";
+import { MdiIcon as Icon } from '../lib/MdiIcon.js';
 
 import "./GhostRow.css";
 

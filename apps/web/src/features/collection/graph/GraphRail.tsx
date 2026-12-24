@@ -10,7 +10,7 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 
 import {
-  BooleanToggle,
+  ToggleSwitch,
   Button,
   Card,
   ColorButton,
@@ -134,7 +134,7 @@ export function GraphRail({
       <div className="nt-graph__rail-stack">
         <div className="nt-graph__rail-row">
           <span className="nt-graph__rail-heading">Query groups</span>
-          <BooleanToggle
+          <ToggleSwitch
             size="sm"
             label="Paint groups"
             labelPosition="right"

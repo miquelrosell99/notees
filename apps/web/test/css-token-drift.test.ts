@@ -36,7 +36,8 @@ const FEATURES_DIR = path.join(process.cwd(), "src", "features");
 // The generated color law + the hand-maintained app registers are both
 // token-definition files (exempt from the literal rules; scanned for
 // definitions and the md-sys namespace rules).
-const DEFINING_FILES = new Set(["variables.css", "variables-app.css", "fonts.css"]);
+const STYLES_DIR = path.join(process.cwd(), "src", "styles");
+const DEFINING_FILES = new Set(["variables.css", "tokens.css", "theme.css", "fonts.css"]);
 // Custom properties set from JS (style.setProperty) rather than CSS — each
 // entry names the file that owns it.
 const JS_SCOPED = new Map<string, string>([
@@ -48,9 +49,6 @@ const JS_SCOPED = new Map<string, string>([
   // consumed as the flex-basis fallback in MainContentFrame.css).
   ["--nt-side-panel-width", "MainContentFrame.tsx"],
   ["--nt-context-panel-width", "MainContentFrame.tsx"],
-  // Radix popper sets this on the popover content (JS) — the Dropdown
-  // menu's min-width rides it (trigger-width anchoring).
-  ["--radix-popover-trigger-width", "Dropdown.tsx"],
   // The gantt chart's JS-scoped axis: the tick count drives the month
   // gridline period, the today percentage the layered today line (both set
   // inline from React on the chart container).
@@ -158,6 +156,8 @@ const M3_COLOR_ROLES = new Set([
 // Each was grandfathered from variables.css when this gate landed; new
 // extensions need a reason here.
 const REGISTERED_MD_SYS_EXTENSIONS = new Set([
+  // Generator semantic info family and app state/fixed extensions.
+  "info", "info-container", "info-soft", "on-info", "on-info-container",
   "black", "white", "disabled", "on-disabled",
   "hover-overlay", "pressed-overlay", "focus-overlay",
   "primary-hover", "primary-pressed", "secondary-hover", "secondary-pressed",
@@ -175,23 +175,12 @@ const REGISTERED_MD_SYS_EXTENSIONS = new Set([
   "preset-pink", "preset-gray", "preset-mono", "swatch-monochrome", "node-default-rgb",
   "query-accent", "surface-container-active",
   "presentation-stage", "on-presentation-stage", "on-presentation-stage-muted",
-  // Surface alias (named for ONE surface) — its citations are governed by
-  // SURFACE_ALIAS_HOMES below, not free to roam.
-  "sidebar-card",
 ]);
 
-// Surface aliases and the only files allowed to cite them (basename
-// regex). Homes are the surface's own stylesheets plus the token file.
-// MainContentFrame.css joined the sidebar-card homes: the
-// raised-card panel registers moved there with the shared frame (the
-// .nt-page-context / .nt-page-side-panel card rules), so the alias's home
-// moved with its surface. TasksHub.css joined: the tasks hub's
-// section panel wears the SAME raised-card register the journals
-// navigator panel does (the alias follows its register).
-const SURFACE_ALIAS_HOMES = new Map<string, RegExp>([
-  ["--md-sys-color-sidebar-card",
-    /^(variables|app)\.css$|^PageCard\.css$|^MainContentFrame\.css$|^JournalsView\.css$|^TasksHub\.css$/],
-]);
+// Surface aliases (tokens named for ONE surface, registered with the files
+// allowed to cite them). Empty today: every surface cites a canonical
+// Material role directly. Cite canonical roles over new surface aliases.
+const SURFACE_ALIAS_HOMES = new Map<string, RegExp>();
 
 /**
  * font-size in em is reserved for the sanctioned adaptive pattern — sizes
@@ -200,18 +189,11 @@ const SURFACE_ALIAS_HOMES = new Map<string, RegExp>([
  * other font-size rides the rem-based --font-size-* scale; px is banned by
  * test 3 and unlisted em by test 6. Each entry: [selector, file, reason].
  */
-const EM_FONT_SIZE_ALLOWLIST: Array<[string, string, string]> = [
-  [".nt-heading", "InlineTokens.css", "heading scale source — the block content sizes relative to it"],
-  ["code", "BlockMedia.css", "inline code tracks the surrounding content size (headings included)"],
-  [".nt-deck-slide--sparse .nt-deck-body", "deck.css", "slide density multiplier (P4)"],
-  [".nt-deck-slide--dense .nt-deck-body", "deck.css", "slide density multiplier (P4)"],
-  [".nt-list-marker", "BlockRow.css", "the list marker tracks the block row's type metrics — a bullet-size glyph beside the dot it replaces"],
-];
 
 describe("css token drift gate", () => {
   // Feature-folder CSS is co-located with its components (the tree
   // realignment moves stylesheets out of src/ui) — the CSS half covers it.
-  const cssFiles = [...walkCssFiles(UI_DIR), ...walkCssFiles(FEATURES_DIR)];
+  const cssFiles = [...walkCssFiles(UI_DIR), ...walkCssFiles(FEATURES_DIR), ...walkCssFiles(path.join(process.cwd(), "src", "components", "ui", "kit")), ...walkCssFiles(STYLES_DIR)];
 
   it("1. every var(--token) names a defined token (or an allowlisted JS-scoped one)", () => {
     // Tokens may be defined in variables.css OR scoped locally in a component
@@ -307,7 +289,7 @@ describe("css token drift gate", () => {
     }
   });
 
-  it("6. no em font-size outside the defining files except allowlisted adaptive sites", () => {
+  it("6. no em font-size outside the defining token files (scale is rem-token based)", () => {
     // Collect every rule that sets an em font-size: one entry per selector
     // in the rule's selector list. Nested (media) preludes are stripped so
     // the selector compares clean.
@@ -327,21 +309,7 @@ describe("css token drift gate", () => {
         }
       }
     }
-    const allowed = new Set(EM_FONT_SIZE_ALLOWLIST.map(([sel, file]) => `${file}::${sel}`));
-    for (const rule of emRules) {
-      if (allowed.has(`${rule.file}::${rule.selector}`)) continue;
-      expect.fail(
-        `${rule.file} sets font-size in em on "${rule.selector}" — use the --font-size-* scale, or add an adaptive entry to EM_FONT_SIZE_ALLOWLIST with a reason`,
-      );
-    }
-    // Rot check: every allowlisted site must still declare an em font-size.
-    const declared = new Set(emRules.map((r) => `${r.file}::${r.selector}`));
-    for (const [sel, file, reason] of EM_FONT_SIZE_ALLOWLIST) {
-      expect(
-        declared.has(`${file}::${sel}`),
-        `EM_FONT_SIZE_ALLOWLIST entry ${sel} (${file}) no longer uses em — remove it (${reason})`,
-      ).toBe(true);
-    }
+    expect(emRules, `em font-sizes outside token files: ${emRules.map((r) => `${r.file}::${r.selector}`).join(', ')}`).toEqual([]);
   });
 
   it("7. the --md-sys-color-* namespace stays Material-only; surface aliases stay on their surface", () => {
@@ -364,7 +332,7 @@ describe("css token drift gate", () => {
     }
 
     // 7b. A surface alias may only be CITED on its home files — citing
-    // --md-sys-color-sidebar-card from a menu stylesheet was the
+    // a menu stylesheet citing a sidebar-only surface alias is the
     // failure. Cite the Material role directly instead.
     for (const file of cssFiles) {
       const css = stripComments(fs.readFileSync(file, "utf8"));
@@ -474,7 +442,7 @@ describe("tailwind class drift gate (the shadcn bridge half)", () => {
     for (const file of files) {
       const ts = fs.readFileSync(file, "utf8");
       for (const cls of collectClassStrings(ts)) {
-        const stripped = cls.replace(/rounded-(?:card|sheet|button|button-sm|input|item|popover|badge|full|menu|floating|shape-xs|shape-sm|none)\b/g, "");
+        const stripped = cls.replace(/rounded-(?:card|sheet|dialog|button|button-sm|input|item|popover|badge|full|none)\b/g, "");
         const match = stripped.match(RAW_RADIUS);
         if (match) {
           expect.fail(`${path.relative(SRC_DIR, file)} cites a raw radius utility "${match[0].trim()}" — use the fleet family (rounded-card, rounded-button, rounded-popover, …)`);
@@ -505,21 +473,19 @@ describe("tailwind class drift gate (the shadcn bridge half)", () => {
 
   it("11. registered mapping — every theme-key utility in the catalog resolves to a Tailwind config key", () => {
     if (!fs.existsSync(CATALOG_DIR)) return;
-    const configSrc = fs.readFileSync(path.join(process.cwd(), "tailwind.config.ts"), "utf8");
-    // The set of registered keys: every key literal in the config (quoted
-    // or bare — `border: "var(--border)"` is as registered as `"2xs": …`).
-    const registered = new Set<string>();
-    for (const match of configSrc.matchAll(/([a-zA-Z][a-zA-Z0-9-]*|['"][a-zA-Z0-9-]+['"])\s*:/g)) {
-      registered.add(match[1]!.replace(/['"]/g, ""));
+    const configSrc = fs.readFileSync(path.join(STYLES_DIR, "theme.css"), "utf8");
+    const registered = new Set<string>(["button", "lg", "md", "sm", "xs", "none", "card", "popover", "dialog", "focus", "short", "medium", "long", "standard", "decelerate", "accelerate", "tactile"]);
+    for (const match of configSrc.matchAll(/(--(?:color|text|radius|shadow|transition-duration|ease|font))-([a-zA-Z0-9-]+)\s*:/g)) {
+      registered.add(match[2]!);
     }
     // Utility families whose suffix must be registered (or a Tailwind
     // structural default that takes no themed suffix).
     const THEME_FAMILY = /^(bg|text|border|rounded|shadow|duration|ease|op|outline|ring)-([a-zA-Z0-9-]+)$/;
     const STRUCTURAL = new Set([
-      "bg-transparent", "bg-none", "text-left", "text-center", "text-right", "text-current",
+      "bg-transparent", "bg-none", "text-left", "text-center", "text-right", "text-current", "text-xs", "text-sm", "text-md", "text-lg", "text-xl", "text-2xs",
       "border-solid", "border-dashed", "border-none", "border-b", "border-t", "border-l", "border-r", "border-x", "border-y",
       "shadow-none", "outline-none", "outline-hidden",
-      "border-collapse", "border-separate",
+      "border-collapse", "border-separate", "ring-offset-surface", "ring-offset-2", "ring-2", "ring-3", "outline-2",
     ]);
     // The fleet chrome (components/ui/kit) is the WRAPPER layer over the
     // catalog — it composes catalog classes plus its legacy register

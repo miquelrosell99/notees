@@ -35,7 +35,7 @@ const WS = "0192a000-0000-7000-8000-000000000001";
 function withholdSubtle() {
   const real = globalThis.crypto;
   vi.stubGlobal("crypto", {
-    getRandomValues: (array: Uint8Array) => real.getRandomValues(array),
+    getRandomValues: (array: Uint8Array<ArrayBuffer>) => real.getRandomValues(array),
   });
 }
 

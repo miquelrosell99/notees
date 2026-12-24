@@ -109,7 +109,7 @@ export function useTaskReminders({
     const fire = (moment: TaskReminderMoment) => {
       markReminderFired(reminderKeyOf(moment), Date.now());
       const title =
-        titleOf(client, moment.taskId, { read: "fallback", empty: "untitled" }) ?? "Untitled";
+        titleOf(client, moment.taskId, { read: "fallback", empty: "untitled" }) ?? "Untitled task";
       const when = moment.allDay
         ? `${moment.kind === "scheduled" ? "Scheduled" : "Deadline"} today`
         : `${moment.kind === "scheduled" ? "Scheduled" : "Deadline"} at ${moment.time}`;
@@ -163,7 +163,15 @@ export function useTaskReminders({
         )
         .filter((moment): moment is TaskReminderMoment => moment !== null);
       const firedKeys = new Set(readFiredReminders(nowMs).map((entry) => entry.key));
+      let deferredUnmaterialized = false;
       for (const moment of dueReminders(moments, nowMs, firedKeys, todayIso)) {
+        // During initial snapshot replay the reminder property row can land
+        // before the task's title block; firing then pins an "Untitled" toast.
+        // Defer without marking fired — client notify or the 5s retry re-runs.
+        if (client.getNode(moment.taskId) === undefined) {
+          deferredUnmaterialized = true;
+          continue;
+        }
         fire(moment);
       }
       const firedAfter = new Set(readFiredReminders(Date.now()).map((entry) => entry.key));
@@ -171,9 +179,10 @@ export function useTaskReminders({
       const midnight = msUntilNextMidnight(Date.now());
       // setTimeout's practical cap is ~24.8 days; the 6h ceiling re-derives
       // long arms (and the midnight ceiling rolls the day over).
+      const nextDelay = deferredUnmaterialized ? Math.min(delay ?? 5000, 5000) : (delay ?? Number.POSITIVE_INFINITY);
       timer = setTimeout(
         arm,
-        Math.min(delay ?? Number.POSITIVE_INFINITY, midnight, 6 * 60 * 60 * 1000),
+        Math.min(nextDelay, midnight, 6 * 60 * 60 * 1000),
       );
     };
     arm();

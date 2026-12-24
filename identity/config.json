@@ -1,0 +1,36 @@
+{
+  "schema": "notees-identity-adapter/1",
+  "version": "1.0.0",
+  "designLibrary": "interface-design-library",
+  "identity": {
+    "paradigm": "digital-paper",
+    "archetype": "knowledge-workspace",
+    "shell": "B",
+    "interactionModels": [
+      "information-architecture",
+      "direct-manipulation",
+      "optimistic-motion-feedback"
+    ],
+    "hueDirection": "warm",
+    "palette": "warm",
+    "typeStack": "a",
+    "defaultAccent": "moss",
+    "defaultTheme": "system",
+    "accents": ["moss", "monochrome", "coffee", "sea", "azure"]
+  },
+  "outputs": {
+    "webColorTokens": "apps/web/src/styles/variables.css",
+    "webTailwindTheme": "apps/web/src/styles/theme.css",
+    "dartTheme": "clients/flutter/lib/core/theme/generated/fleet_theme.g.dart",
+    "parityMatrix": "clients/flutter/test/fixtures/parity_matrix.json",
+    "manifest": "identity/manifest.json"
+  },
+  "iconCopies": [
+    ["brand/assets/logo/app-icon-512.png", "apps/web/public/app-icon-512.png"],
+    ["brand/assets/logo/app-icon-512.svg", "apps/web/public/app-icon-512.svg"],
+    ["brand/assets/logo/app-icon-512.png", "apps/web/public/pwa-512.png"],
+    ["brand/assets/logo/favicon-16.png", "apps/web/public/favicon-16.png"],
+    ["brand/assets/logo/favicon-32.png", "apps/web/public/favicon-32.png"],
+    ["brand/assets/logo/favicon-48.png", "apps/web/public/favicon-48.png"]
+  ]
+}

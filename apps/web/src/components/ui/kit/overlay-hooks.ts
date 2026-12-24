@@ -10,43 +10,14 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { hasOpenFleetPopups } from './usePopupDismissal.js';
 
-/* ==================== useOverlaySurface ==================== */
 
-export type OverlaySurfaceType = 'modal' | 'popup';
 
-interface OverlaySurface {
-  id: string;
-  close: () => void;
-  onEscape: () => boolean | void;
-}
 
 /**
  * Module-level surface stack so Escape closes overlays in LIFO order when
  * several primitives are open at once (e.g. a Dropdown inside a Modal).
  */
-const surfaceStack: OverlaySurface[] = [];
-let escapeListenerInstalled = false;
-
-function ensureEscapeListener(): void {
-  if (escapeListenerInstalled || typeof document === 'undefined') return;
-  escapeListenerInstalled = true;
-  document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
-    // A fleet popup (usePopupDismissal) is the topmost surface: it owns
-    // Escape, and the stack resumes LIFO once the last one closes.
-    if (hasOpenFleetPopups()) return;
-    const top = surfaceStack[surfaceStack.length - 1];
-    if (!top) return;
-    if (top.onEscape() === true) return; // consumed by the surface (e.g. submenu)
-    top.close();
-  });
-}
-
-function generateSurfaceId(): string {
-  return `surface-hook-${Math.random().toString(36).slice(2)}-${Date.now()}`;
-}
 
 /**
  * Observe element resizes where ResizeObserver is available (no-op in
@@ -64,21 +35,6 @@ export function observeResizes(
   return () => observer.disconnect();
 }
 
-interface UseOverlaySurfaceOptions {
-  /** Whether this surface should currently be registered on the stack. */
-  enabled: boolean;
-  /** Surface kind — kept for API parity; the local stack is kind-agnostic. */
-  type: OverlaySurfaceType;
-  /** Called when the stack decides this surface should close. */
-  onClose: () => void;
-  /**
-   * Called before close when Escape is pressed.
-   * Return true to consume Escape without closing (e.g. for nested sub-states).
-   */
-  onEscape?: (() => boolean | void) | undefined;
-  /** Optional explicit id; one is generated if omitted. */
-  id?: string | undefined;
-}
 
 /**
  * Register an overlay surface with the local surface stack.
@@ -86,37 +42,6 @@ interface UseOverlaySurfaceOptions {
  * This lets a single Escape handler close surfaces in LIFO order,
  * regardless of where DOM focus currently is.
  */
-export function useOverlaySurface(options: UseOverlaySurfaceOptions): string {
-  const idRef = useRef(options.id ?? generateSurfaceId());
-  const onCloseRef = useRef(options.onClose);
-  const onEscapeRef = useRef(options.onEscape);
-
-  useEffect(() => {
-    onCloseRef.current = options.onClose;
-    onEscapeRef.current = options.onEscape;
-  });
-
-  useEffect(() => {
-    if (!options.enabled) return;
-
-    ensureEscapeListener();
-
-    const surface: OverlaySurface = {
-      id: idRef.current,
-      close: () => onCloseRef.current(),
-      onEscape: () => onEscapeRef.current?.(),
-    };
-    surfaceStack.push(surface);
-
-    return () => {
-      const index = surfaceStack.indexOf(surface);
-      if (index >= 0) surfaceStack.splice(index, 1);
-    };
-  }, [options.enabled, options.type]);
-
-  return idRef.current;
-}
-
 /* ==================== useClickOutside ==================== */
 
 /**

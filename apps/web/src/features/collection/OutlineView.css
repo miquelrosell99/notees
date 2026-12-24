@@ -75,7 +75,7 @@
   height: var(--icon-size-md);
   padding: 0;
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;
@@ -94,7 +94,7 @@
   min-width: 0;
   padding: var(--spacing-tiny) var(--spacing-1);
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: transparent;
   color: var(--md-sys-color-on-surface);
   font-size: var(--font-size-sm);
@@ -184,7 +184,7 @@ button.outline-group__label:hover {
   border: none;
   padding: 0 var(--spacing-1);
   cursor: pointer;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   color: var(--md-sys-color-on-surface-variant);
   opacity: 0;
 }

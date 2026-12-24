@@ -66,7 +66,7 @@ import { CSS } from "@dnd-kit/utilities";
 
 import { EmptyState, Badge, MoreActions, TextField } from "../../components/ui/kit/index.js";
 import { SelectionButton } from "../../components/ui/kit/SelectionButton.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { titleOfNode } from "../../ui/dateDisplay.js";
 import { OutlinerContext, useOutlinerValue } from "../../ui/outliner-context.js";
 import { useBoardOrderPreference, useCoverLayoutPreference } from "../../ui/viewPrefs.js";

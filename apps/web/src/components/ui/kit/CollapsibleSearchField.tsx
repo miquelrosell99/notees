@@ -20,7 +20,7 @@
 
 import { useState } from "react";
 
-import { Icon } from "../../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../../lib/MdiIcon.js';
 import { Button } from "./Button.js";
 import { SearchField } from "./SearchField.js";
 import { Tooltip } from "./Tooltip.js";

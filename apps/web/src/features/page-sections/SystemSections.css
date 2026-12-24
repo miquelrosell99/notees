@@ -49,10 +49,10 @@
   text-align: left;
   border: none;
   background: transparent;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   padding: var(--spacing-2);
   color: var(--md-sys-color-on-surface);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
 }
 
 .nt-section-item:hover {
@@ -116,7 +116,7 @@
   height: var(--height-xs);
   padding: 0;
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;

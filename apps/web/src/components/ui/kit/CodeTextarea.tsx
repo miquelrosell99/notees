@@ -32,7 +32,7 @@ const CatalogTextarea = forwardRef<HTMLTextAreaElement, ComponentProps<'textarea
     return (
       <textarea
         className={cn(
-          "flex min-h-button-lg w-full rounded-input border border-input bg-transparent px-3 py-2 text-base text-on-surface transition-colors duration-short ease-standard placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:cursor-not-allowed",
+          "flex min-h-button-lg w-full rounded-input border border-input bg-transparent px-3 py-2 text-sm text-on-surface transition-colors duration-short ease-standard placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:cursor-not-allowed",
           className,
         )}
         ref={ref}
@@ -110,7 +110,7 @@ export const CodeTextarea = forwardRef<HTMLTextAreaElement, CodeTextareaProps>(
           id={id}
           className={cn(
             'code-textarea min-h-button-lg w-full resize-y whitespace-pre border-outline-variant bg-surface p-3 font-mono text-xs leading-code text-on-surface tab-2',
-            'transition-colors duration-shorter ease-standard placeholder:text-on-surface-variant/50',
+            'transition-colors duration-short ease-standard placeholder:text-on-surface-variant/50',
             'focus-visible:ring-0',
             error && 'code-textarea--error border-error focus-visible:shadow-error-ring-thin',
             !error && valid && 'code-textarea--valid border-primary',

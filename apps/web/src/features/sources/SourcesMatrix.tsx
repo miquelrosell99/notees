@@ -28,7 +28,7 @@ import { useMemo, useRef, useState } from "react";
 import { SYSTEM_CLASS_UUIDS } from "@notees/domain";
 
 import type { AnyClient } from "../../ui/app/clients.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { Button, Checkbox, EmptyState, useClientVersion } from "../../components/ui/kit/index.js";
 import { notificationStore } from "../../components/ui/kit/notificationStore.js";
 import { NodeSelector } from "../pickers/NodeSelector.js";

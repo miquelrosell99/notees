@@ -62,7 +62,7 @@
   text-transform: uppercase;
   color: var(--md-sys-color-on-primary);
   background: var(--md-sys-color-primary);
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   padding: var(--spacing-micro) var(--spacing-2);
 }
 

@@ -32,7 +32,7 @@ import {
 } from "@/core/workspace-client/prefs.js";
 import { pullServerPrefs, pushServerPrefs } from "@/core/workspace-client/prefs-rest.js";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { Button } from "../../components/ui/kit/Button.js";
 import { Card } from "../../components/ui/kit/Card.js";
 import { ConfirmationModal } from "../../components/ui/kit/ConfirmationModal.js";

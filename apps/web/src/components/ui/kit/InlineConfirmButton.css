@@ -9,7 +9,7 @@
 }
 
 .inline-confirm-button--confirming {
-  animation: inline-confirm-shake var(--motion-duration-medium) var(--motion-easing-standard)-in-out;
+  animation: inline-confirm-shake var(--motion-medium) var(--easing-standard)-in-out;
 }
 
 @keyframes inline-confirm-shake {

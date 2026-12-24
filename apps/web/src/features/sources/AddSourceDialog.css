@@ -37,7 +37,7 @@
   padding: var(--spacing-2);
   background: var(--md-sys-color-surface-container-low);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
 }
 
 .add-source-dialog__doc-icon {
@@ -46,7 +46,7 @@
   justify-content: center;
   width: var(--spacing-12);
   height: var(--spacing-12);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-surface);
   color: var(--md-sys-color-on-surface-variant);
 }
@@ -76,7 +76,7 @@
 
 .add-source-dialog__chip {
   padding: 0 var(--spacing-2);
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   background: var(--md-sys-color-surface-container-high);
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--font-size-2xs);
@@ -150,7 +150,7 @@
   gap: var(--spacing-3);
   padding: var(--spacing-2);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-surface-container-low);
 }
 
@@ -214,7 +214,7 @@
   width: var(--spacing-8);
   height: var(--spacing-8);
   border: none;
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;

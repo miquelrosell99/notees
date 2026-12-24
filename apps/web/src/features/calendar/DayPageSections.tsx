@@ -28,7 +28,7 @@ import type { ClientNode, WorkspaceClient } from "@/core/workspace-client/index.
 
 import { Section } from "../../ui/Section.js";
 import { titleOf } from "../../ui/dateDisplay.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import {
   createdTodayBounds,
   partitionOpenTasks,

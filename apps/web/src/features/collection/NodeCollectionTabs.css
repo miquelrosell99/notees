@@ -56,7 +56,7 @@
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--font-size-sm);
   padding: var(--spacing-1) var(--spacing-2);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -71,7 +71,7 @@
    chrome reads as tabs alone at rest. */
 .nt-node-collection-tabs__tabs .tabs__add-slot {
   opacity: 0;
-  transition: opacity var(--motion-duration-short) var(--motion-easing-standard);
+  transition: opacity var(--motion-short) var(--easing-standard);
 }
 
 .nt-node-collection-tabs__tabs:hover .tabs__add-slot,

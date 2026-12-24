@@ -76,7 +76,7 @@ import type { ContentAst } from "@notees/protocol";
 import { uuidv7 } from "uuidv7";
 
 import { rendersAsInlineBlock } from "@notees/domain";
-import { Icon } from "./Icon.js";
+import { MdiIcon as Icon } from '../lib/MdiIcon.js';
 
 import { applyTextEdit } from "@/editor/edit-apply.js";
 import { withCandidateSpans } from "@/editor/capture.js";

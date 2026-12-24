@@ -35,15 +35,13 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-  /* The top margin is one step smaller than the others:
-     the top bar's 44px height already carries slack below its controls, so
-     a full spacing-3 here stacked into a double gap under the bar. The
-     left/right/bottom margins keep the shell's spacing-3 canvas rhythm. */
-  margin: var(--spacing-2) var(--spacing-3) var(--spacing-3) 0;
+  /* Shell B card-on-backdrop: one 8px outer gap on the ground around the
+     20px radius level-1 content card. */
+  margin: var(--spacing-2);
   background: var(--md-sys-color-surface);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-card);
-  box-shadow: var(--shadow-elevation-1);
+  border-radius: var(--radius-card);
+  box-shadow: var(--elevation-1);
   overflow-y: auto;
   overflow-x: hidden;
 }

@@ -40,13 +40,13 @@
   padding: var(--spacing-2) var(--spacing-2-5);
   text-align: start;
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-surface-container-low);
   color: var(--md-sys-color-on-surface);
   cursor: pointer;
   transition:
-    background var(--motion-duration-short) var(--motion-easing-standard),
-    border-color var(--motion-duration-short) var(--motion-easing-standard);
+    background var(--motion-short) var(--easing-standard),
+    border-color var(--motion-short) var(--easing-standard);
 }
 
 .nt-property-create__type:hover {

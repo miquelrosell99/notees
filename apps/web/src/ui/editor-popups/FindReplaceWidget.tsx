@@ -20,7 +20,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
-import { Icon } from "../Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { executeBlockSearch, type BlockMatch } from "./block-find-replace.js";
 import "./FindReplaceWidget.css";
 

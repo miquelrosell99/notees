@@ -50,7 +50,7 @@ import { Spinner } from "../../components/ui/kit/Spinner.js";
 import { Tabs } from "../../components/ui/kit/Tabs.js";
 import { Tooltip } from "../../components/ui/kit/Tooltip.js";
 import { useClientVersion } from "../../components/ui/kit/useClientVersion.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { titleOf } from "../../ui/dateDisplay.js";
 import type { AnyClient } from "../../ui/app/Sidebar.js";
 import { SyncStatusHero } from "./SyncStatusHero.js";

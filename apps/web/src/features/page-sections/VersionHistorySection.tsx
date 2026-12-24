@@ -27,7 +27,7 @@ import type { OperationFeedEntry, WorkspaceClient } from "@/core/workspace-clien
 import { Button } from "../../components/ui/kit/Button.js";
 import { ListRow } from "../../components/ui/kit/index.js";
 import { Spinner } from "../../components/ui/kit/Spinner.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { NodeViewSection } from "./NodeViewSection.js";
 import { relativeTime } from "./ActivityLogSection.js";
 import "./VersionHistorySection.css";

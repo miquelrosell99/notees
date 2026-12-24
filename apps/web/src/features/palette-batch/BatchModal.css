@@ -5,14 +5,14 @@
 .nt-batch-modal .modal__content {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--spacing-3);
   min-height: 12lh;
 }
 
 .nt-batch-argument {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--spacing-3);
   min-height: inherit;
 }
 
@@ -24,7 +24,7 @@
 .nt-batch-review {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--spacing-3);
   align-items: flex-start;
 }
 
@@ -51,7 +51,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-2);
+  gap: var(--spacing-3);
   width: 100%;
 }
 

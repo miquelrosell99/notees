@@ -5,7 +5,7 @@
   padding: var(--spacing-3);
   margin-top: var(--spacing-3);
   background: var(--md-sys-color-error-container);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-popover);
   color: var(--md-sys-color-error);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
 }

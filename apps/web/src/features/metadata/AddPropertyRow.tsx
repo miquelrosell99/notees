@@ -4,7 +4,7 @@ import { AddPill } from "../../components/ui/kit/AddPill.js";
 import { SearchField } from "../../components/ui/kit/SearchField.js";
 import { useClientVersion } from "../../components/ui/kit/useClientVersion.js";
 import { usePopupDismissal } from "../../components/ui/kit/usePopupDismissal.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { PropertyCreateModal } from "./PropertyCreateModal.js";
 import { ScopeRemedyButton } from "./ScopeRemedyButton.js";
 import { eligibleSchemasForNode, realizeCandidatesOf } from "./schemaEligibility.js";

@@ -13,7 +13,7 @@
 import React from 'react';
 import { resolveIconSize } from './iconSizes.js';
 
-export interface IconProps {
+export interface MdiIconProps {
   /** MDI CSS class string, e.g. "mdi mdi-heart-outline" or "mdi-heart-outline" */
   path: string;
   /** Size multiplier (1 = 24px), named token (e.g. "sm"), or explicit CSS string */
@@ -99,7 +99,7 @@ export function resolveMdiIconName(path: string): string | null {
   return resolved !== null && resolved.kind === "mdi" ? resolved.name : null;
 }
 
-export const Icon: React.FC<IconProps> = ({
+export const MdiIcon: React.FC<MdiIconProps> = ({
   path,
   size = 1,
   color,

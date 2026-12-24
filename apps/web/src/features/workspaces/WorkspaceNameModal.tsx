@@ -5,7 +5,7 @@
  * existing workspace (and, with different copy, for naming new ones).
  */
 import { useState, useEffect, useRef } from "react";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 
 import { Modal } from "../../components/ui/kit/Modal.js";
 import { Button } from "../../components/ui/kit/Button.js";

@@ -182,7 +182,7 @@
   height: var(--spacing-micro);
   background: var(--md-sys-color-primary);
   pointer-events: none;
-  z-index: var(--z-node-overlay);
+  z-index: var(--z-overlay);
 }
 
 /* The drop landing label: rides the indicator line's start, naming the new
@@ -194,7 +194,7 @@
   left: 0;
   bottom: calc(100% + var(--spacing-1));
   padding: var(--spacing-1) var(--spacing-2);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-primary);
   color: var(--md-sys-color-on-primary);
   font: var(--font-label-medium);
@@ -219,7 +219,7 @@
 
 .nt-block--drag-source > .nt-block-row {
   background: color-mix(in srgb, var(--md-sys-color-primary) 8%, var(--md-sys-color-surface-container-high));
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
 }
 
 /* The floating drag preview: a FILLED card with the block's full text ("way better card text visibility"). Two positional modes share
@@ -235,20 +235,20 @@
   padding: var(--spacing-2) var(--spacing-3);
   background: var(--md-sys-color-surface);
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-medium);
-  box-shadow: var(--shadow-elevation-2);
-  font-size: var(--font-size-base);
+  border-radius: var(--radius-item);
+  box-shadow: var(--elevation-2);
+  font-size: var(--font-size-sm);
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
 .nt-drop-preview {
   position: fixed;
-  z-index: var(--z-node-overlay);
+  z-index: var(--z-overlay);
   pointer-events: none;
   transition:
-    left var(--motion-duration-shorter) var(--motion-easing-standard),
-    top var(--motion-duration-shorter) var(--motion-easing-standard);
+    left var(--motion-short) var(--easing-standard),
+    top var(--motion-short) var(--easing-standard);
 }
 
 .nt-drop-preview__badge {
@@ -276,9 +276,9 @@
   margin: 0;
   padding: var(--spacing-1-5) var(--spacing-2-5);
   border: 1px solid var(--md-sys-color-error);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-error-container);
   color: var(--md-sys-color-error);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
 }
 

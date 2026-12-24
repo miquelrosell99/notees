@@ -106,7 +106,7 @@
 .settings-item__select {
   padding: var(--spacing-2) var(--spacing-3);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-surface);
   font: var(--font-body-medium);
   color: var(--md-sys-color-on-surface);
@@ -135,7 +135,7 @@
   font: var(--font-label-small);
   font-weight: 600;
   /* The §7 tag/badge recipe radius — the same tier as the kit Badge. */
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   vertical-align: middle;
 }
 
@@ -218,7 +218,7 @@
   background: var(--md-sys-color-surface-container-high);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
   border-bottom-width: var(--border-width-thick);
-  border-radius: var(--shape-extra-small);
+  border-radius: var(--radius-popover);
   font: var(--font-label-small);
   color: var(--md-sys-color-on-surface-variant);
   font-family: var(--font-family-mono);
@@ -228,7 +228,7 @@
 .settings-user-card {
   width: 100%;
   background: var(--md-sys-color-surface-container);
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   padding: var(--spacing-5);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
 }
@@ -250,7 +250,7 @@
   justify-content: center;
   background: var(--md-sys-color-primary);
   color: var(--md-sys-color-on-primary);
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   font: var(--font-title-large);
 
   /* No shadow on this chrome (local choice, not a design-system rule). */
@@ -335,12 +335,12 @@
   padding: var(--spacing-2) var(--spacing-3);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
   /* The shape spec: inputs ride the 12px tier. */
-  border-radius: var(--shape-extra-large);
+  border-radius: var(--radius-input);
   background: var(--md-sys-color-surface);
   color: var(--md-sys-color-on-surface);
   font: var(--font-body-medium);
-  outline: none;
-  transition: border-color var(--motion-duration-short) var(--motion-easing-standard);
+  outline: var(--border-width-thick) solid transparent;
+  transition: border-color var(--motion-short) var(--easing-standard);
 }
 
 .settings-form-input:focus {
@@ -351,7 +351,7 @@
   padding: var(--spacing-2) var(--spacing-3);
   background: var(--md-sys-color-error-container);
   color: var(--md-sys-color-on-error-container);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   font: var(--font-body-small);
   margin-bottom: var(--spacing-3);
 }
@@ -360,7 +360,7 @@
   padding: var(--spacing-2) var(--spacing-3);
   background: var(--md-sys-color-success-container);
   color: var(--md-sys-color-on-success-container);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   font: var(--font-body-small);
   margin-bottom: var(--spacing-3);
 }
@@ -385,10 +385,10 @@
   gap: var(--spacing-2);
   padding: var(--spacing-3) var(--spacing-4);
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   font: var(--font-label-large);
   cursor: pointer;
-  transition: background-color var(--motion-duration-short) var(--motion-easing-standard), border-color var(--motion-duration-short) var(--motion-easing-standard), color var(--motion-duration-short) var(--motion-easing-standard);
+  transition: background-color var(--motion-short) var(--easing-standard), border-color var(--motion-short) var(--easing-standard), color var(--motion-short) var(--easing-standard);
 }
 
 /* --- Features tab: the core class families --------------------------------
@@ -408,7 +408,7 @@
   height: var(--spacing-8);
   flex: none;
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   color: var(--md-sys-color-on-surface-variant);
   background: var(--md-sys-color-surface-container);
 }
@@ -427,6 +427,6 @@
 }
 
 .settings-feature-row__powers {
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   color: var(--md-sys-color-on-surface-variant);
 }

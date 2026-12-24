@@ -13,7 +13,7 @@
    table hands the focus here). Programmatic-focus only, no tab stop —
    keyboard focus shows the accent ring on :focus-visible. */
 .nt-sources-hub__detail-focus {
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
   height: 100%;
   display: flex;
   flex-direction: column;

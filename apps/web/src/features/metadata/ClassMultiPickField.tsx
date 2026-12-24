@@ -8,7 +8,7 @@
 
 import { useRef, useState } from "react";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { SelectTrigger } from "../../components/ui/kit/SelectTrigger.js";
 import { NodeSelector } from "../pickers/NodeSelector.js";
 import { titleOf } from "../../ui/dateDisplay.js";

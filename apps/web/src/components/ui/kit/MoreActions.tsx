@@ -11,7 +11,7 @@
  * secondary actions contributes no chrome. Rows close the panel on select.
  */
 
-import { Icon } from "../../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../../lib/MdiIcon.js';
 import { ButtonWithPanel } from "./ButtonWithPanel.js";
 import "./MoreActions.css";
 

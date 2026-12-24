@@ -48,7 +48,7 @@ import { Fragment, type ReactNode } from "react";
 import { cssColorFor } from "../components/ui/kit/colorPresets.js";
 import { notifyNodeHover } from "../features/node-menu/NodeHoverPreview.js";
 import { recordLinkVisit } from "../core/link-visits.js";
-import { Icon } from "./Icon.js";
+import { MdiIcon as Icon } from '../lib/MdiIcon.js';
 import { normalizeExternalHref, splitMarkdownLinks } from "@notees/domain";
 
 export interface InlineTokensProps {

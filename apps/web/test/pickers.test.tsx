@@ -506,7 +506,7 @@ describe("metadata pickers (ported popups)", () => {
     expandProperties();
     const row = screen.getByText("archived").closest(".nt-props-sidebar__prop, .nt-property-boolean") as HTMLElement;
     const toggle = within(row).getByRole("checkbox", { name: "Property archived" });
-    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect((toggle as HTMLInputElement).checked).toBe(true);
     fireEvent.click(toggle);
     await flushWrites();
     expect(client.getEffectiveProperties(pageId)).toEqual([

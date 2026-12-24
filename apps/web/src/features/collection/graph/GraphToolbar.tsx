@@ -6,7 +6,7 @@
  */
 
 import {
-  BooleanToggle,
+  ToggleSwitch,
   ButtonWithPanel,
   Chip,
   Dropdown,
@@ -62,7 +62,7 @@ export function GraphToolbar({
               ariaLabel="Physics preset"
             />
           </div>
-          <BooleanToggle
+          <ToggleSwitch
             size="sm"
             label="Simulation"
             description="Run or pause the physics"
@@ -70,7 +70,7 @@ export function GraphToolbar({
             checked={!prefs.paused}
             onChange={(checked) => patch({ paused: !checked })}
           />
-          <BooleanToggle
+          <ToggleSwitch
             size="sm"
             label="Link-count attraction"
             description="More connected nodes attract more strongly"
@@ -78,7 +78,7 @@ export function GraphToolbar({
             checked={prefs.linkCountAttraction}
             onChange={(checked) => patch({ linkCountAttraction: checked })}
           />
-          <BooleanToggle
+          <ToggleSwitch
             size="sm"
             label="Central gravity"
             description="Gather strays toward the middle (off by default — it fights the layout's own spacing)"
@@ -86,7 +86,7 @@ export function GraphToolbar({
             checked={prefs.centralGravityOn}
             onChange={(checked) => patch({ centralGravityOn: checked })}
           />
-          <BooleanToggle
+          <ToggleSwitch
             size="sm"
             label="Mass accumulation"
             description="Parents resist movement by descendant weight"
@@ -94,7 +94,7 @@ export function GraphToolbar({
             checked={prefs.massAccumulation}
             onChange={(checked) => patch({ massAccumulation: checked })}
           />
-          <BooleanToggle
+          <ToggleSwitch
             size="sm"
             label="Clustering"
             description="Communities hold together and separate from each other"
@@ -182,7 +182,7 @@ export function GraphToolbar({
           </Chip>
         ))}
       </div>
-      <BooleanToggle
+      <ToggleSwitch
         size="sm"
         label="Class nodes"
         description="Show classes as nodes"
@@ -190,7 +190,7 @@ export function GraphToolbar({
         checked={prefs.showClasses}
         onChange={(checked) => patch({ showClasses: checked })}
       />
-      <BooleanToggle
+      <ToggleSwitch
         size="sm"
         label="Orphans"
         description="Nodes with no visible links"
@@ -227,7 +227,7 @@ export function GraphToolbar({
       )}
       <div className="nt-graph__settings-visibility">
         <span className="nt-graph__settings-heading">Visibility</span>
-        <BooleanToggle
+        <ToggleSwitch
           size="sm"
           label="Day pages"
           description="Daily journal pages"
@@ -235,7 +235,7 @@ export function GraphToolbar({
           checked={prefs.journalDay}
           onChange={(checked) => patch({ journalDay: checked })}
         />
-        <BooleanToggle
+        <ToggleSwitch
           size="sm"
           label="Month pages"
           description="Monthly journal pages"
@@ -243,7 +243,7 @@ export function GraphToolbar({
           checked={prefs.journalMonth}
           onChange={(checked) => patch({ journalMonth: checked })}
         />
-        <BooleanToggle
+        <ToggleSwitch
           size="sm"
           label="Year pages"
           description="Yearly journal pages"
@@ -251,7 +251,7 @@ export function GraphToolbar({
           checked={prefs.journalYear}
           onChange={(checked) => patch({ journalYear: checked })}
         />
-        <BooleanToggle
+        <ToggleSwitch
           size="sm"
           label="System pages"
           description="The Inbox and legacy scaffolding"

@@ -44,7 +44,7 @@ describe("ReadItLaterFeatureRow", () => {
     const client = await seedClient();
     render(<ReadItLaterFeatureRow client={client} />);
     const toggle = screen.getByRole("switch", { name: "Read later feature" });
-    expect(toggle).toHaveAttribute("aria-checked", "true"); // absent row = enabled
+    expect((toggle as HTMLInputElement).checked).toBe(true); // absent row = enabled
     fireEvent.click(toggle);
     await vi.waitFor(() => expect(client.isFeatureEnabled("readItLater" as never)).toBe(false));
     fireEvent.click(toggle);

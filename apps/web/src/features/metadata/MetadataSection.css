@@ -46,9 +46,9 @@ button.nt-property-name:hover {
 }
 
 button.nt-property-name:focus-visible {
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
   box-shadow: var(--shadow-focus-ring);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
 }
 
 .node-metadata-pills {
@@ -92,7 +92,7 @@ span.pill__text {
   font: inherit;
   line-height: 1;
   flex-shrink: 0;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
 }
 
 /* Hover-reveal right icon: the pill only grows horizontally (the text never
@@ -105,9 +105,9 @@ span.pill__text {
   opacity: var(--opacity-0);
   overflow: hidden;
   transition:
-    opacity var(--motion-duration-short) var(--motion-easing-standard),
-    max-width var(--motion-duration-short) var(--motion-easing-standard),
-    margin var(--motion-duration-short) var(--motion-easing-standard);
+    opacity var(--motion-short) var(--easing-standard),
+    max-width var(--motion-short) var(--easing-standard),
+    margin var(--motion-short) var(--easing-standard);
 }
 
 .pill--hover-reveal-right:hover .pill__right-button,
@@ -241,7 +241,7 @@ span.pill__text {
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--font-size-2xs);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   padding: 0 var(--spacing-2);
   flex-shrink: 0;
 }
@@ -329,7 +329,7 @@ span.pill__text {
      border rides transparent at rest so the focus border draws without a
      layout shift; the read-only projection stays super-clean. */
   border: var(--border-width-default) solid transparent;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   background: transparent;
   color: var(--md-sys-color-on-surface);
   min-width: var(--layout-size-md);
@@ -350,7 +350,7 @@ button.nt-property-value:hover {
 
 input.nt-property-value:focus,
 button.nt-property-value:focus {
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
   background: var(--md-sys-color-surface-container);
   border-color: var(--md-sys-color-primary);
 }
@@ -440,7 +440,7 @@ button.nt-property-value:focus-visible {
   justify-content: center;
   padding: var(--spacing-1);
   border: none;
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;
@@ -467,7 +467,7 @@ button.nt-property-value:focus-visible {
   justify-content: center;
   padding: var(--spacing-1);
   border: none;
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;
@@ -513,7 +513,7 @@ button.nt-property-value:focus-visible {
   align-items: center;
   color: var(--md-sys-color-on-surface-variant);
   text-decoration: none;
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   padding: var(--spacing-1);
 }
 
@@ -591,10 +591,10 @@ button.nt-property-value:focus-visible {
   gap: var(--spacing-2);
   min-height: var(--height-sm);
   padding: var(--spacing-micro) var(--spacing-2);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   cursor: pointer;
   color: var(--md-sys-color-on-surface);
-  transition: background var(--motion-duration-short) var(--motion-easing-standard);
+  transition: background var(--motion-short) var(--easing-standard);
 }
 
 .nt-property-select__trigger:hover {
@@ -602,7 +602,7 @@ button.nt-property-value:focus-visible {
 }
 
 .nt-property-select__trigger:focus-visible {
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
   box-shadow: var(--shadow-focus-ring);
 }
 
@@ -639,7 +639,7 @@ button.nt-property-value:focus-visible {
   background: none;
   color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
 }
 
 .nt-property-select__nav:hover {
@@ -648,7 +648,7 @@ button.nt-property-value:focus-visible {
 }
 
 .nt-property-select__nav:focus-visible {
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
   box-shadow: var(--shadow-focus-ring);
 }
 
@@ -672,7 +672,7 @@ button.nt-property-value:focus-visible {
   font: inherit;
   line-height: 1;
   cursor: pointer;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   opacity: var(--opacity-60);
 }
 
@@ -694,9 +694,9 @@ button.nt-property-value:focus-visible {
   margin-inline-start: 0;
   overflow: hidden;
   opacity: 0;
-  transition: opacity var(--motion-duration-short) var(--motion-easing-standard),
-              max-width var(--motion-duration-short) var(--motion-easing-standard),
-              margin var(--motion-duration-short) var(--motion-easing-standard);
+  transition: opacity var(--motion-short) var(--easing-standard),
+              max-width var(--motion-short) var(--easing-standard),
+              margin var(--motion-short) var(--easing-standard);
 }
 
 .nt-property-select:hover .nt-property-select__nav,
@@ -822,8 +822,8 @@ button.nt-property-value:focus-visible {
   padding: var(--spacing-2);
   background: var(--md-sys-color-surface-container-high);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-floating-panel);
-  box-shadow: var(--shadow-elevation-2);
+  border-radius: var(--radius-popover);
+  box-shadow: var(--elevation-2);
 }
 
 .nt-add-property-popup .search-field {
@@ -845,10 +845,10 @@ button.nt-property-value:focus-visible {
   gap: var(--spacing-2);
   padding: var(--spacing-1-5) var(--spacing-2);
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: transparent;
   color: var(--md-sys-color-on-surface);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   text-align: left;
 }
 
@@ -979,7 +979,7 @@ button.nt-property-value:focus-visible {
   flex-shrink: 0;
   width: var(--spacing-5-5);
   height: var(--spacing-5-5);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-surface-container-high);
   color: var(--md-sys-color-on-surface-variant);
   overflow: hidden;
@@ -1005,7 +1005,7 @@ button.nt-property-value:focus-visible {
   border: none;
   padding: 0;
   cursor: pointer;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
 }
 
 .nt-asset-item__name:hover {
@@ -1024,7 +1024,7 @@ button.nt-property-value:focus-visible {
   gap: var(--spacing-1);
   flex-shrink: 0;
   opacity: 0;
-  transition: opacity var(--motion-duration-short) ease;
+  transition: opacity var(--motion-short) ease;
 }
 
 .nt-asset-item:hover .nt-asset-item__actions,
@@ -1044,7 +1044,7 @@ button.nt-property-value:focus-visible {
   font: inherit;
   line-height: 1;
   cursor: pointer;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
 }
 
 .nt-asset-item__action:hover {
@@ -1084,12 +1084,12 @@ button.nt-property-value:focus-visible {
   background: var(--md-sys-color-surface-container-lowest);
   color: var(--md-sys-color-on-surface);
   border: var(--spacing-hairline) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-popover);
   font: var(--font-body-small);
 }
 
 .nt-property-settings__input:focus-visible {
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
   box-shadow: var(--shadow-focus-ring);
   border-color: var(--md-sys-color-primary);
 }
@@ -1143,10 +1143,10 @@ button.nt-property-value:focus-visible {
   padding: 0;
   border: none;
   background: transparent;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;
-  transition: background var(--motion-duration-short) var(--motion-easing-standard);
+  transition: background var(--motion-short) var(--easing-standard);
 }
 
 .nt-property-settings__option-icon:hover {

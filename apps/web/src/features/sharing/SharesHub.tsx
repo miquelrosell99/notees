@@ -21,7 +21,7 @@ import { titleOfNode } from "../../ui/dateDisplay.js";
 import type { WorkerClient } from "@/core/worker-client.js";
 import type { WorkspaceClient } from "@/core/workspace-client/index.js";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { nodeIcon } from "../../ui/iconFor.js";
 import { relativeTime } from "../page-sections/ActivityLogSection.js";
 import { Badge } from "../../components/ui/kit/Badge.js";
@@ -206,12 +206,13 @@ export function SharesHub({
   }
 
   return (
+    <>
     <Tabs value={activeTab} onChange={handleTabChange} className="nt-shares-hub">
       <SurfaceTopBar
         lead={
           <Tabs.List aria-label="Share management">
             <Tabs.Tab value="shares">
-              Shares <Badge size="sm">{liveShares.length}</Badge>
+              Shares {liveShares.length > 0 && <Badge size="sm">{liveShares.length}</Badge>}
             </Tabs.Tab>
             <Tabs.Tab value="activity" icon="mdi mdi-history">
               Activity
@@ -500,15 +501,16 @@ export function SharesHub({
           </div>
         </div>
       </Tabs.Panel>
-      {openingConfidential !== null && (
-        <ConfidentialViewModal
-          serverUrl={serverUrl}
-          credential={credential}
-          share={openingConfidential}
-          onClose={() => setOpeningConfidential(null)}
-        />
-      )}
     </Tabs>
+    {openingConfidential !== null && (
+      <ConfidentialViewModal
+        serverUrl={serverUrl}
+        credential={credential}
+        share={openingConfidential}
+        onClose={() => setOpeningConfidential(null)}
+      />
+    )}
+    </>
   );
 }
 

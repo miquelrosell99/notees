@@ -51,7 +51,7 @@ import {
   useSectionViews,
 } from "./sectionViews.js";
 import { Button, Badge, ConfirmationModal, Modal, Tabs, TextField } from "../../components/ui/kit/index.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import type { AnyClient } from "./types.js";
 import "./NodeCollectionTabs.css";
 

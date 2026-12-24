@@ -9,13 +9,13 @@
 
 .key-workspace-modal__explain {
   margin: 0;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   color: var(--md-sys-color-on-surface-variant);
 }
 
 .key-workspace-modal__error {
   margin: 0;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   color: var(--md-sys-color-error);
 }
 

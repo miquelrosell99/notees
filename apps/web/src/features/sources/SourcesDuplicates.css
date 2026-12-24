@@ -25,7 +25,7 @@
   flex-direction: column;
   gap: var(--spacing-1);
   padding: var(--spacing-3);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-surface-container-low);
 }
 

@@ -53,7 +53,7 @@ import { Badge } from "../../components/ui/kit/index.js";
 import { Input } from "../../components/ui/kit/Input.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { useSidePanel } from "../../components/ui/kit/SidePanel.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { useQueryRun, type QueryRunState } from "../../ui/queryRun.js";
 import { CollectionHub } from "../collection/CollectionHub.js";
 import type { AnyClient, NodeCollectionItem } from "../collection/types.js";

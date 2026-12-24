@@ -6,10 +6,17 @@
 /* The header layout: header left, cover card right (stacks on
    mobile, the narrow breakpoint). */
 .page-header-section {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr auto;
   gap: var(--spacing-1) var(--spacing-4);
   align-items: start;
+}
+
+.page-header-section:has(.nt-covercard--collapsed) .page-header-section__cover {
+  position: absolute;
+  top: 0;
+  right: 0;
 }
 
 /* The panelled page's gap below the header rides the SECTION, not a margin
@@ -34,6 +41,8 @@
 .page-header-section__cover {
   grid-column: 2;
   grid-row: 1;
+  align-self: start;
+  justify-self: end;
 }
 
 @media (width <= 768px) {

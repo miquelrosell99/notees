@@ -4,11 +4,11 @@
   position: fixed;
   background: var(--md-sys-color-surface-container-high);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-floating-panel);
+  border-radius: var(--radius-popover);
   box-shadow: var(--elevation-2);
   padding: var(--spacing-3);
   /* --z-floating: transient popups fly above the modal band. */
-  z-index: var(--z-floating);
+  z-index: var(--z-floating-above-modal);
   min-width: var(--layout-size-4xl);
 }
 

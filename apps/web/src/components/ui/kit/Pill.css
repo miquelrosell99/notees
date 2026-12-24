@@ -5,13 +5,13 @@
   padding: var(--spacing-1) var(--spacing-2-5);
   background-color: var(--md-sys-color-surface-container-high);
   color: var(--md-sys-color-on-surface);
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   font: var(--font-label-medium);
   border: var(--border-width-default) solid transparent;
-  transition: background-color var(--motion-duration-short) var(--motion-easing-standard),
-              border-color var(--motion-duration-short) var(--motion-easing-standard),
-              box-shadow var(--motion-duration-short) var(--motion-easing-standard),
-              transform var(--motion-duration-short) var(--motion-easing-tactile);
+  transition: background-color var(--motion-short) var(--easing-standard),
+              border-color var(--motion-short) var(--easing-standard),
+              box-shadow var(--motion-short) var(--easing-standard),
+              transform var(--motion-short) var(--easing-tactile);
 }
 
 .pill:hover {
@@ -19,7 +19,7 @@
 }
 
 .pill:focus-visible {
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
   box-shadow: var(--shadow-focus-ring);
   border-color: var(--md-sys-color-primary);
 }
@@ -40,7 +40,7 @@
 .pill__option-dot {
   width: var(--spacing-2);
   height: var(--spacing-2);
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   flex-shrink: 0;
 }
 
@@ -65,11 +65,11 @@
   line-height: 1;
   /* corner-full like every fleet button (ruling) — the hover
      wash was a square before. */
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   opacity: var(--opacity-70);
-  transition: opacity var(--motion-duration-short) var(--motion-easing-standard),
-              max-width var(--motion-duration-short) var(--motion-easing-standard),
-              margin var(--motion-duration-short) var(--motion-easing-standard);
+  transition: opacity var(--motion-short) var(--easing-standard),
+              max-width var(--motion-short) var(--easing-standard),
+              margin var(--motion-short) var(--easing-standard);
 }
 
 .pill__right-button:hover {
@@ -79,7 +79,7 @@
 .pill__right-button:focus-visible {
   outline: var(--border-width-thick) solid var(--md-sys-color-primary);
   outline-offset: var(--spacing-micro);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
 }
 
 /* Hover-reveal right icon: pill expands to show the icon on hover/focus.
@@ -95,9 +95,9 @@
   opacity: 0;
   margin-inline-start: 0;
   overflow: hidden;
-  transition: opacity var(--motion-duration-short) var(--motion-easing-standard),
-              max-width var(--motion-duration-short) var(--motion-easing-standard),
-              margin var(--motion-duration-short) var(--motion-easing-standard);
+  transition: opacity var(--motion-short) var(--easing-standard),
+              max-width var(--motion-short) var(--easing-standard),
+              margin var(--motion-short) var(--easing-standard);
 }
 
 .pill--hover-reveal-right:hover .pill__right-button,
@@ -117,17 +117,17 @@
   padding: 0 var(--spacing-tiny);
   margin: 0 var(--spacing-hairline);
   background: color-mix(in srgb, var(--md-sys-color-on-surface) 5%, transparent);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   border-bottom: var(--border-width-medium) dotted var(--md-sys-color-outline);
   color: var(--md-sys-color-on-surface);
   font: inherit;
   line-height: inherit;
   gap: var(--spacing-micro);
-  transition: background var(--motion-duration-short) var(--motion-easing-standard),
-              border-color var(--motion-duration-short) var(--motion-easing-standard),
-              border-bottom-style var(--motion-duration-short) var(--motion-easing-standard),
-              box-shadow var(--motion-duration-short) var(--motion-easing-standard),
-              transform var(--motion-duration-short) var(--motion-easing-tactile);
+  transition: background var(--motion-short) var(--easing-standard),
+              border-color var(--motion-short) var(--easing-standard),
+              border-bottom-style var(--motion-short) var(--easing-standard),
+              box-shadow var(--motion-short) var(--easing-standard),
+              transform var(--motion-short) var(--easing-tactile);
 }
 
 .pill--link:hover,
@@ -168,7 +168,7 @@
 .pill--link-page[style*="background"],
 .pill--link-block[style*="background"],
 .pill--link-class[style*="background"] {
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   padding: 0 var(--spacing-tiny);
 }
 
@@ -195,8 +195,8 @@
   font-size: var(--font-size-sm);
   color: var(--md-sys-color-on-surface-variant);
   background: none;
-  border: var(--border-width-default) dashed var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-full);
+  border: var(--border-width-default) solid transparent;
+  border-radius: var(--radius-full);
   padding: var(--spacing-1) var(--spacing-2);
   cursor: pointer;
 }
@@ -220,8 +220,12 @@
 }
 
 .pill--add:hover {
-  border-color: var(--md-sys-color-on-surface-variant);
+  background: var(--md-sys-color-hover-overlay);
   color: var(--md-sys-color-on-surface);
+}
+
+.pill--add:active {
+  background: var(--md-sys-color-pressed-overlay);
 }
 
 /* The label rides the button's cursor everywhere: feature styles reset

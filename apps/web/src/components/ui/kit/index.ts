@@ -8,7 +8,7 @@
 export { AudioPlayer } from './AudioPlayer.js';
 export { AUDIO_SPEEDS } from './AudioPlayer.js';
 export { Button } from './Button.js';
-export type { ButtonProps, ButtonVariant, ButtonSize, ButtonHapticIntensity, ButtonBadge } from './Button.js';
+export type { ButtonProps, ButtonVariant, ButtonSize, ButtonBadge } from './Button.js';
 
 export { Dropdown } from './Dropdown.js';
 export type { DropdownProps, DropdownOption, DropdownSize } from './Dropdown.js';
@@ -73,8 +73,6 @@ export type { LoadingSkeletonProps, SkeletonProps, SkeletonShape, SkeletonWidth 
 export { TextField } from './TextField.js';
 export type { TextFieldProps, TextFieldSize } from './TextField.js';
 
-export { ToggleSwitch } from './ToggleSwitch.js';
-export type { ToggleSwitchProps, ToggleSwitchSize } from './ToggleSwitch.js';
 
 export { SelectionButton } from './SelectionButton.js';
 export type {
@@ -84,8 +82,6 @@ export type {
   SelectionButtonOrientation,
 } from './SelectionButton.js';
 
-export { BooleanToggle } from './BooleanToggle.js';
-export type { BooleanToggleProps, BooleanToggleSize } from './BooleanToggle.js';
 
 export { RepeatControl } from './RepeatControl.js';
 export type { RepeatControlProps } from './RepeatControl.js';
@@ -101,6 +97,8 @@ export type { SortMenuButtonProps, SortMenuOption } from './SortMenuButton.js';
 export { MoreActions } from './MoreActions.js';
 export type { MoreActionsProps, MoreActionsItem } from './MoreActions.js';
 
+export { ToggleSwitch } from './ToggleSwitch.js';
+export type { ToggleSwitchProps, ToggleSwitchSize } from './ToggleSwitch.js';
 export { Checkbox } from './Checkbox.js';
 export type { CheckboxProps, CheckboxSize } from './Checkbox.js';
 export { Radio, RadioGroup } from './Radio.js';

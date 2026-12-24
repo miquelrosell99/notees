@@ -97,6 +97,27 @@
         "onPrimary": "#f7f4ec",
         "primaryContainer": "#e6e6e5",
         "onPrimaryContainer": "#211a14"
+      },
+      "oled": {
+        "surfaceDim": "#000000",
+        "surfaceBright": "#1c1a18",
+        "surfaceContainerLowest": "#000000",
+        "surfaceContainerLow": "#0d0c0b",
+        "background": "#000000",
+        "onBackground": "#f4f3f1",
+        "surface": "#000000",
+        "onSurface": "#f4f3f1",
+        "surfaceVariant": "#121110",
+        "onSurfaceVariant": "#b3aca2",
+        "surfaceContainer": "#131211",
+        "surfaceContainerHigh": "#1a1917",
+        "surfaceContainerHighest": "#22201d",
+        "outline": "#2e2a24",
+        "outlineVariant": "#221f1a",
+        "primary": "#f4f3f1",
+        "onPrimary": "#161412",
+        "primaryContainer": "#313130",
+        "onPrimaryContainer": "#f4f3f1"
       }
     },
     "moss": {
@@ -141,6 +162,27 @@
         "onPrimary": "#ffffff",
         "primaryContainer": "#e8edeb",
         "onPrimaryContainer": "#252b20"
+      },
+      "oled": {
+        "surfaceDim": "#000000",
+        "surfaceBright": "#1c1a18",
+        "surfaceContainerLowest": "#000000",
+        "surfaceContainerLow": "#0d0c0b",
+        "background": "#000000",
+        "onBackground": "#f4f3f1",
+        "surface": "#000000",
+        "onSurface": "#f4f3f1",
+        "surfaceVariant": "#121110",
+        "onSurfaceVariant": "#b3aca2",
+        "surfaceContainer": "#131211",
+        "surfaceContainerHigh": "#1a1917",
+        "surfaceContainerHighest": "#22201d",
+        "outline": "#2e2a24",
+        "outlineVariant": "#221f1a",
+        "primary": "#6da789",
+        "onPrimary": "#140e08",
+        "primaryContainer": "#16211b",
+        "onPrimaryContainer": "#93bca6"
       }
     },
     "coffee": {
@@ -185,6 +227,27 @@
         "onPrimary": "#ffffff",
         "primaryContainer": "#f2ece8",
         "onPrimaryContainer": "#3b281a"
+      },
+      "oled": {
+        "surfaceDim": "#000000",
+        "surfaceBright": "#1c1a18",
+        "surfaceContainerLowest": "#000000",
+        "surfaceContainerLow": "#0d0c0b",
+        "background": "#000000",
+        "onBackground": "#f4f3f1",
+        "surface": "#000000",
+        "onSurface": "#f4f3f1",
+        "surfaceVariant": "#121110",
+        "onSurfaceVariant": "#b3aca2",
+        "surfaceContainer": "#131211",
+        "surfaceContainerHigh": "#1a1917",
+        "surfaceContainerHighest": "#22201d",
+        "outline": "#2e2a24",
+        "outlineVariant": "#221f1a",
+        "primary": "#caa082",
+        "onPrimary": "#140e08",
+        "primaryContainer": "#28201a",
+        "onPrimaryContainer": "#d6b7a1"
       }
     },
     "sea": {
@@ -229,6 +292,27 @@
         "onPrimary": "#ffffff",
         "primaryContainer": "#e4efee",
         "onPrimaryContainer": "#1d2f27"
+      },
+      "oled": {
+        "surfaceDim": "#000000",
+        "surfaceBright": "#1c1a18",
+        "surfaceContainerLowest": "#000000",
+        "surfaceContainerLow": "#0d0c0b",
+        "background": "#000000",
+        "onBackground": "#f4f3f1",
+        "surface": "#000000",
+        "onSurface": "#f4f3f1",
+        "surfaceVariant": "#121110",
+        "onSurfaceVariant": "#b3aca2",
+        "surfaceContainer": "#131211",
+        "surfaceContainerHigh": "#1a1917",
+        "surfaceContainerHighest": "#22201d",
+        "outline": "#2e2a24",
+        "outlineVariant": "#221f1a",
+        "primary": "#5de5d7",
+        "onPrimary": "#140e08",
+        "primaryContainer": "#132e2b",
+        "onPrimaryContainer": "#87e9de"
       }
     },
     "azure": {
@@ -273,6 +357,27 @@
         "onPrimary": "#ffffff",
         "primaryContainer": "#e6eff6",
         "onPrimaryContainer": "#202e3a"
+      },
+      "oled": {
+        "surfaceDim": "#000000",
+        "surfaceBright": "#1c1a18",
+        "surfaceContainerLowest": "#000000",
+        "surfaceContainerLow": "#0d0c0b",
+        "background": "#000000",
+        "onBackground": "#f4f3f1",
+        "surface": "#000000",
+        "onSurface": "#f4f3f1",
+        "surfaceVariant": "#121110",
+        "onSurfaceVariant": "#b3aca2",
+        "surfaceContainer": "#131211",
+        "surfaceContainerHigh": "#1a1917",
+        "surfaceContainerHighest": "#22201d",
+        "outline": "#2e2a24",
+        "outlineVariant": "#221f1a",
+        "primary": "#66b2fd",
+        "onPrimary": "#140e08",
+        "primaryContainer": "#142433",
+        "onPrimaryContainer": "#8ec4fa"
       }
     }
   }

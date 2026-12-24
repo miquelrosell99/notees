@@ -14,7 +14,7 @@
   margin: 0 calc(-1 * var(--spacing-2));
   background: var(--md-sys-color-surface-bright);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
 }
 
 .find-in-page__row {
@@ -28,8 +28,8 @@
   min-width: 0;
   padding: var(--spacing-1) var(--spacing-2);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-small);
-  font-size: var(--font-size-button);
+  border-radius: var(--radius-popover);
+  font-size: var(--font-size-sm);
   background: var(--md-sys-color-surface);
   color: var(--md-sys-color-on-surface);
 }
@@ -45,7 +45,7 @@
 .find-in-page__btn {
   padding: var(--spacing-1) var(--spacing-2);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-surface);
   color: var(--md-sys-color-on-surface);
   font-size: var(--font-size-sm);

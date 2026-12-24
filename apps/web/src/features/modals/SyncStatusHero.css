@@ -6,7 +6,7 @@
 .sync-hero {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--spacing-4);
   min-width: 0;
 }
 
@@ -17,8 +17,8 @@
   flex-shrink: 0;
   width: 2.75em;
   height: 2.75em;
-  border-radius: var(--shape-full);
-  font-size: var(--font-size-base);
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-sm);
 }
 
 .sync-hero--primary .sync-hero__disc {

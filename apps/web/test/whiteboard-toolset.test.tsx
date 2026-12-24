@@ -637,7 +637,7 @@ describe("whiteboard minimap + zoom controls", () => {
     expect(screen.getByLabelText("Zoom level").textContent).toBe("80%");
 
     fireEvent.click(screen.getByRole("button", { name: "Reset zoom" }));
-    expect(world()).toBe("translate(0px, 0px) scale(1)");
+    expect(world()).toBe("translate(0px) scale(1)");
   });
 
   it("zoom to fit frames the content (mocked surface size)", async () => {

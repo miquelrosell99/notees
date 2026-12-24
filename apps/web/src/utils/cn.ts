@@ -7,9 +7,9 @@
  * resolves conflicting Tailwind utilities and passes every other class
  * through untouched, so both uses coexist.
  *
- * The app's type scale carries custom names (--font-size-button and the
- * 3xs/…/hero family) that tailwind-merge doesn't know out of the box, so
- * it would mistake `text-button` for a color and drop a real color like
+ * Tailwind-merge's default font-size group only knows `text-xs`..`text-xl`
+ * plus `text-base`, so it would mistake `text-2xs` or `text-md` for a color
+ * and drop a real color like
  * `text-on-error` as a conflict. Registering the names as font sizes keeps
  * color and size utilities in their own conflict groups.
  *
@@ -25,7 +25,7 @@ import { extendTailwindMerge } from "tailwind-merge";
 
 export type { ClassValue };
 
-/** The custom border-width scale names (tailwind.config.ts borderWidth). */
+/** Border-width scale names from the token register (tokens.css). */
 const BORDER_WIDTH_NAMES = ["medium", "thick", "extra-thick"] as const;
 
 const twMerge = extendTailwindMerge({
@@ -34,15 +34,12 @@ const twMerge = extendTailwindMerge({
       "font-size": [
         {
           text: [
-            "3xs",
             "2xs",
-            "button",
-            "base",
-            "body-lg",
-            "body-xl",
-            "title-lg",
-            "lead",
-            "hero",
+            "xs",
+            "sm",
+            "md",
+            "lg",
+            "xl",
           ],
         },
       ],

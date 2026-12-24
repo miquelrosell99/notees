@@ -11,7 +11,7 @@
  */
 
 import { ListRow } from "../../components/ui/kit/index.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { titleOfNode } from "../../ui/dateDisplay.js";
 import type { ClientNode } from "@/core/workspace-client/index.js";
 import { nodeRowPreviewLine, type NodeRowPreviewClient } from "./nodeRowPreview.js";

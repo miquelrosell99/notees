@@ -13,7 +13,7 @@ import type { WorkspaceFeature } from "@notees/protocol";
 import { WORKSPACE_FEATURES } from "@notees/protocol";
 
 import type { AnyClient } from "../../features/sidebar/FavoritesRecents.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { ToggleSwitch } from "../../components/ui/kit/ToggleSwitch.js";
 import { FEATURE_TOGGLE_WRITES_ENABLED } from "./WorkspaceSettingsModal.js";
 
@@ -45,8 +45,6 @@ export function ReadItLaterFeatureRow(props: { client: AnyClient }): JSX.Element
         </span>
       </span>
       <ToggleSwitch
-        leftLabel="Off"
-        rightLabel="On"
         checked={enabled}
         onChange={(next) => {
           setEnabled(next);

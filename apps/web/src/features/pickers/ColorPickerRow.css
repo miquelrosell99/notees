@@ -6,7 +6,7 @@
   background: var(--md-sys-color-surface);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
   border-bottom: none;
-  border-radius: var(--shape-large) var(--shape-large) 0 0;
+  border-radius: var(--radius-item) var(--radius-item) 0 0;
 }
 
 .context-menu-color-label {
@@ -24,12 +24,12 @@
 .context-menu-color-swatch {
   width: var(--icon-size-md);
   height: var(--icon-size-md);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   border: var(--border-width-thick) solid transparent;
   cursor: pointer;
   transition:
-    border-color var(--motion-duration-short) var(--motion-easing-standard),
-    box-shadow var(--motion-duration-short) var(--motion-easing-standard);
+    border-color var(--motion-short) var(--easing-standard),
+    box-shadow var(--motion-short) var(--easing-standard);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -53,7 +53,7 @@
 .context-menu-color-swatch-line {
   position: absolute;
   width: 100%;
-  height: var(--shape-extra-small);
+  height: var(--radius-popover);
   background: var(--md-sys-color-error);
   transform: rotate(-45deg);
 }

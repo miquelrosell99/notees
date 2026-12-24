@@ -242,7 +242,7 @@
   padding: var(--spacing-2) var(--spacing-3);
   margin-bottom: var(--spacing-3);
   border: var(--border-width-default) solid var(--md-sys-color-error);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: color-mix(in srgb, var(--md-sys-color-error) 8%, transparent);
   color: var(--md-sys-color-error);
   font: var(--font-body-small);
@@ -253,7 +253,7 @@
   padding: var(--spacing-2) var(--spacing-3);
   margin-bottom: var(--spacing-2);
   border: var(--border-width-default) solid var(--md-sys-color-error);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: color-mix(in srgb, var(--md-sys-color-error) 8%, transparent);
   display: flex;
   flex-direction: column;
@@ -299,7 +299,7 @@
   padding: var(--spacing-8) var(--spacing-12);
   background: var(--md-sys-color-surface);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-extra-large);
+  border-radius: var(--radius-input);
   color: var(--md-sys-color-on-surface);
   font: var(--font-title-medium);
 }
@@ -352,10 +352,10 @@
   gap: var(--spacing-2);
   padding: var(--spacing-1-5) var(--spacing-3);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   background: var(--md-sys-color-surface);
   color: var(--md-sys-color-on-surface);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 
@@ -369,7 +369,7 @@
   justify-content: center;
   width: var(--spacing-6);
   height: var(--spacing-6);
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   overflow: hidden;
   color: var(--md-sys-color-on-surface-variant);
 }
@@ -400,8 +400,8 @@
   padding: var(--spacing-2);
   background: var(--md-sys-color-surface-container-high);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-floating-panel);
-  box-shadow: var(--shadow-elevation-2);
+  border-radius: var(--radius-popover);
+  box-shadow: var(--elevation-2);
 }
 
 .workspace-management__account-menu button {
@@ -411,10 +411,10 @@
   width: 100%;
   padding: var(--spacing-1-75) var(--spacing-2);
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: transparent;
   color: var(--md-sys-color-on-surface);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   text-align: left;
   cursor: pointer;
 }
@@ -432,15 +432,15 @@
   gap: var(--spacing-2);
   min-height: 8.5rem; /* token-gate: constant create-card height floor ruling (8.5rem/136px), not a scale step */
   border: var(--border-width-default) dashed var(--md-sys-color-outline);
-  border-radius: var(--shape-card);
+  border-radius: var(--radius-card);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   cursor: pointer;
   transition:
-    background var(--motion-duration-short) ease,
-    color var(--motion-duration-short) ease,
-    border-color var(--motion-duration-short) ease;
+    background var(--motion-short) ease,
+    color var(--motion-short) ease,
+    border-color var(--motion-short) ease;
 }
 
 .workspace-management__card--create:hover {

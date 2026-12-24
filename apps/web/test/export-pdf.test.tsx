@@ -36,10 +36,29 @@ const pdfMock = vi.hoisted(() => ({ calls: [] as unknown[] }));
 
 // The real renderer is kept for the component tree (components, Font,
 // StyleSheet all work in jsdom); only the byte-producing entry is stubbed.
+type StyleLike = Record<string, unknown> | StyleLike[] | null | undefined;
+
+function flattenStyle(style: StyleLike): Record<string, unknown> {
+  if (!style) return {};
+  if (Array.isArray(style)) return Object.assign({}, ...style.map(flattenStyle));
+  return style;
+}
+
+function wrapDomPrimitive(Component: (props: Record<string, unknown>) => ReactElement | null) {
+  return function WrappedDomPrimitive(props: Record<string, unknown>) {
+    const { style, ...rest } = props;
+    return <Component {...rest} style={flattenStyle(style as StyleLike)} />;
+  };
+}
+
 vi.mock("@react-pdf/renderer", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@react-pdf/renderer")>();
   return {
     ...actual,
+    View: wrapDomPrimitive(actual.View as unknown as (props: Record<string, unknown>) => ReactElement | null),
+    Text: wrapDomPrimitive(actual.Text as unknown as (props: Record<string, unknown>) => ReactElement | null),
+    Page: wrapDomPrimitive(actual.Page as unknown as (props: Record<string, unknown>) => ReactElement | null),
+    Link: wrapDomPrimitive(actual.Link as unknown as (props: Record<string, unknown>) => ReactElement | null),
     pdf: (element: unknown) => {
       pdfMock.calls.push(element);
       return {

@@ -11,7 +11,7 @@
 
 import type { ReactNode } from "react";
 
-import { Icon } from "../../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../../lib/MdiIcon.js';
 import { cn } from "@/utils/cn.js";
 import "./LintHintRow.css";
 

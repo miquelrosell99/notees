@@ -29,7 +29,7 @@ import type { ClientNode, WorkspaceClient } from "@/core/workspace-client/index.
 
 import { titleOfNode } from "../../ui/dateDisplay.js";
 import { parentlessBlockResolverOf } from "../../ui/renderStateLabel.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { useViewModePreference } from "../../ui/viewPrefs.js";
 import { refuseClassRemoval, removeClassDissolvingLinks } from "../metadata/classRemoval.js";
 import {

@@ -21,7 +21,7 @@ import type { WorkerClient } from "@/core/worker-client.js";
 import type { WorkspaceClient } from "@/core/workspace-client/index.js";
 
 import { titleOfNode } from "../../ui/dateDisplay.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { NodeSelector } from "../pickers/NodeSelector.js";
 import { AddPill } from "../../components/ui/kit/AddPill.js";
 import { NodeViewSection } from "../page-sections/NodeViewSection.js";

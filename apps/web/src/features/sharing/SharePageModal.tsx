@@ -23,7 +23,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { Modal } from "../../components/ui/kit/Modal.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { Spinner } from "../../components/ui/kit/Spinner.js";

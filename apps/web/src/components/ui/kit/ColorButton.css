@@ -18,7 +18,7 @@
   align-items: center;
   justify-content: center;
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   cursor: pointer;
   padding: 0;
   flex-shrink: 0;
@@ -26,8 +26,8 @@
   min-width: 0;
   min-height: 0;
   transition: 
-    border-color var(--motion-duration-short) var(--motion-easing-standard),
-    box-shadow var(--motion-duration-short) var(--motion-easing-standard);
+    border-color var(--motion-short) var(--easing-standard),
+    box-shadow var(--motion-short) var(--easing-standard);
 }
 
 /* The invisible hit-area overlay: centered 48×48 regardless of the
@@ -82,28 +82,28 @@
   width: var(--button-icon-only-visible-xs);
   height: var(--button-icon-only-visible-xs);
   padding: 0;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
 }
 
 .color-btn--sm {
   width: var(--button-icon-only-visible-sm);
   height: var(--button-icon-only-visible-sm);
   padding: 0;
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
 }
 
 .color-btn--md {
   width: var(--button-icon-only-visible-md);
   height: var(--button-icon-only-visible-md);
   padding: 0;
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
 }
 
 .color-btn--lg {
   width: var(--button-icon-only-visible-lg);
   height: var(--button-icon-only-visible-lg);
   padding: 0;
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
 }
 
 /* Active state */
@@ -122,7 +122,7 @@
 .color-btn-picker {
   background: var(--md-sys-color-surface-container-high);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   padding: var(--spacing-2);
   min-width: 0;
 }

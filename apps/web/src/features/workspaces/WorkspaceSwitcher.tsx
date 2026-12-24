@@ -5,7 +5,7 @@ import { keyBundleForCreate } from "@/core/crypto-custody.js";
 import { localWorkspaceCopies, rememberedWorkspaceList } from "@/core/workspace-registry.js";
 
 import type { AnyClient } from "../../ui/app/Sidebar.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { usePopupDismissal } from "../../components/ui/kit/usePopupDismissal.js";
 import { WorkspaceSettingsModal } from "./WorkspaceSettingsModal.js";
 import { requestAddSource } from "../sources/AddSourceHost.js";

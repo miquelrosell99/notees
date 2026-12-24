@@ -18,7 +18,7 @@
  * renders the Add-first-source hint, no toolbar).
  */
 
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi , type Mock } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useRef, useState, type RefObject } from "react";
@@ -113,15 +113,15 @@ async function seedClient(): Promise<WorkspaceClient> {
 }
 
 interface HarnessBag {
-  pushNav: ReturnType<typeof vi.fn>;
-  resetCalendarRoute: ReturnType<typeof vi.fn>;
+  pushNav: Mock<(url: string, state: Record<string, unknown>) => void>;
+  resetCalendarRoute: Mock<() => void>;
   /** Every onSourcesQueryChange call, in order. */
   calls: Array<{ next: SourcesQueryState; mode: "push" | "replace" }>;
 }
 
 /** The App-shaped state harness: AppBody's props wired like App wires them. */
 function renderAppBody(client: WorkspaceClient, initialQuery: SourcesQueryState, initialSidebarOpen = false) {
-  const bag: HarnessBag = { pushNav: vi.fn(), resetCalendarRoute: vi.fn(), calls: [] };
+  const bag: HarnessBag = { pushNav: vi.fn<(url: string, state: Record<string, unknown>) => void>(), resetCalendarRoute: vi.fn<() => void>(), calls: [] };
   function Harness() {
     const [nav, setNav] = useState<NavKey>("sources");
     const [sidebarOpen, setSidebarOpen] = useState(initialSidebarOpen);

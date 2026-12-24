@@ -18,7 +18,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from './Button.js';
-import { useFocusTrap, useOverlaySurface } from './overlay-hooks.js';
+import { useOverlay } from 'react-aria/useOverlay';
+import { useFocusTrap } from './overlay-hooks.js';
 import './PresentationOverlay.css';
 
 /** Idle delay before the toolbar fades (pointer/keyboard activity resets it). */
@@ -57,17 +58,27 @@ export function PresentationOverlay({
   const hideTimerRef = useRef<number | null>(null);
 
   // Escape closes via the shared overlay stack (LIFO with modals/menus above).
-  useOverlaySurface({
-    type: 'modal',
-    enabled: isOpen,
-    onClose,
-  });
+  useOverlay(
+    { isOpen, onClose, isDismissable: false, isKeyboardDismissDisabled: true },
+    hostRef,
+  );
 
   useFocusTrap(hostRef, {
     enabled: isOpen,
     onEscape: undefined,
     initialFocusRef: hostRef,
   });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
 
   const clearHideTimer = useCallback(() => {
     if (hideTimerRef.current !== null) {

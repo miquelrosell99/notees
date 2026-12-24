@@ -22,7 +22,7 @@ import { titleOfNode } from "../../ui/dateDisplay.js";
 import type { WorkerClient } from "@/core/worker-client.js";
 import type { TrashedEntry, WorkspaceClient } from "@/core/workspace-client/index.js";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { nodeIcon } from "../../ui/iconFor.js";
 import { relativeTime } from "../page-sections/ActivityLogSection.js";
 import { Button } from "../../components/ui/kit/Button.js";

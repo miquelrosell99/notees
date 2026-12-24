@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { titleOf } from "../../ui/dateDisplay.js";
 import { assetImageUrl } from "../collection/assetThumbs.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { notificationStore } from "../../components/ui/kit/notificationStore.js";
 import { downloadBlob } from "../modals/download.js";
 import { slugifyName } from "../export/exportSubtree.js";

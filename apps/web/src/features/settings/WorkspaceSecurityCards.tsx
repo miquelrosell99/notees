@@ -28,7 +28,7 @@ import type { AnyClient } from "@/ui/app/clients.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { ConfirmationModal } from "../../components/ui/kit/ConfirmationModal.js";
 import { Dropdown } from "../../components/ui/kit/Dropdown.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { InlineConfirmButton } from "../../components/ui/kit/InlineConfirmButton.js";
 import { ListRow } from "../../components/ui/kit/ListRow.js";
 import { Pill } from "../../components/ui/kit/Pill.js";

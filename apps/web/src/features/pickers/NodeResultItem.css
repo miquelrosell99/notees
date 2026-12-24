@@ -14,12 +14,12 @@
   padding: var(--spacing-2);
   background: transparent;
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   cursor: pointer;
   text-align: left;
   transition:
-    background var(--motion-duration-short) var(--motion-easing-standard),
-    transform var(--motion-duration-short) var(--motion-easing-tactile);
+    background var(--motion-short) var(--easing-standard),
+    transform var(--motion-short) var(--easing-tactile);
 }
 
 .node-result-item:hover,
@@ -94,7 +94,7 @@
   color: var(--md-sys-color-on-surface-variant);
   background: var(--md-sys-color-surface-container);
   padding: var(--spacing-hairline) var(--spacing-1-5);
-  border-radius: var(--shape-button-compact);
+  border-radius: var(--radius-button-sm);
   white-space: nowrap;
 }
 

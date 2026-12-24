@@ -22,7 +22,7 @@ import { useEffect, useState } from "react";
 
 import type { AssetInfo } from "@/core/workspace-client/index.js";
 
-import { Icon } from "./Icon.js";
+import { MdiIcon as Icon } from '../lib/MdiIcon.js';
 import { ImageModal } from "../components/ui/kit/ImageModal.js";
 import { AudioPlayer, type AudioBookmark } from "../components/ui/kit/AudioPlayer.js";
 import { AssetBookmarksSheet } from "../features/record/AssetBookmarksSheet.js";

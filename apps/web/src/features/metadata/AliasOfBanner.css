@@ -11,7 +11,7 @@
 }
 
 .nt-alias-banner .pill {
-  transition: background-color var(--motion-duration-short) var(--motion-easing-standard);
+  transition: background-color var(--motion-short) var(--easing-standard);
 }
 
 .nt-alias-banner:hover .pill,
@@ -22,5 +22,5 @@
 .nt-alias-banner:focus-visible {
   outline: var(--border-width-thick) solid var(--md-sys-color-primary);
   outline-offset: var(--focus-outline-offset);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
 }

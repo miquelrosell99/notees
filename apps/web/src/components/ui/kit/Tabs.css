@@ -1,3 +1,9 @@
+.tabs__bar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
 /**
  * Tabs Component Styles
  *
@@ -50,7 +56,7 @@
 .tabs__list--contained {
   background: var(--md-sys-color-surface-container);
   border: var(--border-width-default) solid color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent);
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
 }
 
 /* Short centered underline indicator for the active tab */
@@ -58,12 +64,12 @@
   position: absolute;
   bottom: 1px;
   left: 0;
-  height: var(--shape-extra-small);
+  height: var(--radius-popover);
   background: var(--md-sys-color-primary);
   border-radius: var(--shape-hairline);
   transition:
-    transform var(--motion-duration-medium) var(--motion-easing-standard),
-    width var(--motion-duration-short) var(--motion-easing-standard);
+    transform var(--motion-medium) var(--easing-standard),
+    width var(--motion-short) var(--easing-standard);
   z-index: var(--z-2);
   pointer-events: none;
 }
@@ -79,18 +85,18 @@
   min-height: var(--button-min-height);
   padding: 0 var(--spacing-3);
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   font: inherit;
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   font-weight: 400;
   cursor: pointer;
   user-select: none;
   white-space: nowrap;
   transition:
-    color var(--motion-duration-short) var(--motion-easing-standard),
-    background var(--motion-duration-short) var(--motion-easing-standard);
+    color var(--motion-short) var(--easing-standard),
+    background var(--motion-short) var(--easing-standard);
   max-width: var(--layout-size-2xl);
   min-width: var(--height-sm);
   flex-shrink: 0;

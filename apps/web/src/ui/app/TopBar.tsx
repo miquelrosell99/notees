@@ -17,7 +17,7 @@ import type { ReactNode, RefObject } from "react";
 
 import type { UndoUiState } from "@/core/undo-journal.js";
 
-import { Icon } from "../Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { Button } from "../../components/ui/kit/Button.js";
 import { HoverRevealButton } from "../../components/ui/kit/HoverRevealButton.js";
 import "./TopBar.css";
@@ -141,7 +141,7 @@ export function TopBar({
       <div className="nt-topbar-left">
         <Button
           type="button"
-          variant="ghost"
+          variant="outline"
           size="sm"
           icon="mdi mdi-dock-left"
           aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}

@@ -74,7 +74,7 @@
   min-height: var(--height-lg);
   padding: var(--spacing-1) var(--spacing-2);
   gap: var(--spacing-2);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
 }
 
 .nt-shares-hub__row:hover {
@@ -174,7 +174,7 @@
   width: 100%;
   height: 60vh;
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-surface);
 }
 

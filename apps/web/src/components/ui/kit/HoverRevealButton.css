@@ -18,15 +18,15 @@
   flex-shrink: 0;
   overflow: hidden;
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;
   opacity: var(--opacity-0);
   transition:
-    width var(--motion-duration-short) var(--motion-easing-standard),
-    height var(--motion-duration-short) var(--motion-easing-standard),
-    opacity var(--motion-duration-short) var(--motion-easing-standard);
+    width var(--motion-short) var(--easing-standard),
+    height var(--motion-short) var(--easing-standard),
+    opacity var(--motion-short) var(--easing-standard);
 }
 
 /* The reveal: hover anywhere in the surrounding group, keyboard focus, or

@@ -5,7 +5,7 @@
 
 .nt-propdefs-empty {
   color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   padding: var(--spacing-1) var(--spacing-2) var(--spacing-1) var(--spacing-5);
 }
 
@@ -37,7 +37,7 @@
   align-items: center;
   gap: var(--spacing-1);
   padding: var(--spacing-tiny) var(--spacing-2);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   min-width: 0;
 }
 
@@ -82,7 +82,7 @@
   flex: 1 1 auto;
   min-width: 0;
   padding: var(--spacing-micro) var(--spacing-1);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   font: inherit;
   color: var(--md-sys-color-on-surface);
 }
@@ -129,8 +129,8 @@
   padding: var(--spacing-2);
   background: var(--md-sys-color-surface);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-floating-panel);
-  box-shadow: var(--shadow-elevation-2);
+  border-radius: var(--radius-popover);
+  box-shadow: var(--elevation-2);
 }
 
 .nt-propdef-picker ul {
@@ -151,8 +151,8 @@
   border: none;
   background: transparent;
   padding: var(--spacing-xxs) var(--spacing-2);
-  border-radius: var(--shape-small);
-  font-size: var(--font-size-button);
+  border-radius: var(--radius-popover);
+  font-size: var(--font-size-sm);
   color: var(--md-sys-color-on-surface);
   text-align: left;
   cursor: pointer;
@@ -228,7 +228,7 @@
   align-items: center;
   gap: var(--spacing-1);
   padding: var(--spacing-tiny) var(--spacing-2);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   min-width: 0;
 }
 
@@ -244,7 +244,7 @@
   flex: 1 1 auto;
   min-width: 0;
   padding: var(--spacing-micro) var(--spacing-1);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   font: inherit;
   color: var(--md-sys-color-on-surface);
 }

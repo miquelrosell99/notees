@@ -20,7 +20,7 @@ import type { WorkerClient } from "@/core/worker-client.js";
 import type { WorkspaceClient } from "@/core/workspace-client/index.js";
 
 import { titleOfNode } from "../dateDisplay.js";
-import { Icon } from "../Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { Button } from "../../components/ui/kit/Button.js";
 import { Modal } from "../../components/ui/kit/Modal.js";
 import { SearchField } from "../../components/ui/kit/SearchField.js";

@@ -8,7 +8,7 @@
   padding: var(--spacing-3);
   background: var(--md-sys-color-surface-container);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
 }
 
 .month-calendar__header {

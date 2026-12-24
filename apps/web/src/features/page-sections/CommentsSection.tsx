@@ -33,7 +33,7 @@ import type { ClientNode, WorkspaceClient } from "@/core/workspace-client/index.
 
 import { Button } from "../../components/ui/kit/Button.js";
 import { ListRow } from "../../components/ui/kit/index.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { NodeViewSection } from "./NodeViewSection.js";
 import { titleOf } from "../../ui/dateDisplay.js";
 import { useSectionData } from "../collection/useSectionData.js";

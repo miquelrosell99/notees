@@ -18,7 +18,7 @@ import { useState } from "react";
 import { SYSTEM_CLASS_UUIDS } from "@notees/domain";
 
 import type { AnyClient } from "../../ui/app/clients.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { EmptyState } from "../../components/ui/kit/EmptyState.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { Chip } from "../../components/ui/kit/Chip.js";
@@ -92,7 +92,7 @@ export function SourcesFacets({
             onClick={() => pick(facet.classKey)}
             className="sources-facets__chip"
           >
-            {facet.label} · {facet.count}
+            {facet.count > 0 ? `${facet.label} · ${facet.count}` : facet.label}
           </Chip>
         ))}
       </div>
@@ -113,7 +113,7 @@ export function SourcesFacets({
               {hidden.map((facet) => (
                 <li key={facet.classKey} className="sources-facets__hidden-row">
                   <span className="sources-facets__hidden-label">
-                    {facet.label} · {facet.count}
+                    {facet.count > 0 ? `${facet.label} · ${facet.count}` : facet.label}
                   </span>
                   <Button
                     variant="outline"

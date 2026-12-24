@@ -124,7 +124,7 @@ import type { BlockTreeNode, ClientNode, PropertyRowShell, WorkspaceClient } fro
 import type { WorkerClient } from "@/core/worker-client.js";
 import { hiddenLinksOf } from "@/editor/condensed.js";
 
-import { Icon } from "./Icon.js";
+import { MdiIcon as Icon } from '../lib/MdiIcon.js';
 import { InlineTokens } from "./InlineTokens.js";
 import { titleOf } from "./dateDisplay.js";
 import { AssetView } from "./AssetView.js";

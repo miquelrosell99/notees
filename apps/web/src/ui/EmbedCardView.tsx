@@ -16,7 +16,7 @@ import type { WorkspaceClient } from "@/core/workspace-client/index.js";
 
 import { titleOf } from "./dateDisplay.js";
 import { EmbedViewSwitcher } from "./EmbedView.js";
-import { Icon } from "./Icon.js";
+import { MdiIcon as Icon } from '../lib/MdiIcon.js';
 import { nodeIcon } from "./iconFor.js";
 import { useOutliner } from "./outliner-context.js";
 

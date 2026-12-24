@@ -7,7 +7,7 @@
  * - Falls back to type-based defaults (page → document, block → bullet)
  */
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { cssColorFor } from "../../components/ui/kit/colorPresets.js";
 
 export type NodeIconSize = "xs" | "sm" | "md" | "lg" | "xl" | number;

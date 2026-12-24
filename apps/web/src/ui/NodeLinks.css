@@ -163,7 +163,7 @@ span.nt-link--broken {
   border-bottom-color: transparent;
   text-decoration-color: transparent;
   background: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent);
-  border-radius: var(--shape-extra-small);
+  border-radius: var(--radius-popover);
   box-shadow: var(--shadow-focus-ring-primary);
 }
 

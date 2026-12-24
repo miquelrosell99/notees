@@ -34,7 +34,7 @@ import type { WorkspaceClient } from "@/core/workspace-client/index.js";
 
 import { titleOf } from "../../ui/dateDisplay.js";
 import { nodeIcon } from "../../ui/iconFor.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { NodeView } from "../../ui/NodeView.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import "./FloatingEditor.css";
@@ -102,6 +102,7 @@ export function FloatingEditorHost({
     setWindows(next);
   };
   const zCounter = useRef(0);
+  const pointerDragRef = useRef(false);
   /** Focus return ledger: the pinned node's id → the previously focused element. */
   const priorFocus = useRef(new Map<string, Element | null>());
   /** The window that most recently opened (raised) and should take focus. */
@@ -159,7 +160,7 @@ export function FloatingEditorHost({
     commitWindows(windowsRef.current.map((w) => (w.nodeId === nodeId ? { ...w, z } : w)));
   };
 
-  const startDrag = (win: FloatingWindow, startX: number, startY: number, target: EventTarget | null) => {
+  const startDrag = (win: FloatingWindow, startX: number, startY: number, target: EventTarget | null, pointer: boolean) => {
     if (target instanceof Element && target.closest("button") !== null) return;
     const el = winRefs.current.get(win.nodeId);
     const originX = win.x;
@@ -177,10 +178,10 @@ export function FloatingEditorHost({
       );
     };
     const up = () => {
+      pointerDragRef.current = false;
       window.removeEventListener(moveType, move);
       window.removeEventListener(upType, up);
     };
-    const pointer = typeof window.PointerEvent === "function";
     const moveType = pointer ? "pointermove" : "mousemove";
     const upType = pointer ? "pointerup" : "mouseup";
     window.addEventListener(moveType, move);
@@ -216,14 +217,13 @@ export function FloatingEditorHost({
               className="nt-float-win__titlebar"
               onPointerDown={(event) => {
                 if (event.button !== 0) return;
-                startDrag(win, event.clientX, event.clientY, event.target);
+                pointerDragRef.current = true;
+                startDrag(win, event.clientX, event.clientY, event.target, true);
               }}
               onMouseDown={(event) => {
-                // Fallback where PointerEvent is unavailable (React only
-                // synthesizes pointer handlers when the platform has them).
-                if (typeof window.PointerEvent === "function") return;
+                if (pointerDragRef.current) return;
                 if (event.button !== 0) return;
-                startDrag(win, event.clientX, event.clientY, event.target);
+                startDrag(win, event.clientX, event.clientY, event.target, false);
               }}
             >
               <span

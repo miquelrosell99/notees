@@ -15,9 +15,9 @@
   margin: 0 0 var(--spacing-3) var(--spacing-6);
   padding: var(--spacing-2);
   overflow-y: auto;
-  background: var(--md-sys-color-sidebar-card);
+  background: var(--md-sys-color-surface);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-card);
+  border-radius: var(--radius-card);
 }
 
 .tasks-hub__sections {
@@ -40,7 +40,7 @@
   /* The row fill radius reads against the panel's card radius — the small
      4px token cornered square inside the 20px card (the owner's selection
      screenshot); the large token is the fleet's card-adjacent radius. */
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--font-size-sm);
@@ -124,7 +124,7 @@
   gap: var(--spacing-1);
   padding: var(--spacing-1) var(--spacing-2);
   border: none;
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--font-size-sm);

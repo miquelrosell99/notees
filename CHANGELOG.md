@@ -5,8 +5,14 @@ All notable changes to this project are documented in this file. Add new entries
 
 ## [Unreleased]
 
+### Removed
+
+- Removed the Radix UI, cmdk, react-remove-scroll, and aria-hidden dependencies from the web client.
+
 ### Added
 
+
+- Added an OLED appearance mode alongside Light, Dark, and Auto in Settings → Appearance, with the five curated accent swatches (Moss, Monochrome, Coffee, Sea, Azure) adapting across all three themes.
 - **feat(flutter): add Pivot and Gantt collection views.** Collections now offer two-axis effective-property Pivot grids with class/role/membership/property dimensions and count/sum/average measures, plus responsive Gantt timelines with start/end pickers, month ticks, colored bars, node opening, and an Unscheduled lane. Search merges available class/task schemas with effective metadata and rejects stale async reads; Gantt requires a valued datetime and uses DST-safe calendar-day positions. The expanded view sheet scrolls on short screens.
   - Verification: full monorepo build, typecheck, docs checks, gate self-tests, and workspace tests green; `flutter analyze` clean; full `flutter test` green (1,980 tests, including 12 advanced-view regressions); strict real Pivot/Gantt walk with reviewed 390x844, 768x1024, and 1440x900 captures and `stepFailed=false`.
 - **feat(web): Freeform spatial view mode on any node and embedded whiteboard child blocks.** Freeform (`whiteboard` view-registry id, label Freeform, secondary tier) is available in every node's body view switcher and focused-block switcher, laying out the host's inline child blocks as cards on the spatial canvas without adding or removing the `whiteboard` class. Entering Freeform writes no operation: geometry lives in a lazily upserted `whiteboard` content token (appended after existing title text on the first geometry gesture, updated in place thereafter), while the active view mode persists device-locally per node (`viewMode.nodeBlocks.<id>`). Child blocks classed `whiteboard` — via class assignment or the new `/whiteboard` slash command, which creates an embedded whiteboard-classed sibling block after the current block — render one collapsible live embedded canvas in place of their bullet children in outline body trees, with one shared gate between fold chevron and canvas and no duplicate inline-token canvas; widget-suppressed flat lists and read-only projections keep ordinary rows.
@@ -30,6 +36,12 @@ All notable changes to this project are documented in this file. Add new entries
 
 ### Changed
 
+
+
+
+- Calmed page chrome for reading: side and context panes separated by hairlines inside one rounded level-1 card instead of nested bordered cards, outline-bordered panel toggles, ghost add pills without dashed borders, a 60-character reading line-length cap, and context-menu submenus that open flush beside the parent menu and close one layer at a time on Escape.
+- Adopted the Digital Paper design language on the card-on-backdrop shell: warm paper light ground, warm graphite dark ground, pure-black OLED ground, Instrument Sans chrome with Newsreader reading text and JetBrains Mono code, and a versioned brand adapter generating matching web and Flutter tokens.
+- Standardized web dialogs, menus, context menus, dropdowns, tabs, tooltips, switches, checkboxes, radios, sliders, and tooltips on React Aria Components inside the single app-owned component kit.
 - **refactor(web): render select option trigger chips as soft tonal pills.** Selected options in `SelectionPropertyControl` trigger cells use `tonalPillStyle` — a 14% preset wash over `surface` with `on-surface` text and a colored icon (or colored dot when the option has no icon) — replacing solid preset fills (`coloredPillStyle` stays solid for node-selector swatches and its pinned tests).
   - Verification: `color-presets.test.ts`, `property-owner-rulings.test.tsx`, and `properties-panel.test.tsx` chip style assertions green; live computed chip background/foreground contrast measured in the browser.
 
@@ -45,6 +57,8 @@ All notable changes to this project are documented in this file. Add new entries
 
 ### Fixed
 
+
+- Fixed narrow-window top bar overflow and clipping of the Add parent action, reminder toasts firing with an Untitled title before task titles finish syncing, and visual clutter from zero-count badges and empty Sources type counters.
 - **fix(web): stop compact panelled content cells collapsing to a sliver or zero height at ≤768px.** On narrow viewports the frame's compact `@media (width <= 768px)` block sat before the base `.nt-main-frame__content { flex: 1 }` rule, so base `flex: 1` overrode `flex: none` while inner `.nt-page-content` kept desktop `flex: 1 1 0%` and `overflow-y: auto` — collapsing focused Task content to 0px behind the context card and trapping ordinary page bodies in a ~183px inner scroll box (previously only Freeform/whiteboard pages were special-cased). The compact block now lives after all base rules in `MainContentFrame.css`, sets the outer body as the single vertical scroller, and gives `.nt-main-frame > .nt-page-content` `flex: none; overflow-y: visible` with higher specificity so every panelled page and focused block sizes to its content with content first and side panels stacked below.
   - Verification: `mobile-layout.test.ts` order/specificity pins, `frame-body-inset.test.tsx`, and `focus-mode.test.tsx` green; live browser measurement at 390 and 768 confirmed content cell leads first at full content height (`Task` 208px, Project body 1,762px at 390px) with `overflow-y: visible` on `.nt-page-content`, context panel below without overlap, and `document.scrollWidth === innerWidth`.
 

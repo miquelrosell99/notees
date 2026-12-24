@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import type { DragEvent } from "react";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { PropertyOriginHint } from "./PropertyOriginHint.js";
 
 import { SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";

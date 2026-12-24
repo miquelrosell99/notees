@@ -9,7 +9,7 @@
   margin: var(--spacing-micro) 0 var(--spacing-1-5);
   border: 1px solid var(--md-sys-color-outline-variant);
   border-left: var(--border-width-extra-thick) solid var(--md-sys-color-query-accent);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   padding: var(--spacing-1-5) var(--spacing-2-5);
   background: var(--md-sys-color-surface-container-high);
 }

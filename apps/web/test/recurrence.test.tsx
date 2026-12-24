@@ -492,7 +492,7 @@ describe("the Properties panel Repeat row", () => {
     // from-class hint.
     const prop = (): HTMLElement => repeatPropEl(container);
     const toggle = () => within(prop()).getByRole("switch", { name: "Repeat" });
-    expect(toggle().getAttribute("aria-checked")).toBe("false");
+    expect((toggle() as HTMLInputElement).checked).toBe(false);
     expect(within(prop()).getByTitle("From a class")).not.toBeNull();
 
     // Switch the toggle on: the deliberate default (every day) authors the
@@ -578,10 +578,7 @@ describe("the Properties panel Repeat row", () => {
     // The authored rule renders as the Repeat control (toggle on), not the
     // generic text row (no carrier block, no bare-string text editor).
     const prop = repeatPropEl(container);
-    expect(within(prop).getByRole("switch", { name: "Repeat" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    expect((within(prop).getByRole("switch", { name: "Repeat" }) as HTMLInputElement).checked).toBe(true);
     expect(prop.querySelector(".nt-property-textcell")).toBeNull();
     expect(within(prop).queryByRole("textbox")).toBeNull();
     // Unbound: no from-class hint.

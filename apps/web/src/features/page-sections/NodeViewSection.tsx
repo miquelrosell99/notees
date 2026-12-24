@@ -20,7 +20,7 @@
 
 import { useState, type ReactNode } from "react";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { Badge } from "../../components/ui/kit/Badge.js";
 import "./NodeViewSection.css";
 
@@ -98,7 +98,7 @@ export function NodeViewSection({
     <span className="node-view-section__title-area">
       {icon && <span className="node-view-section__icon">{icon}</span>}
       <span className="node-view-section__title">{title}</span>
-      {count !== undefined && <Badge className="node-view-section__count" size="sm">{count}</Badge>}
+      {count !== undefined && count > 0 && <Badge className="node-view-section__count" size="sm">{count}</Badge>}
     </span>
   );
 

@@ -37,7 +37,7 @@
   gap: var(--spacing-1);
   padding: var(--spacing-1) var(--spacing-2);
   border: var(--border-width-default) solid transparent;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   background: transparent;
   color: var(--md-sys-color-on-surface);
   font-weight: var(--font-weight-semibold);
@@ -153,7 +153,7 @@
   height: var(--height-sm);
   padding: 0 var(--spacing-2);
   border: none;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   font-family: var(--font-family-base);
@@ -193,7 +193,7 @@
   transform: translateY(-50%);
   width: var(--spacing-tiny);
   height: 60%;
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   background: var(--md-sys-color-primary);
 }
 
@@ -227,7 +227,7 @@
   width: var(--height-xs);
   height: var(--height-xs);
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
 }
@@ -247,8 +247,8 @@
   position: relative;
   z-index: var(--z-10);
   background: var(--md-sys-color-surface-container-high);
-  border-radius: var(--shape-small);
-  box-shadow: var(--shadow-elevation-2);
+  border-radius: var(--radius-popover);
+  box-shadow: var(--elevation-2);
   opacity: 0.9;
 }
 
@@ -300,7 +300,7 @@
     bottom: 0;
     left: 0;
     z-index: var(--z-popover);
-    box-shadow: var(--shadow-elevation-2);
+    box-shadow: var(--elevation-2);
   }
 
   .nt-sidebar-open .nt-sidebar-scrim {
@@ -355,7 +355,7 @@
   gap: var(--spacing-2);
   padding: var(--spacing-1) var(--spacing-2);
   border: none;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   background: transparent;
   text-align: left;
 }
@@ -378,7 +378,7 @@
   /* The 30px avatar rides the spacing scale's 7-5 step. */
   width: var(--spacing-7-5);
   height: var(--spacing-7-5);
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   background: var(--md-sys-color-surface-container-high);
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--font-size-sm);
@@ -403,7 +403,7 @@
   bottom: calc(-1 * var(--spacing-tiny));
   width: var(--spacing-2-5);
   height: var(--spacing-2-5);
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   background: var(--md-sys-color-success);
   box-shadow: 0 0 0 var(--spacing-micro) var(--md-sys-color-background);
 }
@@ -464,8 +464,8 @@
   padding: var(--spacing-2);
   background: var(--md-sys-color-surface-container-high);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-floating-panel);
-  box-shadow: var(--shadow-elevation-2);
+  border-radius: var(--radius-popover);
+  box-shadow: var(--elevation-2);
 }
 
 .nt-account-header {
@@ -491,10 +491,10 @@
   width: 100%;
   padding: var(--spacing-1-5) var(--spacing-2);
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: transparent;
   color: var(--md-sys-color-on-surface);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   text-align: left;
 }
 
@@ -531,7 +531,7 @@
 
 /* Identity text (header + reused by the popup). */
 .nt-profile-name {
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--md-sys-color-on-surface);
   /* One readable line: a two-line clamp broke long account names mid-word
@@ -552,16 +552,3 @@
   text-overflow: ellipsis;
 }
 
-/* Class flag on favorites/recents rows (owner): a quiet chip names class
-   nodes in the sidebar lists. */
-.nt-side-item-flag {
-  flex-shrink: 0;
-  padding: 0 var(--spacing-1);
-  border-radius: var(--radius-full);
-  background: var(--md-sys-color-surface-variant);
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--font-size-xs);
-  line-height: 1.4;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}

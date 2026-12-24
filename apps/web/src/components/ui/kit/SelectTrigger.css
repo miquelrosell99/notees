@@ -1,0 +1,89 @@
+.select-trigger-container {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--spacing-1);
+}
+
+.select-trigger {
+  display: inline-flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--height-button-md);
+  padding-inline: var(--spacing-3);
+  border-radius: var(--radius-input);
+  border: var(--shape-hairline) solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--font-family-base);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  text-align: left;
+  outline: var(--border-width-thick) solid transparent;
+  outline-offset: var(--spacing-0-5);
+  transition: border-color var(--motion-short) var(--easing-standard), background-color var(--motion-short) var(--easing-standard);
+}
+
+.select-trigger--sm { min-height: var(--height-sm); padding-inline: var(--spacing-2); font-size: var(--font-size-xs); }
+.select-trigger--lg { min-height: var(--height-lg); padding-inline: var(--spacing-4); }
+
+.select-trigger__content {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-1);
+}
+
+.select-trigger__value {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+}
+
+.select-trigger__label {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-trigger__chevron {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  color: var(--md-sys-color-on-surface-variant);
+  transition: transform var(--motion-short) var(--easing-standard);
+}
+
+.select-trigger__chevron--open {
+  transform: rotate(180deg);
+}
+
+.select-trigger--open {
+  border-color: var(--md-sys-color-primary);
+}
+
+.select-trigger--error {
+  border-color: var(--md-sys-color-error);
+}
+
+.select-trigger:hover:not([data-disabled]):not(.select-trigger--open) {
+  border-color: var(--md-sys-color-outline);
+}
+
+.select-trigger:active:not([data-disabled]) {
+  background: var(--md-sys-color-surface-container);
+}
+
+.select-trigger[data-focus-visible] {
+  outline-color: var(--md-sys-color-primary);
+}
+
+.select-trigger--disabled,
+.select-trigger[data-disabled] {
+  opacity: var(--opacity-45);
+  cursor: default;
+}

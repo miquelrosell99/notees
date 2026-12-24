@@ -6,7 +6,7 @@
  * input keydown) and derives labels/icons from the search-filters model.
  */
 
-import { Icon } from '../../../ui/Icon.js';
+import { MdiIcon as Icon } from '../../../lib/MdiIcon.js';
 import { Pill } from './Pill.js';
 import './FilterChips.css';
 

@@ -46,7 +46,7 @@ import {
 } from "@notees/domain";
 
 import type { AnyClient } from "../../ui/app/clients.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { titleOf } from "../../ui/dateDisplay.js";
 import {
   Button,

@@ -31,10 +31,10 @@
      per-cell hairlines, and the rounded corners clip. */
   border-collapse: separate;
   border-spacing: 0;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   background: var(--md-sys-color-surface);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   overflow: hidden;
 }
 
@@ -132,7 +132,7 @@
 .nt-table-resize:hover,
 .nt-table-resize:focus-visible {
   background: var(--md-sys-color-primary);
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
 }
 
 /* Multi-sort: the priority index rides the sort icon. */
@@ -203,7 +203,7 @@ td.nt-table-name .nt-page-title {
   /* fields ride the cell chrome — no border. */
   background: transparent;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-popover);
   padding: var(--spacing-micro) var(--spacing-1);
   max-width: 100%;
 }
@@ -214,7 +214,7 @@ td.nt-table-name .nt-page-title {
 
 .nt-table-select:focus,
 .nt-table-select:focus-visible {
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
   background: var(--md-sys-color-hover-overlay);
 }
 
@@ -280,7 +280,7 @@ td.nt-table-name .nt-page-title {
   align-items: center;
   gap: var(--spacing-1);
   padding: var(--spacing-1) var(--spacing-2);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
 }
 
 .nt-table-panel__row:hover {
@@ -300,7 +300,7 @@ td.nt-table-name .nt-page-title {
   border: none;
   background: none;
   padding: 0 var(--spacing-1);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--font-size-sm);
   cursor: pointer;
@@ -329,7 +329,7 @@ td.nt-table-name .nt-page-title {
   background: none;
   text-align: left;
   padding: var(--spacing-1) var(--spacing-2);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--font-size-sm);
   cursor: pointer;
@@ -344,7 +344,7 @@ td.nt-table-name .nt-page-title {
   border: none;
   background: none;
   padding: var(--spacing-1);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--font-size-sm);
   cursor: pointer;
@@ -361,7 +361,7 @@ td.nt-table-name .nt-page-title {
   align-items: center;
   gap: var(--spacing-2);
   padding: var(--spacing-1) var(--spacing-2);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
@@ -379,7 +379,7 @@ td.nt-table-name .nt-page-title {
      cell, no chrome (was: a primary-colored outlined input). */
   background: transparent;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-popover);
   padding: var(--spacing-micro) var(--spacing-1);
   width: 100%;
   min-width: var(--width-col-min);
@@ -392,7 +392,7 @@ td.nt-table-name .nt-page-title {
 .nt-table-input:focus,
 .nt-table-input:focus-visible {
   /* Super clean while editing too: no outline, a whisper of surface. */
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
   background: var(--md-sys-color-hover-overlay);
 }
 
@@ -536,7 +536,7 @@ td .nt-table-text-cell .nt-page-title {
 td.nt-table-name,
 td:has(> .nt-table-node > .nt-table-open-btn) {
   position: relative;
-  transition: padding-right var(--motion-duration-short) var(--motion-easing-standard);
+  transition: padding-right var(--motion-short) var(--easing-standard);
 }
 
 td.nt-table-name:hover,
@@ -620,9 +620,9 @@ td:has(> .nt-table-node > .nt-table-open-btn) .nt-table-open-btn:focus-visible {
   max-height: 70vh;
   overflow-y: auto;
   background: var(--md-sys-color-surface-container);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-item);
   padding: var(--spacing-3);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--elevation-2);
 }
 
 /* --- Grouped rendering (the groupBy capability): one table per group ------- */
@@ -650,7 +650,7 @@ td:has(> .nt-table-node > .nt-table-open-btn) .nt-table-open-btn:focus-visible {
   height: var(--icon-size-md);
   padding: 0;
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;

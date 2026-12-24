@@ -26,7 +26,7 @@ import { createPortal } from "react-dom";
 import type { WorkerClient } from "@/core/worker-client.js";
 import type { EffectiveProperty, WorkspaceClient } from "@/core/workspace-client/index.js";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { cssColorFor } from "../../components/ui/kit/colorPresets.js";
 import { usePopupDismissal } from "../../components/ui/kit/usePopupDismissal.js";
 import { useViewportPosition } from "../pickers/useViewportPosition.js";

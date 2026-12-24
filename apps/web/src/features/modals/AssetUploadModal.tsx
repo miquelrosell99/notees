@@ -23,7 +23,7 @@ import { useEffect, useState } from "react";
 import type { WorkerClient } from "@/core/worker-client.js";
 import type { AssetUploadResult, WorkspaceClient } from "@/core/workspace-client/index.js";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { Modal } from "../../components/ui/kit/Modal.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { FileDropZone } from "../../components/ui/kit/FileDropZone.js";

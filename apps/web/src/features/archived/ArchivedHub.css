@@ -46,7 +46,7 @@
   gap: var(--spacing-2);
   min-height: var(--height-lg);
   padding: 0 var(--spacing-2);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
 }
 
 .nt-archived-hub__row:hover {
@@ -64,7 +64,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--md-sys-color-on-surface);
 }
@@ -96,7 +96,7 @@
   font-size: var(--font-size-2xs);
   color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
 }
 
 /* The invisible 48px hit-area floor (M3's 48dp minimum). */

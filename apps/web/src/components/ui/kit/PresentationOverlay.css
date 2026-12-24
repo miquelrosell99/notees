@@ -16,7 +16,7 @@
   justify-content: center;
   background: var(--md-sys-color-presentation-stage);
   z-index: var(--z-10000);
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
 }
 
 .presentation-overlay__stage {
@@ -59,12 +59,12 @@
   align-items: center;
   gap: var(--spacing-1);
   padding: var(--spacing-1) var(--spacing-2);
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   background: var(--md-sys-color-surface-container-high);
-  box-shadow: var(--shadow-elevation-2);
+  box-shadow: var(--elevation-2);
   transition:
-    opacity var(--motion-duration-medium) var(--motion-easing-standard),
-    visibility var(--motion-duration-medium) var(--motion-easing-standard);
+    opacity var(--motion-medium) var(--easing-standard),
+    visibility var(--motion-medium) var(--easing-standard);
   z-index: var(--z-2);
 }
 

@@ -6,7 +6,7 @@
   min-height: 260px; /* token-gate: constant local-graph card height floor ruling — one-off card chrome height, not a scale step */
   max-height: 380px; /* token-gate: constant local-graph card height cap ruling — one-off card chrome height, not a scale step */
   border: 1px solid var(--md-sys-color-outline);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-surface);
   overflow: hidden;
 }

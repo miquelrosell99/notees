@@ -13,7 +13,7 @@
 import { useMemo, useState } from "react";
 
 import { ButtonWithPanel, Input } from "../../components/ui/kit/index.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import {
   DATE_ZOOMS,
   DEFAULT_DATE_ZOOM,

@@ -10,7 +10,7 @@ import type { LabelColors } from "./labelCanvas.js";
 
 /**
  * Resolves a custom property to a concrete `#rrggbb` string, following ONE
- * level of `var(--other)` indirection — custom properties read via
+ * level of `the variable() indirection` indirection — custom properties read via
  * getComputedStyle keep `var()` references UNRESOLVED (substitution happens
  * at use-site), so a token that aliases another token (e.g.
  * `--graph-minimap-viewport: var(--md-sys-color-primary)`) must be chased one hop.
@@ -101,7 +101,7 @@ export function graphTheme(): GraphTheme {
       attributes: true,
       // Accent tints the dark surfaces and OLED flips the ground, so a
       // token re-resolve is needed on those flips too.
-      attributeFilter: ["data-theme", "data-accent", "data-oled"],
+      attributeFilter: ["data-theme", "data-accent"],
     });
   }
   return cache;

@@ -214,7 +214,7 @@ export function TriggerPopup({
         // top/left are written imperatively by the placement pass so
         // repositioning (scroll, resize, flip) never goes through React renders.
         // --z-floating: transient popups fly above the modal band.
-        zIndex: "var(--z-floating)",
+        zIndex: "var(--z-floating-above-modal)",
         visibility: isPositioned ? "visible" : "hidden",
         maxHeight: placement === "above" ? position.caretTop - 4 : undefined,
       }}

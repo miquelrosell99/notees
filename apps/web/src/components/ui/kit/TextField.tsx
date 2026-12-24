@@ -38,7 +38,7 @@ export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElemen
 const SIZE_CLASSES: Record<TextFieldSize, string> = {
   sm: "h-md py-1 text-xs",
   md: "h-xl py-2 text-sm",
-  lg: "h-xl py-3 text-base",
+  lg: "h-xl py-3 text-sm",
 };
 
 /**

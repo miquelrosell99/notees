@@ -104,7 +104,7 @@ import {
   rendersAsInlineBlockOf,
   rendersWithDocumentChromeOf,
 } from "../../ui/renderStateLabel.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { coloredPillStyle } from "../../components/ui/kit/colorPresets.js";
 import "../../components/ui/kit/Pill.css";
 import { parseDateCandidates, isPlainYearQuery } from "../date-pickers/dateParser.js";

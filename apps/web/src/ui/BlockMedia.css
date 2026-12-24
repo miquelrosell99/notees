@@ -17,7 +17,7 @@
   font-size: var(--font-size-xs);
   line-height: 1.4;
   padding: 0 var(--spacing-2);
-  border-radius: var(--shape-medium) var(--shape-medium) 0 0;
+  border-radius: var(--radius-item) var(--radius-item) 0 0;
   background: var(--md-sys-color-surface-container-highest);
   color: var(--md-sys-color-on-surface-variant);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
@@ -28,10 +28,10 @@
   margin: 0;
   padding: var(--spacing-2) var(--spacing-3);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-surface-container-low);
   font-family: var(--font-family-mono);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   line-height: 1.5;
   overflow-x: auto;
   white-space: pre;
@@ -51,11 +51,11 @@
   margin: 0;
   padding: var(--spacing-2) var(--spacing-3);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-surface-container-low);
   color: var(--md-sys-color-on-surface);
   font-family: var(--font-family-mono);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   line-height: 1.5;
   resize: vertical;
 }
@@ -90,7 +90,7 @@
   margin: var(--spacing-micro) 0;
   padding: var(--spacing-1) var(--spacing-2-5);
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-surface-container);
   color: var(--md-sys-color-on-surface);
   font: inherit;
@@ -117,7 +117,7 @@
 .nt-embed-card__excerpt {
   flex-basis: 100%;
   color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -146,7 +146,7 @@
 
 .nt-asset--image {
   display: inline-block;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   overflow: hidden;
   vertical-align: middle;
   line-height: 0;
@@ -177,12 +177,12 @@
   gap: var(--spacing-1);
   max-width: 100%;
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-surface-container-high);
   color: var(--md-sys-color-on-surface-variant);
   padding: 0 var(--spacing-2);
   line-height: 1.5;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
 }
 
 .nt-asset--chip:hover {
@@ -215,21 +215,19 @@
   text-align: left;
 }
 
-code {
+.nt-block-content code {
   background: var(--md-sys-color-surface-container);
   color: inherit;
   font-family: var(--font-family-mono);
-  border-radius: var(--shape-small);
-  padding: 0 0.15em;
-  /* em, not a rem token: inline code must track the surrounding content
-     size — including inside headings — the sanctioned adaptive pattern. */
-  font-size: 0.92em;
+  border-radius: var(--radius-popover);
+  padding: 0 var(--spacing-1);
+  font-size: var(--font-size-sm);
 }
 
 mark {
   background: var(--highlight-bg);
   color: var(--highlight-text);
-  border-radius: var(--shape-extra-small);
+  border-radius: var(--radius-popover);
   padding: 0 var(--spacing-micro);
 }
 

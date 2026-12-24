@@ -374,7 +374,7 @@ describe("PageView day branch", () => {
     // visible on today itself (the calendar navigator's register).
     const today = within(screen.getByRole("group", { name: "Day navigation" }));
     const todayButton = today.getByRole("button", { name: "Jump to today" });
-    expect(todayButton.className).toContain("border");
+    expect(todayButton.className).toContain("btn--outline");
     render(<DayStepper iso={todayIsoLocal()} onNavigateDay={vi.fn()} />);
     expect(screen.getAllByRole("button", { name: "Jump to today" }).length).toBeGreaterThan(0);
   });

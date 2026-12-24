@@ -8,7 +8,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render } from "@testing-library/react";
 
-import { Icon } from "../src/ui/Icon.js";
+import { MdiIcon as Icon } from '../src/lib/MdiIcon.js';
 
 function spriteHref(path: string): string | null {
   const { container } = render(<Icon path={path} />);

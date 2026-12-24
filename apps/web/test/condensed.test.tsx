@@ -404,7 +404,7 @@ describe("condensed layer switch surfaces", () => {
     expect(active).toHaveAttribute("aria-pressed", "true");
     // The fleet ghost button's active classes carry the pressed chrome
     // since the catalog conversion (nt-icon-btn retired).
-    expect(active.classList.contains("bg-surface-container-active")).toBe(true);
+    expect(active.classList.contains("btn--active")).toBe(true);
   });
 
   it("command palette: the Condensed row mirrors the focus row and is absent without a handler", async () => {
@@ -524,7 +524,7 @@ describe("condensed chrome reveal mechanism (CSS source)", () => {
     // (primary-container / on-primary-container) + its radius idiom.
     expect(chip![0]).toContain("var(--md-sys-color-primary-container)");
     expect(chip![0]).toContain("var(--md-sys-color-on-primary-container)");
-    expect(chip![0]).toContain("var(--shape-medium)");
+    expect(chip![0]).toContain("var(--radius-item)");
     // The rest state reads filled — not opacity-gated to a hover reveal,
     // and not the retired accent-text treatment.
     expect(chip![0]).not.toContain("opacity: 0");

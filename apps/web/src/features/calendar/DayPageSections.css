@@ -38,7 +38,7 @@
   align-items: center;
   gap: var(--spacing-2);
   padding: var(--spacing-1-5) var(--spacing-1);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   min-width: 0;
 }
 
@@ -67,7 +67,7 @@
   font: var(--font-body-medium);
   color: var(--md-sys-color-on-surface);
   cursor: pointer;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -90,6 +90,6 @@
   font: var(--font-label-small);
   color: var(--md-sys-color-on-surface-variant);
   background: var(--md-sys-color-surface-container-high);
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   padding: var(--spacing-micro) var(--spacing-2);
 }

@@ -137,7 +137,7 @@ import { LocalGraphCard } from "../features/collection/LocalGraphCard.js";
 import { TocSection } from "./app/sidebarSections.js";
 import { CommentsSection } from "../features/page-sections/CommentsSection.js";
 import { EmbedBoundary } from "./EmbedView.js";
-import { Icon } from "./Icon.js";
+import { MdiIcon as Icon } from '../lib/MdiIcon.js';
 import { BlockRow, useStableIdArray } from "./BlockRow.js";
 import { resolveWhiteboardTokenIndex } from "./whiteboard-layout.js";
 import { OutlinerContext } from "./outliner-context.js";

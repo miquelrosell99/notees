@@ -34,6 +34,26 @@
   overflow: hidden;
 }
 
+/* Narrow widths keep the trailing Add parent action reachable without
+   letting its label clip mid-word under the right cluster. */
+@media (width <= 960px) {
+  .nt-topbar-left {
+    flex-shrink: 1;
+  }
+
+  .nt-topbar-center {
+    padding: 0 var(--spacing-2);
+  }
+
+  .nt-topbar-center .pill--add .pill__text {
+    display: none;
+  }
+
+  .nt-topbar-center .pill--add {
+    padding-inline: var(--spacing-2);
+  }
+}
+
 .nt-topbar-center .node-breadcrumbs {
   min-width: 0;
   overflow: hidden;
@@ -134,13 +154,13 @@
   height: var(--height-sm);
   padding: 0 var(--spacing-3);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--font-size-sm);
   transition:
-    background var(--motion-duration-short) var(--motion-easing-standard),
-    border-color var(--motion-duration-short) var(--motion-easing-standard);
+    background var(--motion-short) var(--easing-standard),
+    border-color var(--motion-short) var(--easing-standard);
 }
 
 .nt-topbar-search:hover {

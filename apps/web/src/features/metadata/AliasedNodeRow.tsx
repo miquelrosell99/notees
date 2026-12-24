@@ -25,7 +25,7 @@ import type { WorkerClient } from "@/core/worker-client.js";
 import type { WorkspaceClient } from "@/core/workspace-client/index.js";
 
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { titleOf } from "../../ui/dateDisplay.js";
 import { rendersWithDocumentChromeOf } from "../../ui/renderStateLabel.js";
 import { NodeSelector } from "../pickers/NodeSelector.js";

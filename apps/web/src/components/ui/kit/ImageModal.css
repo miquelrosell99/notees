@@ -24,7 +24,7 @@
 .image-modal-close,
 .image-modal-download {
   background: var(--md-sys-color-surface);
-  border-radius: var(--shape-full);
+  border-radius: var(--radius-full);
 }
 
 .image-modal-close:hover,

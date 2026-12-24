@@ -118,8 +118,8 @@ import {
   type XlsxCell,
 } from "@notees/export/xlsx";
 
-import { BooleanToggle, Button, ButtonWithPanel, Checkbox, ContextMenu, AddPill } from "../../components/ui/kit/index.js";
-import { Icon } from "../../ui/Icon.js";
+import { ToggleSwitch, Button, ButtonWithPanel, Checkbox, ContextMenu, AddPill } from "../../components/ui/kit/index.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { BlockRow } from "../../ui/BlockRow.js";
 import { NodeSelector } from "../pickers/NodeSelector.js";
 import { NodePill } from "../metadata/NodePills.js";
@@ -1168,7 +1168,7 @@ function PropertyCell({ row, column, props, peek }: { row: TableRow; column: Tab
 
   if (editable && schema?.type === "boolean") {
     return (
-      <BooleanToggle
+      <ToggleSwitch
         size="sm"
         checked={prop?.value === true}
         onChange={(checked) => {

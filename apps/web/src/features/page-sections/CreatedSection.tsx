@@ -25,7 +25,7 @@ import type { WorkerClient } from "@/core/worker-client.js";
 import type { ClientNode, WorkspaceClient } from "@/core/workspace-client/index.js";
 
 import { buildCreatedInPeriodAst } from "../calendar/calendarViewUtils.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { ViewToolbar, useAvailableViewModes } from "../collection/index.js";
 import type { NodeCollectionItem, ViewMode } from "../collection/index.js";
 import { CollectionSection } from "../collection/CollectionSection.js";

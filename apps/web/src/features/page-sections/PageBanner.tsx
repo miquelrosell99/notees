@@ -42,7 +42,7 @@ import type { WorkspaceClient } from "@/core/workspace-client/index.js";
 
 import { useBannerCollapsed } from "../../ui/viewPrefs.js";
 import { assetImageUrl } from "../collection/assetThumbs.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { NodeSelector } from "../pickers/NodeSelector.js";
 import { AssetUploadModal } from "../modals/AssetUploadModal.js";
 import { Button, ImageModal } from "../../components/ui/kit/index.js";
@@ -217,7 +217,7 @@ export function CoverCard({
 
   return (
     <div
-      className={`nt-covercard${drop.dragging ? " nt-covercard--dropping" : ""}`}
+      className={`nt-covercard${collapsed ? " nt-covercard--collapsed" : ""}${drop.dragging ? " nt-covercard--dropping" : ""}`}
       onDragOver={drop.onDragOver}
       onDragLeave={drop.onDragLeave}
       onDrop={drop.onDrop}

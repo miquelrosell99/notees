@@ -13,11 +13,11 @@
   background: var(--md-sys-color-surface-container-high);
   color: var(--md-sys-color-on-surface);
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-large);
-  box-shadow: var(--shadow-elevation-3);
+  border-radius: var(--radius-item);
+  box-shadow: var(--elevation-3);
   /* Above page content and the top bar, below menus/modals and the hover
      preview card; the raise counter rides --nt-float-raise (set inline). */
-  z-index: calc(var(--z-node-overlay) + var(--nt-float-raise, 0));
+  z-index: calc(var(--z-overlay) + var(--nt-float-raise, 0));
   overflow: hidden;
 }
 
@@ -43,8 +43,8 @@
   gap: var(--spacing-2);
   min-width: 0;
   padding: var(--spacing-1);
-  border-radius: var(--shape-small);
-  outline: none;
+  border-radius: var(--radius-popover);
+  outline: var(--border-width-thick) solid transparent;
 }
 
 .nt-float-win__title:focus-visible {

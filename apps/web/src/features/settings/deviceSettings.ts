@@ -7,14 +7,16 @@
  * (a modal toggling a value, the Sidebar reading sidebar visibility) stays in
  * sync within the tab; the native `storage` event covers cross-tab sync.
  *
- * Appearance keys (theme / oled / accent) additionally drive `data-*`
+ * Appearance keys (theme / accent) additionally drive `data-*`
  * attributes on <html>; index.html applies them before first paint so there
  * is no flash on reload.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { resolveAppearanceAttributes } from "../../ui/appearance.js";
+import { resolveAppearanceAttributes, type ThemePreference } from "../../ui/appearance.js";
+
+export type { ThemePreference } from "../../ui/appearance.js";
 
 export const DEVICE_SETTINGS_PREFIX = "notees.settings.";
 
@@ -95,7 +97,6 @@ export function useDeviceSetting<T>(
 
 // --- Appearance (theme / OLED / accent / font) ----------------------------------
 
-export type ThemePreference = "light" | "dark" | "system";
 export type AccentColor = "moss" | "monochrome" | "coffee" | "sea" | "azure";
 /** The UI font family: bundled (Instrument Sans/Newsreader/JetBrains Mono,
  * self-hosted in fonts.css) or the platform system stack. */
@@ -104,12 +105,12 @@ export type UiFontPreference = "bundled" | "system";
 /** The curated accent presets: the brand green (Moss) as the default, Monochrome,
  * and three curated hues. The hex is the light-mode value, also used for the
  * settings swatch previews; dark-mode variants live in variables.css. */
-export const ACCENT_COLOR_OPTIONS: { value: AccentColor; label: string; hex: string }[] = [
-  { value: "moss", label: "Moss", hex: "#2e5e46" },
-  { value: "monochrome", label: "Monochrome", hex: "#1c1a16" },
-  { value: "coffee", label: "Coffee", hex: "#865030" },
-  { value: "sea", label: "Sea", hex: "#0e6e64" },
-  { value: "azure", label: "Azure", hex: "#196aaf" },
+export const ACCENT_COLOR_OPTIONS: { value: AccentColor; label: string }[] = [
+  { value: "moss", label: "Moss" },
+  { value: "monochrome", label: "Monochrome" },
+  { value: "coffee", label: "Coffee" },
+  { value: "sea", label: "Sea" },
+  { value: "azure", label: "Azure" },
 ];
 
 export function isValidHexColor(hex: string): boolean {
@@ -142,18 +143,17 @@ function systemPrefersDark(): boolean {
   );
 }
 
-/** Resolve a theme preference (incl. "system") to the concrete dataset value. */
-export function resolveTheme(theme: ThemePreference): "light" | "dark" {
+/** Resolve a theme preference (incl. "system") to a concrete data-theme value. */
+export function resolveTheme(theme: ThemePreference): "light" | "dark" | "oled" {
   if (theme === "system") return systemPrefersDark() ? "dark" : "light";
   return theme;
 }
 
 /**
  * applyAppearance — push the persisted appearance settings onto <html>.
- * Theme resolution honors "system" live; OLED only applies to the dark theme
- * (pure-black overrides exist for dark surfaces only). The theme/OLED/accent
- * trio resolves in src/ui/appearance.ts — the index.html pre-paint bootstrap
- * mirrors it, and a parity test gates the two against each other.
+ * Theme resolution honors "system" live and resolves to tri-state
+ * data-theme (light | dark | oled); src/ui/appearance.ts owns the pure
+ * resolver and index.html's pre-paint bootstrap mirrors it under a parity test.
  */
 export function applyAppearance(): void {
   if (typeof document === "undefined") return;
@@ -168,25 +168,14 @@ export function applyAppearance(): void {
     systemPrefersDark(),
   );
   document.documentElement.dataset.theme = attrs.theme;
-  document.documentElement.dataset.oled = attrs.oled;
   document.documentElement.dataset.accent = attrs.accent;
 
-  // The UI font rides the same pre-paint data-attribute path.
   const uiFont = readDeviceSetting<UiFontPreference>("uiFont", "bundled");
   document.documentElement.dataset.font = uiFont;
-
-  // Focus mode (#12): dims the shell chrome (topbar / sidebar / right rail)
-  // while the page card stays full strength. Device-local display state.
   const focusMode = readDeviceSetting("focusMode", false);
   document.documentElement.dataset.focus = focusMode ? "true" : "false";
 }
 
-/**
- * Toggle focus mode (#12) — flips the device setting, re-applies the
- * data-attribute, and returns the new state. Shared by the command palette
- * command and the App chord; `writeDeviceSetting`'s broadcast keeps every
- * `useDeviceSetting` consumer in sync.
- */
 export function toggleFocusMode(): boolean {
   const next = !readDeviceSetting("focusMode", false);
   writeDeviceSetting("focusMode", next);
@@ -204,7 +193,7 @@ export function toggleFocusMode(): boolean {
  * survives a light→dark round trip.
  */
 export function flipTheme(): "light" | "dark" {
-  const current = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  const current = document.documentElement.dataset.theme === "light" ? "light" : "dark";
   const next: ThemePreference = current === "dark" ? "light" : "dark";
   writeDeviceSetting("theme", next);
   applyAppearance();

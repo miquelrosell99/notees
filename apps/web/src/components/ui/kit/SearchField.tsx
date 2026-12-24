@@ -26,7 +26,7 @@
  */
 import { forwardRef, useId, type InputHTMLAttributes, type ReactNode, type ComponentProps } from 'react';
 
-import { Icon } from '../../../ui/Icon.js';
+import { MdiIcon as Icon } from '../../../lib/MdiIcon.js';
 import { cn } from './cn.js';
 import { Tooltip } from './Tooltip.js';
 import './SearchField.css';
@@ -43,7 +43,7 @@ const CatalogInput = forwardRef<HTMLInputElement, ComponentProps<'input'>>(
       <input
         type={type}
         className={cn(
-          "flex h-button-md w-full rounded-input border border-input bg-transparent px-3 text-base text-on-surface transition-colors duration-short ease-standard placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:cursor-not-allowed",
+          "flex h-button-md w-full rounded-input border border-input bg-transparent px-3 text-sm text-on-surface transition-colors duration-short ease-standard placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:cursor-not-allowed",
           className,
         )}
         ref={ref}
@@ -101,7 +101,7 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(
           id={id}
           type="text"
           className={cn(
-            'search-field__input min-w-0 w-full border-none bg-transparent px-0 text-base text-on-surface placeholder:text-on-surface-variant focus-visible:ring-0',
+            'search-field__input min-w-0 w-full border-none bg-transparent px-0 text-sm text-on-surface placeholder:text-on-surface-variant focus-visible:ring-0',
             size === 'sm' && 'h-button-sm',
           )}
           aria-label={ariaLabel ?? label}

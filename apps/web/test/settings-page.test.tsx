@@ -38,7 +38,7 @@ beforeAll(() => {
 afterEach(() => {
   localStorage.clear();
   document.documentElement.dataset.theme = "dark";
-  document.documentElement.dataset.oled = "false";
+  delete document.documentElement.dataset.oled;
   delete document.documentElement.dataset.accent;
   delete document.documentElement.dataset.focus;
   window.history.pushState({}, "", "/");
@@ -233,19 +233,19 @@ describe("SettingsPage", () => {
     expect(localStorage.getItem("notees.settings.uiFont")).toBe('"bundled"');
   });
 
-  it("maps the theme segmented control onto theme + oled", () => {
+  it("maps the theme segmented control onto tri-state data-theme", () => {
     renderPage();
     fireEvent.click(screen.getByRole("radio", { name: "OLED" }));
-    expect(document.documentElement.dataset.theme).toBe("dark");
-    expect(document.documentElement.dataset.oled).toBe("true");
-    expect(localStorage.getItem("notees.settings.oledMode")).toBe("true");
+    expect(document.documentElement.dataset.theme).toBe("oled");
+    expect(document.documentElement.hasAttribute("data-oled")).toBe(false);
+    expect(localStorage.getItem("notees.settings.theme")).toBe('"oled"');
   });
 
   it("flags the current sync server in the list", () => {
     stubFetch({});
     renderPage({ section: "sync" });
     const current = screen.getByRole("radio", { name: "https://notees.example.com" });
-    expect(current).toHaveAttribute("aria-checked", "true");
+    expect(current).toBeChecked();
     expect(screen.getByText("Current")).toBeInTheDocument();
   });
 
@@ -275,8 +275,8 @@ describe("SettingsPage", () => {
     const other = screen.getByRole("radio", { name: "https://alpha.example.com" });
     // The current server leads the list and carries the checked state.
     expect(screen.getAllByRole("radio")[0]).toBe(current);
-    expect(current).toHaveAttribute("aria-checked", "true");
-    expect(other).toHaveAttribute("aria-checked", "false");
+    expect(current).toBeChecked();
+    expect(other).not.toBeChecked();
     expect(screen.getByText("Current")).toBeInTheDocument();
   });
 

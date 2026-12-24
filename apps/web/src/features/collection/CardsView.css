@@ -34,7 +34,7 @@
      page surface; the flow modifiers below arrange the cards inside it. */
   background: var(--md-sys-color-surface-container-high);
   padding: var(--spacing-4);
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   width: 100%;
   box-sizing: border-box;
 }
@@ -102,7 +102,7 @@
      outline-variant, so blend outline and outline-variant for a subtle but
      visible edge." */
   border: var(--border-width-default) solid color-mix(in srgb, var(--md-sys-color-outline) 50%, var(--md-sys-color-outline-variant));
-  border-radius: var(--shape-extra-large);
+  border-radius: var(--radius-input);
   background: var(--md-sys-color-surface);
   /* lazy rendering: off-screen cards skip layout/paint entirely;
      the intrinsic size keeps the scrollbar stable while skipped. */
@@ -268,7 +268,7 @@
   min-height: var(--layout-size-2xl);
   margin: var(--spacing-2);
   /* The card-grid recipe: covers carry the 12px radius. */
-  border-radius: var(--shape-extra-large);
+  border-radius: var(--radius-input);
   overflow: clip;
 }
 
@@ -298,7 +298,7 @@
   width: auto;
   height: auto;
   object-fit: cover;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
 }
 
 /* The properties section and the content row span BOTH columns (below the
@@ -380,13 +380,13 @@
   flex-shrink: 0;
   border: none;
   background: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   cursor: pointer;
   color: var(--md-sys-color-on-surface-variant);
   padding: 0;
   transition:
-    color var(--motion-duration-short) var(--motion-easing-standard),
-    background-color var(--motion-duration-short) var(--motion-easing-standard);
+    color var(--motion-short) var(--easing-standard),
+    background-color var(--motion-short) var(--easing-standard);
 }
 
 .node-card__collapse-btn:hover {
@@ -410,7 +410,7 @@
 
 .node-card__title .nt-page-title {
   font: inherit;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   font-weight: 600;
   line-height: 1.4;
   color: var(--md-sys-color-on-surface);
@@ -488,11 +488,11 @@
   align-items: center;
   justify-content: center;
   padding: var(--spacing-micro);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-surface);
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--motion-duration-short) var(--motion-easing-standard);
+  transition: opacity var(--motion-short) var(--easing-standard);
 }
 
 .node-card:hover .node-card__select,

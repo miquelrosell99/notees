@@ -35,7 +35,7 @@ button.list-row:active:not(:disabled) {
 }
 
 .list-row:focus-visible {
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
   box-shadow: var(--shadow-focus-ring);
 }
 
@@ -75,7 +75,7 @@ button.list-row:active:not(:disabled) {
 
 /* The §7 recipe: primary 14px/600. */
 .list-row__primary {
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
   color: var(--md-sys-color-on-surface);
   white-space: nowrap;

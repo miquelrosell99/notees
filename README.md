@@ -9,7 +9,7 @@ Every workspace is end-to-end encrypted with no opt-out, and every client keeps 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/screenshots/hero-dark.png">
-  <img alt="Notees web client: a page with nested outline blocks, inline mention chips, and a Backlinks section" src="docs/img/screenshots/hero-light.png">
+  <img alt="Notees web client: a warm paper page with nested outline blocks, inline mentions, and context and properties panes" src="docs/img/screenshots/hero-light.png">
 </picture>
 
 - [Quick start (Docker)](#quick-start-docker)

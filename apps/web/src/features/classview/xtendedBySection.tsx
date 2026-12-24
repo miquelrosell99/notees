@@ -16,7 +16,7 @@
 import type { WorkerClient } from "@/core/worker-client.js";
 import type { ClientNode, WorkspaceClient } from "@/core/workspace-client/index.js";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { CollectionSection } from "../collection/CollectionSection.js";
 import type { NodeCollectionItem } from "../collection/index.js";
 

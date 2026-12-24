@@ -54,7 +54,7 @@
 
 .list-sortable__item--dragging {
   background: var(--md-sys-color-surface-container-high);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   opacity: var(--opacity-95);
 }
 

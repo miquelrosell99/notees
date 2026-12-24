@@ -52,7 +52,7 @@ import {
 import { StagedPropertiesForm } from "./StagedPropertiesForm.js";
 import { Modal } from "../../components/ui/kit/Modal.js";
 import { Button } from "../../components/ui/kit/Button.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import "./QuickCreateModal.css";
 
 /**

@@ -17,7 +17,7 @@ import type { WorkerClient } from "@/core/worker-client.js";
 import type { WorkspaceClient } from "@/core/workspace-client/index.js";
 import type { UndoHistoryEntry } from "@/core/undo-journal.js";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { useViewportFlip } from "../../components/ui/kit/overlay-hooks.js";
 import { usePopupDismissal } from "../../components/ui/kit/usePopupDismissal.js";
 import "./HistoryMenuPopup.css";

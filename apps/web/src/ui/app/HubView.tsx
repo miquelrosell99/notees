@@ -39,7 +39,7 @@ import {
 } from "../../features/collection/filterQuery.js";
 import { todayIsoLocal } from "../../features/calendar/calendarViewUtils.js";
 import { titleOf } from "../dateDisplay.js";
-import { Icon } from "../Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { createNodeWithClasses } from "../../features/modals/quickCreate.js";
 import { requestTitleFocus } from "../titleFocusRequest.js";
 import { ClassCreateModal } from "../../features/modals/ClassCreateModal.js";

@@ -39,12 +39,12 @@ import { createPortal } from "react-dom";
 
 import { isValidTimeOfDay, type DatePrecision } from "@notees/domain";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { Button } from "../../components/ui/kit/Button.js";
 import { parseDate } from "./dateParser.js";
 import { useViewportPosition } from "../pickers/useViewportPosition.js";
 import { usePopupDismissal } from "../../components/ui/kit/usePopupDismissal.js";
-import { BooleanToggle } from "../../components/ui/kit/BooleanToggle.js";
+import { ToggleSwitch } from "../../components/ui/kit/ToggleSwitch.js";
 import { useCalendarMode } from "./calendar/useCalendarMode.js";
 import { DaysGrid, MonthsGrid, YearsGrid } from "./calendar/CalendarGrids.js";
 import { UI_DATE_LOCALE } from "../calendar/calendarViewUtils.js";
@@ -632,7 +632,7 @@ export function DatePickerPopup({
 
           {showTime && (
             <div className="date-picker-row">
-              <BooleanToggle
+              <ToggleSwitch
                 size="sm"
                 label="All-day"
                 labelPosition="left"
@@ -651,7 +651,7 @@ export function DatePickerPopup({
 
           {allowRange && (
             <div className="date-picker-row">
-              <BooleanToggle
+              <ToggleSwitch
                 size="sm"
                 label="Range"
                 labelPosition="left"

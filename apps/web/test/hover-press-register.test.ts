@@ -93,7 +93,7 @@ describe("hub/list row names ride the §7 list-row register", () => {
   it("trash hub rows: the name rides the register at 14px/600, the stamp 12px muted", () => {
     const primary = /\.list-row__primary \{[^}]*\}/.exec(listRowCss);
     expect(primary).not.toBeNull();
-    expect(primary![0]).toContain("font-size: var(--font-size-base)");
+    expect(primary![0]).toContain("font-size: var(--font-size-sm)");
     expect(primary![0]).toContain("var(--font-weight-semibold)");
     const trailing = /\.nt-trash-hub__row \.list-row__trailing \{[^}]*\}/.exec(trashCss);
     expect(trailing).not.toBeNull();
@@ -134,12 +134,10 @@ describe("custom buttons carry the pressed layer (skill §6 tactile press)", () 
       path.join(process.cwd(), "src", "components", "ui", "kit", "Button.tsx"),
       "utf8",
     );
-    expect(buttonSrc).toContain("active:bg-primary-pressed");
-    const tailwindConfig = fs.readFileSync(
-      path.join(process.cwd(), "tailwind.config.ts"),
-      "utf8",
-    );
-    expect(tailwindConfig).toContain('role("primary-pressed")');
+    const buttonCss = readCss("components", "ui", "kit", "Button.css");
+    expect(buttonCss).toContain(".btn--primary");
+    expect(buttonCss).toContain("var(--md-sys-color-pressed-overlay)");
+    expect(buttonCss).toContain("var(--md-sys-color-hover-overlay)");
   });
 });
 
@@ -251,7 +249,7 @@ describe("the final sweep notes close (2026-10-16)", () => {
   it("the settings badge rides the §7 tag/badge radius tier (the kit Badge's --shape-large)", () => {
     const badge = /\.settings-badge \{[^}]*\}/.exec(settingsModalCss);
     expect(badge).not.toBeNull();
-    expect(badge![0]).toContain("border-radius: var(--shape-large)");
+    expect(badge![0]).toContain("border-radius: var(--radius-item)");
     expect(badge![0]).not.toContain("--shape-full");
   });
 

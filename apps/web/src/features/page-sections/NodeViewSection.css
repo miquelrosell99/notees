@@ -38,7 +38,7 @@
   text-align: left;
   cursor: pointer;
   user-select: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
 }
 
 /* The hover effect lives on the collapse ARROW, not the whole header.
@@ -47,7 +47,7 @@
    highlighted every nested toggle on the outer header's hover. */
 .node-view-section__header:hover > .node-view-section__toggle {
   background: var(--md-sys-color-hover-overlay);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
 }
 
 .node-view-section__header:focus-visible {
@@ -66,7 +66,7 @@
 }
 
 .node-view-section__chevron {
-  transition: transform var(--motion-duration-short) var(--motion-easing-standard);
+  transition: transform var(--motion-short) var(--easing-standard);
 }
 
 /* The rotation is scoped to the section's OWN header chevron (child
@@ -121,7 +121,7 @@
   flex-shrink: 0;
   padding: 0;
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;

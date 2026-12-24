@@ -1,0 +1,65 @@
+{
+  "verifiedAt": "2026-12-24",
+  "workspace": "c491595f-9f94-5ade-a620-e30ed063d8d2 (dev disposable)",
+  "desktopShell": {
+    "topbarHeight": 64,
+    "sidebarWidth": 240,
+    "card": {
+      "x": 248,
+      "y": 72,
+      "width": 1184,
+      "height": 820,
+      "radius": "20px",
+      "background": "rgb(255, 255, 255)",
+      "shadow": "M3 level 1"
+    },
+    "sidePanes": {
+      "background": "transparent",
+      "radius": "0px",
+      "separation": "outline-variant hairline",
+      "defaultBasis": "320px"
+    },
+    "bodyFont": "Newsreader",
+    "chromeFont": "Instrument Sans",
+    "codeFont": "JetBrains Mono"
+  },
+  "panelToggles": {
+    "variant": "outline",
+    "activeBorder": "1px solid rgb(216, 211, 199)"
+  },
+  "contextMenu": {
+    "radius": "4px",
+    "shadow": "M3 level 2",
+    "flyoutGapPx": 0,
+    "escapeSequenceMenuCounts": [
+      2,
+      1,
+      0
+    ]
+  },
+  "compact390": {
+    "scrollWidth": 390,
+    "innerWidth": 390,
+    "drawerScrim": "nt-sidebar-scrim",
+    "drawerClosesOnEscape": true,
+    "drawerClosesOnNav": true,
+    "sheetRadius": "28px 28px 0px 0px",
+    "sheetBottom": 844
+  },
+  "medium768": {
+    "scrollWidth": 768,
+    "addParentCompactButtonWidth": 36,
+    "addParentRightInsideCenterRight": true
+  },
+  "appearanceSwatches": {
+    "count": 5,
+    "radius": "9999px",
+    "labels": [
+      "Moss",
+      "Monochrome",
+      "Coffee",
+      "Sea",
+      "Azure"
+    ]
+  }
+}

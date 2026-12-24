@@ -42,7 +42,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden; /* Ensure only content scrolls, not the panel itself */
-  animation: panel-fade-in var(--motion-duration-long) var(--motion-easing-standard);
+  animation: panel-fade-in var(--motion-long) var(--easing-standard);
 }
 
 /* ==================== Panel Positions ==================== */
@@ -150,13 +150,13 @@
   height: var(--height-xs);
   padding: 0;
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--font-size-lead);
+  font-size: var(--font-size-lg);
   line-height: 1;
   cursor: pointer;
-  transition: background-color var(--motion-duration-short) var(--motion-easing-standard), color var(--motion-duration-short) var(--motion-easing-standard);
+  transition: background-color var(--motion-short) var(--easing-standard), color var(--motion-short) var(--easing-standard);
 }
 
 .btn-panel__close:hover {
@@ -173,7 +173,7 @@
 
 /* Scrollbar styling */
 .btn-panel__content::-webkit-scrollbar {
-  width: var(--shape-medium);
+  width: var(--radius-item);
 }
 
 .btn-panel__content::-webkit-scrollbar-track {
@@ -182,7 +182,7 @@
 
 .btn-panel__content::-webkit-scrollbar-thumb {
   background: var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-tiny);
+  border-radius: var(--radius-popover);
 }
 
 .btn-panel__content::-webkit-scrollbar-thumb:hover {
@@ -205,12 +205,12 @@
 /* Keep alignment transforms when animating */
 .btn-panel--right.btn-panel--align-center,
 .btn-panel--left.btn-panel--align-center {
-  animation: panel-fade-in-y var(--motion-duration-long) var(--motion-easing-standard);
+  animation: panel-fade-in-y var(--motion-long) var(--easing-standard);
 }
 
 .btn-panel--bottom.btn-panel--align-center,
 .btn-panel--top.btn-panel--align-center {
-  animation: panel-fade-in-x var(--motion-duration-long) var(--motion-easing-standard);
+  animation: panel-fade-in-x var(--motion-long) var(--easing-standard);
 }
 
 @keyframes panel-fade-in-y {

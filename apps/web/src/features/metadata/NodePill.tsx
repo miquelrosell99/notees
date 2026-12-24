@@ -9,7 +9,7 @@
 import { useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import type { ClientNode } from "@/core/workspace-client/index.js";
 import { titleOfNode } from "../../ui/dateDisplay.js";
 import { ColorPickerRow } from "../pickers/ColorPickerRow.js";

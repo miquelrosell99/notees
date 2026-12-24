@@ -194,7 +194,7 @@
 
 .import-unified__details {
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-item);
   padding: var(--spacing-2) var(--spacing-3);
 }
 

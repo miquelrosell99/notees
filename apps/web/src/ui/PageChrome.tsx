@@ -37,7 +37,7 @@ import { AliasNodePicker } from "../features/metadata/AliasNodePicker.js";
 import { IconPickerPopup } from "../features/icon-picker/IconPickerPopup.js";
 import { BannerCard, CoverCard } from "../features/page-sections/PageBanner.js";
 import { BlockRow } from "./BlockRow.js";
-import { Icon } from "./Icon.js";
+import { MdiIcon as Icon } from '../lib/MdiIcon.js';
 import { AddPill } from "../components/ui/kit/AddPill.js";
 import { Button } from "../components/ui/kit/Button.js";
 import { LintHintRow } from "../components/ui/kit/LintHintRow.js";
@@ -143,7 +143,7 @@ export function NodeTopbar({
             {onToggleContextPanel !== undefined && (
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 icon="mdi mdi-information-outline"
                 aria-label={contextPanelCollapsed ? "Show context panel" : "Hide context panel"}
@@ -167,7 +167,7 @@ export function NodeTopbar({
         !focusMode ? (
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="sm"
             icon="mdi mdi-format-list-bulleted"
             aria-label={sidePanelCollapsed ? "Show properties panel" : "Hide properties panel"}

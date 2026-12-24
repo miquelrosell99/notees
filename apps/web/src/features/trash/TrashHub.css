@@ -48,7 +48,7 @@
   min-height: var(--height-lg);
   padding: 0 var(--spacing-2);
   gap: var(--spacing-2);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
 }
 
 .nt-trash-hub__row:hover {
@@ -87,7 +87,7 @@
   font-size: var(--font-size-2xs);
   color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
 }
 
 /* The invisible 48px hit-area floor (M3's 48dp minimum):

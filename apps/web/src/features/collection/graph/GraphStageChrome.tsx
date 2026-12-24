@@ -8,7 +8,7 @@
 
 import type { GraphEdge } from "@notees/store";
 
-import { BooleanToggle, Button, SelectionButton, Slider } from "../../../components/ui/kit/index.js";
+import { ToggleSwitch, Button, SelectionButton, Slider } from "../../../components/ui/kit/index.js";
 import type { AnyClient } from "../types.js";
 import type { GraphLayoutMode } from "./layouts.js";
 
@@ -88,7 +88,7 @@ export function GraphTimeLapseStrip({
         onChange={onScrub}
         aria-label="Time-lapse position"
       />
-      <BooleanToggle
+      <ToggleSwitch
         size="sm"
         label="Edges"
         labelPosition="right"

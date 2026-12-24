@@ -17,9 +17,9 @@
   pointer-events: auto;
   background: var(--md-sys-color-surface-container-high);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--radius-menu);
+  border-radius: var(--radius-popover);
   box-shadow: var(--elevation-2);
-  animation: floating-toolbar-fade-in var(--motion-duration-short) var(--motion-easing-standard);
+  animation: floating-toolbar-fade-in var(--motion-short) var(--easing-standard);
 }
 
 @keyframes floating-toolbar-fade-in {

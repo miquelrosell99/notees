@@ -61,3 +61,25 @@ test('a measured baseline edge passes without an exception', () => {
   const { violations } = checkModuleBoundaries(root);
   assert.deepEqual(violations, []);
 });
+
+test('kit-only headless imports pass inside kit and fail outside kit; Radix/cmdk banned everywhere', async () => {
+  const { checkHeadlessImports } = await import('./check-web-module-boundaries.mjs');
+  const root = fixture();
+  const kitDir = join(root, 'apps/web/src/components/ui/kit');
+  mkdirSync(kitDir, { recursive: true });
+  writeFileSync(join(kitDir, 'Button.tsx'), IMPORT('react-aria-components'));
+  writeFileSync(join(kitDir, 'Icon.tsx'), IMPORT('lucide-react'));
+  const { violations: none, unassigned: u0 } = checkModuleBoundaries(root);
+  assert.ok(none !== undefined && u0 !== undefined);
+  assert.deepEqual(checkHeadlessImports(root), []);
+
+  writeFileSync(join(root, 'apps/web/src/features/collection/bad.tsx'), IMPORT('react-aria-components'));
+  writeFileSync(join(root, 'apps/web/src/features/collection/bad2.tsx'), IMPORT('react-aria/useOverlay'));
+  writeFileSync(join(root, 'apps/web/src/features/collection/bad3.tsx'), IMPORT('lucide-react'));
+  writeFileSync(join(root, 'apps/web/src/components/ui/kit/BadKit.tsx'), IMPORT('@radix-ui/react-dialog'));
+  const found = checkHeadlessImports(root);
+  assert.equal(found.length, 4);
+  assert.ok(found.some((v) => v.includes('kit-only-headless-import')));
+  assert.ok(found.some((v) => v.includes('kit-only-icon-adapter')));
+  assert.ok(found.some((v) => v.includes('forbidden-headless-foundation')));
+});

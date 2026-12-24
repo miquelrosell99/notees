@@ -353,9 +353,10 @@ describe("the classed-nodes filter bar", () => {
     // line that hosts both the tabs strip and the toolbar cluster.
     const bar = section.querySelector(".nt-node-collection-topbar") as HTMLElement;
 
-    // "+" is the LAST item of the tablist.
+    // "+" is the trailing chrome of the tab bar, outside the ARIA tablist.
     const add = within(bar).getByRole("button", { name: "Add custom view" });
-    expect(add.closest('[role="tablist"]')).not.toBeNull();
+    expect(add.closest(".tabs__bar")).not.toBeNull();
+    expect(add.closest('[role="tablist"]')).toBeNull();
 
     // Ordering contract (the owner's register, viewChrome.tsx): the quick
     // search is FIRST; the view chrome (the table's own toolbar, ported into

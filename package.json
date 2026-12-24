@@ -15,7 +15,9 @@
     "release": "pnpm -r --filter \"./packages/*\" build && pnpm -r --filter \"./packages/*\" publish",
     "test-workspace:reset": "node scripts/reset-test-workspace.mjs",
     "gates": "node --test scripts/gates/*.test.mjs && node --import tsx --test scripts/gates/*.test.mts",
-    "docs:check": "node scripts/gates/check-docs-links.mjs && node scripts/gates/check-changelog.mjs"
+    "docs:check": "node scripts/gates/check-docs-links.mjs && node scripts/gates/check-changelog.mjs",
+    "identity:build": "node identity/build-identity.mjs",
+    "identity:check": "node identity/build-identity.mjs --check"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.12.4",
@@ -23,10 +25,5 @@
     "typescript": "^5.6.0",
     "vitest": "^2.1.0",
     "tsx": "^4.19.0"
-  },
-  "pnpm": {
-    "overrides": {
-      "esbuild": "0.25.12"
-    }
   }
 }

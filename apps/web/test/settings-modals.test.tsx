@@ -54,7 +54,7 @@ beforeAll(() => {
 
 afterEach(() => {
   document.documentElement.dataset.theme = "dark";
-  document.documentElement.dataset.oled = "false";
+  delete document.documentElement.dataset.oled;
   delete document.documentElement.dataset.accent;
   delete document.documentElement.dataset.focus;
   clearCryptoCustody();
@@ -207,34 +207,29 @@ describe("appearance controls (the quick-tweaks modal's survivors)", () => {
     render(<ThemeModeControl id="user-theme" />);
     fireEvent.click(screen.getByRole("radio", { name: "Light" }));
     expect(document.documentElement.dataset.theme).toBe("light");
-    expect(document.documentElement.dataset.oled).toBe("false");
+    expect(document.documentElement.hasAttribute("data-oled")).toBe(false);
     expect(localStorage.getItem("notees.settings.theme")).toBe('"light"');
-    expect(localStorage.getItem("notees.settings.oledMode")).toBe("false");
   });
 
-  it("maps the four theme modes onto the theme + oled keys", () => {
+  it("maps the four theme modes onto the single tri-state theme key", () => {
     render(<ThemeModeControl id="user-theme" />);
     const pick = (name: string) =>
       fireEvent.click(screen.getByRole("radio", { name }));
 
     pick("Dark");
     expect(document.documentElement.dataset.theme).toBe("dark");
-    expect(document.documentElement.dataset.oled).toBe("false");
+    expect(document.documentElement.hasAttribute("data-oled")).toBe(false);
     expect(localStorage.getItem("notees.settings.theme")).toBe('"dark"');
-    expect(localStorage.getItem("notees.settings.oledMode")).toBe("false");
 
     pick("OLED");
-    expect(document.documentElement.dataset.theme).toBe("dark");
-    expect(document.documentElement.dataset.oled).toBe("true");
-    expect(localStorage.getItem("notees.settings.theme")).toBe('"dark"');
-    expect(localStorage.getItem("notees.settings.oledMode")).toBe("true");
+    expect(document.documentElement.dataset.theme).toBe("oled");
+    expect(document.documentElement.hasAttribute("data-oled")).toBe(false);
+    expect(localStorage.getItem("notees.settings.theme")).toBe('"oled"');
 
-    // Auto → theme:system, oled:false. jsdom has no matchMedia, so the
-    // resolved dataset value is the light default; the stored pref is system.
     pick("Auto");
     expect(localStorage.getItem("notees.settings.theme")).toBe('"system"');
-    expect(localStorage.getItem("notees.settings.oledMode")).toBe("false");
-    expect(document.documentElement.dataset.oled).toBe("false");
+    expect(document.documentElement.dataset.theme).not.toBe("oled");
+    expect(document.documentElement.hasAttribute("data-oled")).toBe(false);
   });
 
   it("applies the focus mode toggle to <html> and persists it device-locally", () => {
@@ -254,7 +249,7 @@ describe("appearance controls (the quick-tweaks modal's survivors)", () => {
     expect(localStorage.getItem("notees.settings.accentColor")).toBe('"sea"');
   });
 
-  it("offers exactly five labeled curated presets — brand, Monochrome, and three hues, with a non-color active cue", () => {
+  it("offers exactly five named circle swatches with a ring and one selected name caption", () => {
     render(<AccentColorPicker />);
     const group = screen.getByRole("group", { name: "Accent Color" });
     const swatches = within(group).getAllByRole("button");
@@ -262,16 +257,16 @@ describe("appearance controls (the quick-tweaks modal's survivors)", () => {
     for (const label of ["Moss", "Monochrome", "Coffee", "Sea", "Azure"]) {
       const btn = within(group).getByRole("button", { name: label });
       expect(btn).toBeInTheDocument();
-      expect(btn.textContent).toContain(label);
+      expect(btn.textContent).toBe("");
     }
-    expect(within(group).queryByRole("button", { name: /custom/i })).toBeNull();
 
     fireEvent.click(within(group).getByRole("button", { name: "Azure" }));
     for (const swatch of swatches) {
       const isAzure = swatch.getAttribute("aria-label") === "Azure";
       expect(swatch.getAttribute("aria-pressed")).toBe(String(isAzure));
-      expect(swatch.querySelector(".settings-accent-check") !== null).toBe(isAzure);
+      expect(swatch.classList.contains("settings-accent-swatch--active")).toBe(isAzure);
     }
+    expect(screen.getByText("Azure", { selector: ".settings-accent-selected-name" })).toBeInTheDocument();
   });
 });
 

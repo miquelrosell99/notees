@@ -1,5 +1,5 @@
 import { isReadonlyProperty } from "@notees/domain";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { PropertyOriginHint } from "./PropertyOriginHint.js";
 
 import type { EffectiveProperty } from "@/core/workspace-client/index.js";

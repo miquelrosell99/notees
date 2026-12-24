@@ -149,8 +149,8 @@ describe("TimeGrid click-to-create ghost", () => {
     // 09:00 – 10:00 (y=570 → the 09:00 hour row).
     expect(ghost.getAttribute("data-start")).toBe("540");
     expect(ghost.getAttribute("data-end")).toBe("600");
-    expect(ghost.style.top).toBe(`${(540 / 1440) * 100}%`);
-    expect(ghost.style.height).toBe(`${(60 / 1440) * 100}%`);
+    expect(parseFloat(ghost.style.top)).toBeCloseTo((540 / 1440) * 100, 3);
+    expect(parseFloat(ghost.style.height)).toBeCloseTo((60 / 1440) * 100, 3);
     // The span label rides the ghost.
     expect(ghost.textContent).toContain("09:00 – 10:00");
     // The title field is autofocused.

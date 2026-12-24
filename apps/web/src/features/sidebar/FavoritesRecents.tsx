@@ -33,7 +33,7 @@ import type { WorkerClient } from "@/core/worker-client.js";
 import type { ClientNode, PageSummary, WorkspaceClient } from "@/core/workspace-client/index.js";
 
 import { titleOfNode } from "../../ui/dateDisplay.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -212,11 +212,6 @@ export function FavoritesRecents({
           <Icon path={icon} size={1} className="nt-side-item-icon" />
         )}
         {renderRowLabel(node)}
-        {node.isClass && (
-          <span className="nt-side-item-flag" title="Class">
-            class
-          </span>
-        )}
       </button>
       <button
         type="button"
@@ -417,7 +412,7 @@ export function sidebarSection(
   // total entries vs the visible rows is the "more below" signal for a
   // capped (Favorites) or scrolled (Recents) list.
   const countBadge =
-    options.count !== undefined ? (
+    options.count !== undefined && options.count > 0 ? (
       <span className="nt-side-header-count">{options.count}</span>
     ) : null;
   return (

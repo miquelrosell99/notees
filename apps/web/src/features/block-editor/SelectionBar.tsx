@@ -28,7 +28,7 @@ import { NodeSelector } from "../pickers/NodeSelector.js";
 import { notificationStore } from "../../components/ui/kit/notificationStore.js";
 import { classRemovalRefusal, planRemoveClassDissolvingLinkOps } from "../metadata/classRemoval.js";
 import { useOutliner } from "../../ui/outliner-context.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 
 type AnyClient = WorkspaceClient | WorkerClient;
 

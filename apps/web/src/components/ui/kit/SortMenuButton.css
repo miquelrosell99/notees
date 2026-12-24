@@ -28,12 +28,12 @@
   border: none;
   background-color: transparent;
   cursor: pointer;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   color: var(--md-sys-color-on-surface);
   text-align: left;
-  border-radius: var(--shape-small);
-  outline: none;
-  transition: background-color var(--motion-duration-short) var(--motion-easing-standard);
+  border-radius: var(--radius-popover);
+  outline: var(--border-width-thick) solid transparent;
+  transition: background-color var(--motion-short) var(--easing-standard);
 }
 
 .sort-menu__option:hover,

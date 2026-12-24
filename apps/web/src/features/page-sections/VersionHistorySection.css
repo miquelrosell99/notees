@@ -22,7 +22,7 @@
 .version-history__row {
   display: flex;
   flex-direction: column;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
 }
 
 /* The line rides the fleet ListRow (the register this surface co-defined);
@@ -35,7 +35,7 @@
 }
 
 .version-history__line .list-row__trailing {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
 }
 
 .version-history__preview-toggle:hover {
@@ -62,7 +62,7 @@
 
 .version-history__chevron {
   flex-shrink: 0;
-  transition: transform var(--motion-duration-short) var(--motion-easing-standard);
+  transition: transform var(--motion-short) var(--easing-standard);
 }
 
 .version-history__chevron--open {

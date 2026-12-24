@@ -19,7 +19,7 @@
   font-size: var(--font-size-sm);
   padding: var(--spacing-1-5) var(--spacing-2-5);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-surface);
   color: var(--md-sys-color-primary-hover);
   text-align: left;
@@ -34,7 +34,7 @@
 .nt-page-banner__error {
   margin: 0;
   padding: var(--spacing-micro) var(--spacing-2);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-error-container);
   color: var(--md-sys-color-error);
   font-size: var(--font-size-sm);
@@ -59,7 +59,7 @@
   padding: 0;
   border: none;
   background: transparent;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   color: var(--md-sys-color-on-surface-variant);
   opacity: var(--opacity-60);
   cursor: pointer;
@@ -70,13 +70,51 @@
   opacity: 1;
 }
 
+/* Collapsed cover is a compact, bordered pill affordance — never a tall
+   bare glyph strip. Keeps the 48px invisible hit floor via ::after. */
+.nt-covercard--collapsed {
+  height: var(--height-button-md);
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.nt-covercard--collapsed .nt-covercard__collapse {
+  position: relative;
+  width: var(--height-button-sm);
+  height: var(--height-button-sm);
+  border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
+  border-radius: var(--radius-full);
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface-variant);
+  opacity: 1;
+}
+
+.nt-covercard--collapsed .nt-covercard__collapse::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: max(100%, var(--button-min-height));
+  height: max(100%, var(--button-min-height));
+}
+
+.nt-covercard--collapsed .nt-covercard__collapse:hover {
+  background: var(--md-sys-color-hover-overlay);
+  color: var(--md-sys-color-on-surface);
+}
+
+.nt-covercard--collapsed .nt-covercard__collapse:active {
+  background: var(--md-sys-color-pressed-overlay);
+}
+
 .nt-covercard__card {
   position: relative;
   display: flex;
   align-items: center;
   height: 100%;
   min-width: 0;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   overflow: hidden;
   background: var(--md-sys-color-surface-container-low);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
@@ -158,9 +196,9 @@
   display: none;
   gap: var(--spacing-1);
   padding: var(--spacing-1);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-surface-container-high);
-  box-shadow: var(--shadow-elevation-1);
+  box-shadow: var(--elevation-1);
 }
 
 .nt-covercard:hover .nt-covercard__toolbar,
@@ -201,31 +239,36 @@
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: var(--page-cover-height-collapsed);
+  height: var(--height-button-md);
   padding: 0;
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
-  opacity: var(--opacity-60);
+  opacity: 1;
   cursor: pointer;
 }
 
-.nt-bannercard__strip:hover,
-.nt-bannercard__strip:focus-visible {
-  opacity: 1;
-  color: var(--md-sys-color-primary);
-}
-
 .nt-bannercard__strip-handle {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
+  position: relative;
   display: inline-flex;
   align-items: center;
-  padding: 0 var(--spacing-1);
-  border-radius: var(--shape-small);
+  justify-content: center;
+  width: var(--height-button-sm);
+  height: var(--height-button-xs);
+  border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
+  border-radius: var(--radius-full);
+  background: var(--md-sys-color-surface);
+}
+
+.nt-bannercard__strip:hover .nt-bannercard__strip-handle,
+.nt-bannercard__strip:focus-visible .nt-bannercard__strip-handle {
+  background: var(--md-sys-color-hover-overlay);
+  color: var(--md-sys-color-on-surface);
+}
+
+.nt-bannercard__strip:active .nt-bannercard__strip-handle {
+  background: var(--md-sys-color-pressed-overlay);
 }
 
 .nt-bannercard__card {
@@ -233,7 +276,7 @@
   width: 100%;
   min-width: 0;
   height: var(--banner-btn-height);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   overflow: hidden;
   background: var(--md-sys-color-surface-container-low);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
@@ -315,9 +358,9 @@
   display: none;
   gap: var(--spacing-1);
   padding: var(--spacing-1);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-surface-container-high);
-  box-shadow: var(--shadow-elevation-1);
+  box-shadow: var(--elevation-1);
 }
 
 .nt-bannercard:hover .nt-bannercard__toolbar,

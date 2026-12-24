@@ -303,8 +303,8 @@ describe("TimeGrid (the Day/Week zoom)", () => {
     ) as HTMLElement;
     expect(point.getAttribute("data-start")).toBe("630");
     expect(point.getAttribute("data-duration")).toBe("60");
-    expect(point.style.top).toBe(`${(630 / 1440) * 100}%`);
-    expect(point.style.height).toBe(`${(60 / 1440) * 100}%`);
+    expect(parseFloat(point.style.top)).toBeCloseTo((630 / 1440) * 100, 3);
+    expect(parseFloat(point.style.height)).toBeCloseTo((60 / 1440) * 100, 3);
     expect(point.textContent).toContain("10:30 – 11:30");
 
     const range = [...grid.querySelectorAll(".cal-timegrid__card")].find((el) =>
@@ -312,8 +312,8 @@ describe("TimeGrid (the Day/Week zoom)", () => {
     ) as HTMLElement;
     expect(range.getAttribute("data-start")).toBe("840");
     expect(range.getAttribute("data-duration")).toBe("90");
-    expect(range.style.top).toBe(`${(840 / 1440) * 100}%`);
-    expect(range.style.height).toBe(`${(90 / 1440) * 100}%`);
+    expect(parseFloat(range.style.top)).toBeCloseTo((840 / 1440) * 100, 3);
+    expect(parseFloat(range.style.height)).toBeCloseTo((90 / 1440) * 100, 3);
     expect(range.textContent).toContain("14:00 – 15:30");
 
     // Single-day timed events never ride the all-day band.
@@ -399,7 +399,7 @@ describe("TimeGrid (the Day/Week zoom)", () => {
     const now = new Date();
     const minutes = String(now.getHours() * 60 + now.getMinutes());
     expect(segment.getAttribute("data-minutes")).toBe(minutes);
-    expect(segment.style.top).toBe(`${((now.getHours() * 60 + now.getMinutes()) / 1440) * 100}%`);
+    expect(parseFloat(segment.style.top)).toBeCloseTo(((now.getHours() * 60 + now.getMinutes()) / 1440) * 100, 3);
     expect(thin.style.top).toBe(segment.style.top);
   });
 

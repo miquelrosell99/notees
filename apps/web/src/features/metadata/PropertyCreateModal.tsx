@@ -30,7 +30,7 @@ import type { ClientPropertyOption } from "@/core/workspace-client/index.js";
 
 import { Modal } from "../../components/ui/kit/Modal.js";
 import { Button } from "../../components/ui/kit/Button.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { effectivePropertyIcon } from "./propertyIcon.js";
 import { ToggleSwitch } from "../../components/ui/kit/ToggleSwitch.js";
 import { SelectionButton } from "../../components/ui/kit/SelectionButton.js";

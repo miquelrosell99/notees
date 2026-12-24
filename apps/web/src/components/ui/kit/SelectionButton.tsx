@@ -25,7 +25,7 @@ import {
 } from "react";
 
 import "./SelectionButton.css";
-import { Icon } from "../../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../../lib/MdiIcon.js';
 import { usePopupDismissal } from "./usePopupDismissal.js";
 
 export type SelectionButtonSize = "sm" | "md" | "lg";

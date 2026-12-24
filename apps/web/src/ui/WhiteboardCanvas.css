@@ -9,7 +9,7 @@
   display: flex;
   flex-direction: column;
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-surface-container-high);
   overflow: hidden;
 }
@@ -166,7 +166,7 @@
   flex-direction: column;
   background: var(--md-sys-color-surface);
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   overflow: hidden;
 }
 
@@ -207,9 +207,9 @@
   background: none;
   color: var(--md-sys-color-on-surface-variant);
   padding: 0 var(--spacing-micro);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   line-height: 1;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
 }
 
 .nt-wb-card-delete:hover {
@@ -219,14 +219,14 @@
 .nt-wb-card-body {
   flex: 1;
   padding: var(--spacing-1-5) var(--spacing-2);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   overflow: auto;
   cursor: text;
 }
 
 .nt-wb-card-editor {
   min-height: 1em;
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
 }
 
 .nt-wb-label-input {
@@ -234,7 +234,7 @@
   font-size: var(--font-size-sm);
   padding: 1px var(--spacing-1);
   border: 1px solid var(--md-sys-color-primary);
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
 }
 
 .nt-wb-empty {
@@ -243,9 +243,9 @@
   top: var(--spacing-8);
   padding: var(--spacing-6) var(--spacing-8);
   border: var(--border-width-thick) dashed var(--md-sys-color-outline);
-  border-radius: var(--shape-button-compact);
+  border-radius: var(--radius-button-sm);
   color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   white-space: nowrap;
   pointer-events: none;
 }
@@ -264,9 +264,9 @@
   gap: var(--spacing-micro);
   padding: var(--spacing-tiny) var(--spacing-1-5);
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-surface);
-  box-shadow: var(--shadow-elevation-1);
+  box-shadow: var(--elevation-1);
   font-size: var(--font-size-sm);
 }
 
@@ -282,9 +282,9 @@
   right: var(--spacing-2-5);
   bottom: var(--spacing-2-5);
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-surface);
-  box-shadow: var(--shadow-elevation-1);
+  box-shadow: var(--elevation-1);
   overflow: hidden;
   cursor: pointer;
 }

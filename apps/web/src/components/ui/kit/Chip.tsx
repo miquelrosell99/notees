@@ -8,7 +8,7 @@
  */
 
 import { forwardRef, type MouseEvent, type ReactNode } from 'react';
-import { Icon } from '../../../ui/Icon.js';
+import { MdiIcon as Icon } from '../../../lib/MdiIcon.js';
 import './Chip.css';
 
 export interface ChipProps {

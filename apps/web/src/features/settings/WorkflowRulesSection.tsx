@@ -275,8 +275,6 @@ export function WorkflowRulesSection({ serverUrl, credential }: { serverUrl: str
                 {rule.enabled ? "Active" : "Paused"}
               </Badge>
               <ToggleSwitch
-                leftLabel="Off"
-                rightLabel="On"
                 checked={rule.enabled}
                 onChange={() => void toggle(rule)}
                 aria-label={`Toggle ${rule.name}`}

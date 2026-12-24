@@ -1,0 +1,13 @@
+.nt-kit-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+  width: var(--icon-size-md);
+  height: var(--icon-size-md);
+}
+
+.nt-kit-icon--xs { width: var(--icon-size-xs); height: var(--icon-size-xs); }
+.nt-kit-icon--sm { width: var(--icon-size-sm); height: var(--icon-size-sm); }
+.nt-kit-icon--md { width: var(--icon-size-md); height: var(--icon-size-md); }
+.nt-kit-icon--lg { width: var(--icon-size-lg); height: var(--icon-size-lg); }
+.nt-kit-icon--xl { width: var(--icon-size-xl); height: var(--icon-size-xl); }

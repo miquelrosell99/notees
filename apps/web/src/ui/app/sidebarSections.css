@@ -18,7 +18,7 @@
   width: 100%;
   padding: var(--spacing-1) var(--spacing-2);
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: none;
   color: var(--md-sys-color-on-surface);
   font: var(--font-body-medium);
@@ -61,7 +61,7 @@
   width: 100%;
   padding: var(--spacing-1) var(--spacing-2);
   border: none;
-  border-radius: var(--shape-small);
+  border-radius: var(--radius-popover);
   background: none;
   color: var(--md-sys-color-on-surface);
   font: var(--font-body-medium);

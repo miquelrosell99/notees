@@ -23,14 +23,14 @@ import { generateAndInstallRecoveryCodes } from "@/core/recovery.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { Card } from "../../components/ui/kit/Card.js";
 import { AddPill } from "../../components/ui/kit/AddPill.js";
-import { BooleanToggle } from "../../components/ui/kit/BooleanToggle.js";
+import { ToggleSwitch } from "../../components/ui/kit/ToggleSwitch.js";
 import { Pill } from "../../components/ui/kit/Pill.js";
 import { Radio, RadioGroup } from "../../components/ui/kit/Radio.js";
 import { SelectionButton } from "../../components/ui/kit/SelectionButton.js";
 import { TextField } from "../../components/ui/kit/TextField.js";
 import { ConfirmationModal } from "../../components/ui/kit/ConfirmationModal.js";
 import { Modal } from "../../components/ui/kit/Modal.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { ApiKeysSection } from "../../ui/SettingsPanel.js";
 import type { AnyClient } from "../../ui/app/clients.js";
 import { ActivityLogCard } from "./ActivityLogCard.js";
@@ -98,23 +98,13 @@ export function pathForSettingsSection(section: SettingsSection): string {
   return `/settings/${section}`;
 }
 
-// --- Shared appearance controls (the quick modal + the page) --------------------
+// --- Shared appearance controls ---------------------------------------------
 
-/** The theme control's four options over the unchanged storage keys:
- *  Light → theme:light; Dark → theme:dark, oled:false; OLED → theme:dark,
- *  oled:true; Auto → theme:system, oled:false. A stored system+OLED combo
- *  resolves to Auto until the next save (no migration). */
-export type ThemeMode = "light" | "dark" | "oled" | "auto";
-
-export function currentThemeMode(theme: ThemePreference, oled: boolean): ThemeMode {
-  if (theme === "light") return "light";
-  if (theme === "system") return "auto";
-  return oled ? "oled" : "dark";
-}
+/** Tri-state data-theme preference with "system" for Auto. */
+export type ThemeMode = "light" | "dark" | "oled" | "system";
 
 export function ThemeModeControl({ id }: { id: string }) {
   const [theme, setTheme] = useDeviceSetting<ThemePreference>("theme", "system");
-  const [oled, setOled] = useDeviceSetting("oledMode", false);
   return (
     <SelectionButton
       id={id}
@@ -122,13 +112,11 @@ export function ThemeModeControl({ id }: { id: string }) {
         { value: "light", icon: "mdi-weather-sunny", label: "Light" },
         { value: "dark", icon: "mdi-weather-night", label: "Dark" },
         { value: "oled", icon: "mdi-overscan", label: "OLED" },
-        { value: "auto", icon: "mdi-monitor", label: "Auto" },
+        { value: "system", icon: "mdi-monitor", label: "Auto" },
       ]}
-      value={currentThemeMode(theme, oled)}
+      value={theme}
       onChange={(value) => {
-        const mode = value as ThemeMode;
-        setTheme(mode === "light" ? "light" : mode === "auto" ? "system" : "dark");
-        setOled(mode === "oled");
+        setTheme(value as ThemeMode);
         applyAppearance();
       }}
       size="sm"
@@ -139,33 +127,30 @@ export function ThemeModeControl({ id }: { id: string }) {
 
 export function AccentColorPicker() {
   const [accentColor, setAccentColor] = useDeviceSetting<AccentColor>("accentColor", "moss");
+  const selectedLabel = ACCENT_COLOR_OPTIONS.find((o) => o.value === accentColor)?.label ?? "Moss";
   return (
-    <div className="settings-accent-options" role="group" aria-label="Accent Color">
-      {ACCENT_COLOR_OPTIONS.map((option) => {
-        const selected = accentColor === option.value;
-        return (
-          <button
-            key={option.value}
-            type="button"
-            className={`settings-accent-swatch ${selected ? "settings-accent-swatch--active" : ""}`}
-            onClick={() => {
-              setAccentColor(option.value);
-              applyAppearance();
-            }}
-            aria-label={option.label}
-            aria-pressed={selected}
-            title={option.label}
-          >
-            <span
-              className={`settings-accent-dot ${option.value === "monochrome" ? "settings-accent-dot--monochrome" : ""}`}
-              style={option.value === "monochrome" ? undefined : { backgroundColor: option.hex }}
-              aria-hidden="true"
+    <div className="settings-accent-field">
+      <div className="settings-accent-options" role="group" aria-label="Accent Color">
+        {ACCENT_COLOR_OPTIONS.map((option) => {
+          const selected = accentColor === option.value;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              className={`settings-accent-swatch${selected ? " settings-accent-swatch--active" : ""}`}
+              data-swatch={option.value}
+              onClick={() => {
+                setAccentColor(option.value);
+                applyAppearance();
+              }}
+              aria-label={option.label}
+              aria-pressed={selected}
+              title={option.label}
             />
-            <span className="settings-accent-name">{option.label}</span>
-            {selected && <Icon path="mdi-check" size="0.95em" className="settings-accent-check" />}
-          </button>
-        );
-      })}
+          );
+        })}
+      </div>
+      <p className="settings-accent-selected-name" aria-live="polite">{selectedLabel}</p>
     </div>
   );
 }
@@ -365,7 +350,7 @@ function EditorSection() {
               Highlight the active editing path with guide lines and a connecting thread
             </p>
           </div>
-          <BooleanToggle
+          <ToggleSwitch
             id="user-bullet-thread"
             checked={showBulletThread}
             onChange={(checked) => setShowBulletThread(checked)}
@@ -420,7 +405,7 @@ function TasksSection() {
               below. Reminders are device-local: each device fires its own.
             </p>
           </div>
-          <BooleanToggle
+          <ToggleSwitch
             id="tasks-reminders"
             checked={remindersEnabled}
             onChange={(checked) => setRemindersEnabled(checked)}
@@ -462,7 +447,7 @@ function TasksSection() {
                   : "Also raise a system notification when a reminder fires (the browser asks for permission once)."}
             </p>
           </div>
-          <BooleanToggle
+          <ToggleSwitch
             id="tasks-browser-notifications"
             checked={browserNotifications && permission === "granted"}
             disabled={permission === "unsupported" || permission === "denied"}
@@ -586,7 +571,7 @@ function GeneralSection() {
               Show dev tools in command palette and other places.
             </p>
           </div>
-          <BooleanToggle
+          <ToggleSwitch
             id="user-dev-options"
             checked={showDevOptions}
             onChange={(checked) => setShowDevOptions(checked)}
@@ -1351,7 +1336,7 @@ function SupportSection() {
                 Display a small &quot;Support Notees&quot; reminder in the sidebar.
               </p>
             </div>
-            <BooleanToggle
+            <ToggleSwitch
               id="support-badge-toggle"
               checked={supportBadgeVisible}
               onChange={(checked) => {

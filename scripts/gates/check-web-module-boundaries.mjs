@@ -24,7 +24,7 @@
  * Both static `from "..."` and dynamic `import("...")` specifiers are
  * scanned. Exit 0 = clean, exit 1 = violations (file:line report).
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -123,15 +123,49 @@ export function checkModuleBoundaries(root = rootDir) {
   return { violations, unassigned: [...unassigned].sort() };
 }
 
+/**
+ * Kit-only import boundary (interface-design-library sourcing law):
+ * - Radix, Base UI, and cmdk are banned everywhere in apps/web/src.
+ * - react-aria / react-aria-components and lucide-react are imported ONLY inside
+ *   components/ui/kit/; features, ui, and core compose the public kit.
+ */
+export function checkHeadlessImports(root = rootDir) {
+  const srcRoot = join(root, "apps/web/src");
+  if (!existsSync(srcRoot)) return [];
+  const out = [];
+  for (const file of walk(srcRoot)) {
+    const rel = file.slice(srcRoot.length + 1);
+    const inKit = rel.startsWith("components/ui/kit/");
+    const src = readFileSync(file, "utf8");
+    for (const m of src.matchAll(/(?:from\s*|import\(\s*)["']([^"']+)["']/g)) {
+      const spec = m[1];
+      const line = src.slice(0, m.index).split("\n").length;
+      if (spec.startsWith("@radix-ui") || spec.startsWith("@base-ui") || spec === "cmdk") {
+        out.push(`${rel}:${line} forbidden-headless-foundation (${spec})`);
+        continue;
+      }
+      if (!inKit && (spec === "react-aria" || spec.startsWith("react-aria/") || spec === "react-aria-components")) {
+        out.push(`${rel}:${line} kit-only-headless-import (${spec} — compose components/ui/kit)`);
+      }
+      if (!inKit && spec === "lucide-react") {
+        out.push(`${rel}:${line} kit-only-icon-adapter (lucide-react — use kit Icon)`);
+      }
+    }
+  }
+  return out;
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const { violations, unassigned } = checkModuleBoundaries();
+  const headlessViolations = checkHeadlessImports();
   let failed = false;
   for (const dir of unassigned) {
     console.error(`UNASSIGNED features/${dir}: not in any module — add it to MODULES deliberately`);
     failed = true;
   }
   for (const v of violations) console.error(`VIOLATION ${v}`);
+  for (const v of headlessViolations) console.error(`HEADLESS VIOLATION ${v}`);
   if (violations.length > 0) console.error(`module-boundary violations: ${violations.length} (new edges need an ALLOWED_CROSS entry with a reason)`);
-  if (failed || violations.length > 0) process.exit(1);
+  if (failed || violations.length > 0 || headlessViolations.length > 0) process.exit(1);
   console.log("web module boundaries: clean");
 }

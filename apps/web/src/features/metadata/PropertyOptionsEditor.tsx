@@ -14,7 +14,7 @@ import { Button } from "../../components/ui/kit/Button.js";
 import { ColorButton } from "../../components/ui/kit/ColorButton.js";
 import { cssColorFor } from "../../components/ui/kit/colorPresets.js";
 import { ListSortable } from "../../components/ui/kit/ListSortable.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { IconPickerPopup } from "../icon-picker/IconPickerPopup.js";
 import { IconTriggerButton } from "./ClassMultiPickField.js";
 

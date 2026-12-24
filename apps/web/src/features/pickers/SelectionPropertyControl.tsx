@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { coloredPillStyle, cssColorFor, tonalPillStyle } from "../../components/ui/kit/colorPresets.js";
 import { SearchField } from "../../components/ui/kit/SearchField.js";
 import { usePopupDismissal } from "../../components/ui/kit/usePopupDismissal.js";

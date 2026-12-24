@@ -29,12 +29,12 @@ const readFile = (
     getBuiltinModule(name: "node:fs"): { readFileSync(path: string, encoding: "utf8"): string };
   }
 ).getBuiltinModule("node:fs").readFileSync;
-const variablesCss = ["variables.css", "variables-app.css"]
-  .map((name) => readFile(`${process.cwd()}/src/ui/${name}`, "utf8"))
+const variablesCss = ["variables.css", "tokens.css"]
+  .map((name) => readFile(`${process.cwd()}/src/styles/${name}`, "utf8"))
   .join("\n");
 
 describe("colorPresets", () => {
-  it("PRESET_HEX mirrors variables.css --md-sys-color-preset-* exactly (drift guard)", () => {
+  it("PRESET_HEX mirrors token files --md-sys-color-preset-* exactly (drift guard)", () => {
     for (const token of COLOR_PRESET_TOKENS) {
       const match = new RegExp(`--md-sys-color-preset-${token}:\\s*(#[0-9a-fA-F]{6})`).exec(variablesCss);
       expect(match, `variables.css lacks --md-sys-color-preset-${token}`).not.toBeNull();

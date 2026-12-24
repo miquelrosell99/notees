@@ -13,7 +13,7 @@
   display: inline-flex;
   align-items: center;
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-surface-container-highest);
   overflow: hidden;
 }
@@ -60,7 +60,7 @@
   border: none;
   background: transparent;
   padding: var(--spacing-1-5) var(--spacing-2);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   color: var(--md-sys-color-on-surface-variant);
 }
 

@@ -9,7 +9,7 @@
 
 import { useMemo, useState } from "react";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { Input } from "../../components/ui/kit/index.js";
 import {
   availableSortFields,

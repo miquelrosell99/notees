@@ -42,7 +42,7 @@ import {
   withoutLeadingTitleBlocks,
 } from "@notees/export/document";
 
-import { resolveMdiIconName } from "../Icon.js";
+import { resolveMdiIconName } from '../../lib/MdiIcon.js';
 
 import "./fonts.js";
 import { PDF_THEMES, type PdfLayout, type PdfTheme } from "./theme.js";

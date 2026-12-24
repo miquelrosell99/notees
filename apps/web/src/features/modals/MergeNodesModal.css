@@ -38,7 +38,7 @@
 .merge-nodes-modal__summary {
   margin: 0;
   padding: var(--spacing-2) var(--spacing-3);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-surface-container-low);
   color: var(--md-sys-color-on-surface-variant);
   font: var(--font-body-small);
@@ -64,13 +64,13 @@
   min-width: 0;
   padding: var(--spacing-2) var(--spacing-3);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-surface-container-low);
   color: var(--md-sys-color-on-surface);
   font: var(--font-body-medium);
   cursor: pointer;
   text-align: left;
-  transition: border-color var(--motion-duration-short) var(--motion-easing-standard);
+  transition: border-color var(--motion-short) var(--easing-standard);
 }
 
 .merge-nodes-modal__target:hover {
@@ -92,7 +92,7 @@
 .merge-nodes-modal__error {
   margin: 0;
   padding: var(--spacing-2) var(--spacing-3);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-error-container);
   color: var(--md-sys-color-on-error-container);
   font: var(--font-body-small);

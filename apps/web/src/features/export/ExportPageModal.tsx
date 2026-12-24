@@ -72,7 +72,7 @@ import { Checkbox } from "../../components/ui/kit/Checkbox.js";
 import { Radio, RadioGroup } from "../../components/ui/kit/Radio.js";
 import { Dropdown } from "../../components/ui/kit/Dropdown.js";
 import { Spinner } from "../../components/ui/kit/Spinner.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { downloadBlob } from "../modals/download.js";
 import {
   exportSubtreeBundle,

@@ -39,7 +39,7 @@
   background: transparent;
   color: inherit;
   border: var(--border-width-default) solid currentcolor;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-popover);
   cursor: pointer;
   font: inherit;
   font-weight: 600;
@@ -73,7 +73,7 @@
   width: 30%;
   background: currentColor;
   opacity: var(--opacity-80);
-  animation: slideAcross calc(var(--motion-duration-extra-long) * 3) var(--motion-easing-standard) infinite;
+  animation: slideAcross calc(var(--motion-duration-extra-long) * 3) var(--easing-standard) infinite;
 }
 
 .banner__progress-fill {
@@ -83,7 +83,7 @@
   left: 0;
   background: currentColor;
   opacity: var(--opacity-80);
-  transition: width var(--motion-duration-short) var(--motion-easing-standard);
+  transition: width var(--motion-short) var(--easing-standard);
 }
 
 @media (prefers-reduced-motion: reduce) {

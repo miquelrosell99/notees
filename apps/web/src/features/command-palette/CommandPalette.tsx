@@ -107,7 +107,7 @@ import type { ClientNode, PageSummary, SearchSnippetData, WorkspaceClient } from
 import type { UndoUiState } from "@/core/undo-journal.js";
 
 import { titleOf, titleOfNode, isDatePageNode, dateSearchKeywordsOf, dateFormatFieldOrder } from "../../ui/dateDisplay.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import {
   nearestDocumentChromeAncestor,
   parentlessBlockResolverOf,
@@ -1239,7 +1239,7 @@ export function CommandPalette({
           autoFocus
           className="search-field--borderless"
           value={query}
-          placeholder="Search pages, classes, actions… (/ filters · ? queries · is_daily: dates)"
+          placeholder="Search pages, classes, actions…"
           aria-label="Command palette search"
           onChange={(event) => {
             setQuery(event.target.value);

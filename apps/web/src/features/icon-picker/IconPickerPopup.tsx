@@ -19,7 +19,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { Button } from "../../components/ui/kit/Button.js";
 import { ColorButton } from "../../components/ui/kit/ColorButton.js";
 import { Tabs } from "../../components/ui/kit/Tabs.js";

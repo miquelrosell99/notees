@@ -502,7 +502,7 @@ describe("whiteboard canvas (fullscreen page)", () => {
     const surface = surfaceEl(container);
     const world = () => container.querySelector<HTMLElement>(".nt-wb-world")!.style.transform;
 
-    expect(world()).toBe("translate(0px, 0px) scale(1)");
+    expect(world()).toBe("translate(0px) scale(1)");
 
     // Left-drag is the marquee gesture; panning rides the middle button.
     fireEvent.pointerDown(surface, { clientX: 10, clientY: 10, button: 1, pointerId: 1 });
@@ -585,19 +585,19 @@ describe("whiteboard canvas (embedded block)", () => {
 
     const { container } = render(<PageView client={client} pageId={host} />);
     const world = () => container.querySelector<HTMLElement>(".nt-wb-world")!.style.transform;
-    expect(world()).toBe("translate(0px, 0px) scale(1)");
+    expect(world()).toBe("translate(0px) scale(1)");
 
     // Wheel scrolls the PAGE (scroll priority): the viewport must not change.
     const embedded = container.querySelector<HTMLElement>(".nt-wb-embedded .nt-wb-surface")!;
     embedded.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true, cancelable: true }));
     await act(async () => {});
-    expect(world()).toBe("translate(0px, 0px) scale(1)");
+    expect(world()).toBe("translate(0px) scale(1)");
 
     // Background drag does not pan either…
     fireEvent.pointerDown(embedded, { clientX: 5, clientY: 5, button: 0, pointerId: 1 });
     fireEvent.pointerMove(embedded, { clientX: 50, clientY: 50, pointerId: 1 });
     fireEvent.pointerUp(embedded, { pointerId: 1 });
-    expect(world()).toBe("translate(0px, 0px) scale(1)");
+    expect(world()).toBe("translate(0px) scale(1)");
 
     // …but card creation still works (double-click on the background).
     fireEvent.doubleClick(embedded, { clientX: 100, clientY: 80 });

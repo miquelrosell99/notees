@@ -39,7 +39,7 @@ import { Input } from "../../components/ui/kit/Input.js";
 import { MoreActions, type MoreActionsItem } from "../../components/ui/kit/index.js";
 import { SurfaceTopBar } from "../../components/ui/kit/SurfaceTopBar.js";
 import { notificationStore } from "../../components/ui/kit/notificationStore.js";
-import { Icon } from "../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../lib/MdiIcon.js';
 import { useQueryRun } from "../../ui/queryRun.js";
 import type { AnyClient } from "../collection/types.js";
 import { NodeCollectionToolbar } from "../collection/NodeCollectionToolbar.js";

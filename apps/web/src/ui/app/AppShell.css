@@ -17,11 +17,11 @@
   padding: var(--spacing-2) var(--spacing-3);
   background: var(--md-sys-color-primary);
   color: var(--md-sys-color-on-primary);
-  border-radius: var(--shape-button-small);
+  border-radius: var(--radius-button-sm);
   font: var(--font-label-large);
   text-decoration: none;
   transform: translateY(calc(-100% - var(--spacing-4)));
-  transition: transform var(--motion-duration-short) var(--motion-easing-standard);
+  transition: transform var(--motion-short) var(--easing-standard);
 }
 
 .nt-skip-link:focus-visible {
@@ -43,14 +43,14 @@
 .nt-bootstrap-form {
   background: var(--md-sys-color-surface);
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   padding: var(--spacing-7);
   width: 360px; /* token-gate: constant bootstrap form width — one-off boot-screen form ruling, no scale step */
   max-width: 100%;
   display: flex;
   flex-direction: column;
   gap: var(--spacing-3-5);
-  box-shadow: var(--shadow-elevation-3);
+  box-shadow: var(--elevation-3);
 }
 
 .nt-brand {
@@ -65,7 +65,7 @@
   justify-content: center;
   width: var(--spacing-7-5);
   height: var(--spacing-7-5);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-primary);
   color: var(--md-sys-color-on-primary);
   font-size: var(--font-size-md);
@@ -79,7 +79,7 @@
 
 .nt-bootstrap-subtitle {
   margin: 0;
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   color: var(--md-sys-color-on-surface-variant);
 }
 
@@ -95,7 +95,7 @@
   padding: var(--spacing-tiny);
   background: var(--md-sys-color-surface-container-high);
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-large); /* 9px is off the shape scale; nearest token */
+  border-radius: var(--radius-item); /* 9px is off the shape scale; nearest token */
 }
 
 .nt-tab {
@@ -103,10 +103,10 @@
   min-height: var(--button-min-height);
   padding: var(--spacing-1-5) var(--spacing-2-5);
   border: none;
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 
@@ -130,7 +130,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--spacing-xxs);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   color: var(--md-sys-color-on-surface-variant);
 }
 
@@ -138,7 +138,7 @@
   font: inherit;
   padding: var(--spacing-2) var(--spacing-3);
   border: 1px solid var(--md-sys-color-outline);
-  border-radius: var(--shape-extra-large);
+  border-radius: var(--radius-input);
   background: var(--md-sys-color-background);
   color: var(--md-sys-color-on-surface);
 }
@@ -163,7 +163,7 @@
 .nt-error {
   margin: 0;
   color: var(--md-sys-color-error);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
 }
 
 /* Explicit same-host suggestion after a failed probe: the only path to the
@@ -182,7 +182,7 @@
 
 .nt-settings-account {
   margin: 0;
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
   color: var(--md-sys-color-on-surface-variant);
 }
 
@@ -194,7 +194,7 @@
 
 .nt-settings-heading {
   margin: 0;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
 }
 
 .nt-settings-hint {
@@ -218,8 +218,8 @@
   gap: var(--spacing-2-5);
   padding: var(--spacing-2) var(--spacing-2-5);
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-large);
-  font-size: var(--font-size-button);
+  border-radius: var(--radius-item);
+  font-size: var(--font-size-sm);
   flex-wrap: wrap;
 }
 
@@ -247,7 +247,7 @@
   border: 1px solid var(--md-sys-color-outline);
   background: transparent;
   color: var(--md-sys-color-error);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   padding: var(--spacing-tiny) var(--spacing-2);
   font-size: var(--font-size-sm);
 }
@@ -267,7 +267,7 @@
 
 .nt-apikey-empty {
   color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
 }
 
 .nt-apikey-new {
@@ -275,7 +275,7 @@
   flex-direction: column;
   gap: var(--spacing-3);
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   padding: var(--spacing-3);
 }
 
@@ -298,7 +298,7 @@
   font: inherit;
   padding: var(--spacing-2) var(--spacing-3);
   border: 1px solid var(--md-sys-color-outline);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-background);
   color: var(--md-sys-color-on-surface);
 }
@@ -308,9 +308,9 @@
   border: 1px solid var(--md-sys-color-primary);
   background: var(--md-sys-color-primary);
   color: var(--md-sys-color-on-primary);
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   padding: var(--spacing-2) var(--spacing-3);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
 }
 
 .nt-apikey-new button:disabled {
@@ -325,7 +325,7 @@
 
 .nt-apikey-badge {
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   padding: 0 var(--spacing-1-5);
   font-size: var(--font-size-sm);
   color: var(--md-sys-color-on-surface-variant);
@@ -384,12 +384,12 @@
 
 .nt-apikey-fresh {
   border: 1px solid var(--md-sys-color-primary);
-  border-radius: var(--shape-large);
+  border-radius: var(--radius-item);
   padding: var(--spacing-3);
   display: flex;
   flex-direction: column;
   gap: var(--spacing-2);
-  font-size: var(--font-size-button);
+  font-size: var(--font-size-sm);
 }
 
 .nt-apikey-fresh p {
@@ -399,7 +399,7 @@
 .nt-apikey-token {
   word-break: break-all;
   background: var(--md-sys-color-surface-container-high);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   padding: var(--spacing-2);
   font-size: var(--font-size-sm);
 }
@@ -413,7 +413,7 @@
   border: 1px solid var(--md-sys-color-outline);
   background: transparent;
   color: var(--md-sys-color-on-surface);
-  border-radius: var(--shape-medium);
+  border-radius: var(--radius-item);
   padding: var(--spacing-xxs) var(--spacing-2-5);
   font-size: var(--font-size-sm);
 }

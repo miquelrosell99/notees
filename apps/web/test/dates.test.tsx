@@ -334,8 +334,8 @@ describe("datetime (SCHEMA.md)", () => {
     fireEvent.click(pill);
     const dialog = screen.getByRole("dialog", { name: "Date picker" });
     expect(
-      within(dialog).getByRole("switch", { name: "Range" }).getAttribute("aria-checked"),
-    ).toBe("true");
+      (within(dialog).getByRole("switch", { name: "Range" }) as HTMLInputElement).checked,
+    ).toBe(true);
     expect(within(dialog).getByRole("button", { name: "End date" }).textContent).toBe(
       "2026-10-05",
     );
@@ -493,8 +493,8 @@ describe("datetime (SCHEMA.md)", () => {
 
     // All-day ON by default (full-day = no time): no time input renders.
     expect(
-      within(dialog).getByRole("switch", { name: "All-day" }).getAttribute("aria-checked"),
-    ).toBe("true");
+      (within(dialog).getByRole("switch", { name: "All-day" }) as HTMLInputElement).checked,
+    ).toBe(true);
     expect(within(dialog).queryByLabelText("Time")).toBeNull();
 
     // OFF commits a default time (the popup stays open) and reveals the

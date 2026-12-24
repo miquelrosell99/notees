@@ -6,7 +6,7 @@
  */
 import { useEffect, useCallback, useState } from 'react';
 import { Modal } from './Modal.js';
-import { Icon } from '../../../ui/Icon.js';
+import { MdiIcon as Icon } from '../../../lib/MdiIcon.js';
 import { Button } from './Button.js';
 import './ConfirmationModal.css';
 
@@ -92,7 +92,7 @@ export function ConfirmationModal({
         <div className="confirmation-modal__icon">
           <Icon path="mdi-alert-outline" size={1} />
         </div>
-        <h3 id="modal-title" className="confirmation-modal__title">{title}</h3>
+        <h3 className="confirmation-modal__title">{title}</h3>
       </div>
 
       <p className="confirmation-modal__message">{message}</p>
@@ -118,7 +118,6 @@ export function ConfirmationModal({
           variant={variant === 'danger' ? 'danger' : 'primary'}
           onClick={handleConfirm}
           loading={isPending}
-          hapticIntensity={variant === 'danger' ? 'medium' : 'light'}
         >
           {confirmLabel}
         </Button>

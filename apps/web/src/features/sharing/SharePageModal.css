@@ -4,7 +4,7 @@
 .nt-share__hint {
   margin: 0 0 var(--spacing-4);
   color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
 }
 
 .nt-share__policy {
@@ -45,7 +45,7 @@
   gap: var(--spacing-2);
   padding: var(--spacing-3);
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-item);
   background: var(--md-sys-color-surface-container);
 }
 
@@ -59,7 +59,7 @@
 }
 
 .nt-share__url {
-  font-family: var(--font-mono);
+  font-family: var(--font-family-mono);
   font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
   user-select: all;
@@ -103,7 +103,7 @@
   flex: 1;
   min-width: 0;
   padding: var(--spacing-2) var(--spacing-3);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-popover);
   border: 1px solid var(--md-sys-color-outline-variant);
   background: var(--md-sys-color-surface-container);
   color: var(--md-sys-color-on-surface);
@@ -112,7 +112,7 @@
 
 .nt-share__people-role {
   padding: var(--spacing-2) var(--spacing-2);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-popover);
   border: 1px solid var(--md-sys-color-outline-variant);
   background: var(--md-sys-color-surface-container);
   color: var(--md-sys-color-on-surface);

@@ -4,7 +4,7 @@
  *
  * The law (docs/developers/ui-primitives.md + the RosellRamos design
  * skill): every value in app CSS resolves to a custom property from
- * src/ui/variables.css. Hard-coded values the law owns are drift.
+ * src/styles/variables.css. Hard-coded values the law owns are drift.
  *
  * Scans apps/web/src/**\/*.css and rejects, per line:
  *   COLOR — #hex and rgb()/rgba() literals (color-mix whose args are all
@@ -40,8 +40,9 @@ const CONDITION_RE = /@(?:media|supports|container)[^{]*\{/gs;
 // The token DEFINITION files are never scanned (their literals are the
 // tokens): the generated color law + the hand-maintained app registers.
 const TOKEN_SOURCES = [
-  join('apps', 'web', 'src', 'ui', 'variables.css'),
-  join('apps', 'web', 'src', 'ui', 'variables-app.css'),
+  join('apps', 'web', 'src', 'styles', 'variables.css'),
+  join('apps', 'web', 'src', 'styles', 'tokens.css'),
+  join('apps', 'web', 'src', 'styles', 'theme.css'),
 ];
 const MIN_PROPS = ['min-width', 'min-height', 'min-block-size', 'min-inline-size'];
 

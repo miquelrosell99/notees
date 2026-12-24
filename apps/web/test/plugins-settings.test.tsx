@@ -144,8 +144,8 @@ describe("Workspace Settings → Plugins tab", () => {
     // the two rows' switches are distinguished by order and checked state.
     const switches = screen.getAllByRole("switch");
     expect(switches).toHaveLength(2);
-    expect(switches[0]).toHaveAttribute("aria-checked", "false");
-    expect(switches[1]).toHaveAttribute("aria-checked", "true");
+    expect(switches[0]).not.toBeChecked();
+    expect(switches[1]).toBeChecked();
   });
 
   it("toggles a plugin via POST /plugins/:id/enabled and refreshes", async () => {
@@ -155,7 +155,7 @@ describe("Workspace Settings → Plugins tab", () => {
 
     fireEvent.click(screen.getAllByRole("switch")[0]!);
     await waitFor(() =>
-      expect(screen.getAllByRole("switch")[0]).toHaveAttribute("aria-checked", "true"),
+      expect(screen.getAllByRole("switch")[0]).toBeChecked(),
     );
     const toggle = calls.find(
       (c) => c.method === "POST" && c.url.endsWith("/api/plugins/com.example.bibtex/enabled"),

@@ -175,7 +175,7 @@ describe("focus mode page chrome (#12)", () => {
     expect(container.querySelector(".nt-block-content [contenteditable]")).not.toBeNull();
   });
 
-  it("the page body reads centered: the capped nodeview column carries the 46rem cap + lateral padding (CSS-source spec)", () => {
+  it("the page body reads centered: the capped nodeview column carries the 60ch law line-length cap + lateral padding (CSS-source spec)", () => {
     // jsdom applies no layout — the centered-measure contract is asserted
     // at the source level (the css-token-drift pattern). The cap generalized
     // it is the panelled layout's measure EVERYWHERE (the
@@ -193,11 +193,11 @@ describe("focus mode page chrome (#12)", () => {
     const fs = process_.getBuiltinModule("node:fs");
     const path = process_.getBuiltinModule("node:path") as unknown as typeof import("node:path");
     const css = fs.readFileSync(path.join(process.cwd(), "src", "ui", "app", "PanelLayout.css"), "utf8");
-    const rule = /\.nt-nodeview-body \{[^}]*max-width: 46rem[^}]*\}/.exec(css);
+    const rule = /\.nt-nodeview-body \{[^}]*max-width: 60ch[^}]*\}/.exec(css);
     expect(rule).not.toBeNull();
     // The compact layout's measure (46rem) — the panelled content column
     // caps at the same comfortable line length.
-    expect(rule![0]).toContain("max-width: 46rem");
+    expect(rule![0]).toContain("max-width: 60ch");
     // Centered inside the space the panels leave, with the compact layout's
     // spacing-6 lateral padding carried inside the cap (// full-bleed read worse than the old centered column).
     expect(rule![0]).toContain("margin-inline: auto");
@@ -279,9 +279,10 @@ describe("focus mode surfaces (#12)", () => {
     // Dark + OLED: the flip must write the modern theme key (the old private
     // writer set the legacy key, which the modern setting overrode on
     // reload — a flip that didn't stick), and a dark round-trip keeps OLED.
-    localStorage.setItem("notees.settings.theme", JSON.stringify("dark"));
-    localStorage.setItem("notees.settings.oledMode", "true");
+    localStorage.setItem("notees.settings.theme", JSON.stringify("oled"));
     applyAppearance();
+    expect(document.documentElement.dataset.theme).toBe("oled");
+    expect(document.documentElement.hasAttribute("data-oled")).toBe(false);
     renderPalette(client);
     const row = await screen.findByText("Toggle theme: switch to light");
     fireEvent.click(row);
@@ -290,8 +291,8 @@ describe("focus mode surfaces (#12)", () => {
 
     flipTheme();
     expect(document.documentElement.dataset.theme).toBe("dark");
-    expect(document.documentElement.dataset.oled).toBe("true");
-    expect(localStorage.getItem("notees.settings.oledMode")).toBe("true");
+    expect(document.documentElement.hasAttribute("data-oled")).toBe(false);
+    expect(localStorage.getItem("notees.settings.oledMode")).toBeNull();
   });
 
   it("Ctrl/Cmd+Alt+F toggles and Esc exits (guarded from text fields)", () => {

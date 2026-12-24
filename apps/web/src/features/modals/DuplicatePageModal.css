@@ -29,7 +29,7 @@
   background: var(--md-sys-color-surface-container-low);
   color: var(--md-sys-color-on-surface);
   font: var(--font-body-medium);
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
   box-sizing: border-box;
 }
 
@@ -40,7 +40,7 @@
 }
 
 .duplicate-page-modal__input:focus-visible {
-  outline: none;
+  outline: var(--border-width-thick) solid transparent;
   box-shadow: none;
 }
 
@@ -51,7 +51,7 @@
   max-height: var(--layout-size-4xl);
   overflow-y: auto;
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-popover);
   padding: var(--spacing-1);
 }
 
@@ -61,13 +61,13 @@
   gap: var(--spacing-2);
   padding: var(--spacing-2) var(--spacing-3);
   border: none;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-popover);
   background: transparent;
   color: var(--md-sys-color-on-surface);
   font: var(--font-body-medium);
   cursor: pointer;
   text-align: left;
-  transition: background var(--motion-duration-short) var(--motion-easing-standard);
+  transition: background var(--motion-short) var(--easing-standard);
 }
 
 .duplicate-page-modal__class-item:hover {
@@ -117,7 +117,7 @@
 .duplicate-page-modal__error {
   margin: 0;
   padding: var(--spacing-2) var(--spacing-3);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-popover);
   background: var(--md-sys-color-error-container);
   color: var(--md-sys-color-on-error-container);
   font: var(--font-body-small);

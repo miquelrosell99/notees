@@ -14,7 +14,7 @@
  * role="menuitem" for standalone menus.
  */
 
-import { Icon } from "../../../ui/Icon.js";
+import { MdiIcon as Icon } from '../../../lib/MdiIcon.js';
 import { cn } from "./cn.js";
 import "./GridMenu.css";
 
@@ -50,6 +50,7 @@ export function GridMenu({ items, onSelect, columns = 1, "aria-label": ariaLabel
           key={item.id}
           type="button"
           role="menuitem"
+          aria-label={item.description !== undefined ? `${item.label} ${item.description}` : item.label}
           className="grid-menu__item"
           data-menu-item
           disabled={item.disabled}

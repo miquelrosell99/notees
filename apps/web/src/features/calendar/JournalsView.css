@@ -83,7 +83,7 @@
 @media (hover: hover) and (pointer: fine) {
   .nt-page-title-wrap .nt-page-title-embed__open {
     opacity: 0;
-    transition: opacity var(--motion-duration-short) var(--motion-easing-standard);
+    transition: opacity var(--motion-short) var(--easing-standard);
   }
 
   .nt-page-title-wrap:hover .nt-page-title-embed__open,
@@ -128,9 +128,9 @@
   margin: 0 var(--spacing-3) var(--spacing-3) 0;
   padding: var(--spacing-4);
   overflow-y: auto;
-  background: var(--md-sys-color-sidebar-card);
+  background: var(--md-sys-color-surface);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-card);
+  border-radius: var(--radius-card);
 }
 
 @media (width <= 768px) {

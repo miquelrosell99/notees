@@ -6,7 +6,7 @@
  * swaps the option set (`filterModel.listFilterOptions` / `listClassOptions`).
  */
 
-import { Icon } from '../../../ui/Icon.js';
+import { MdiIcon as Icon } from '../../../lib/MdiIcon.js';
 import './FilterMenu.css';
 
 export interface FilterMenuOption {

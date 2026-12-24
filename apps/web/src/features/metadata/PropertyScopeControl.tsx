@@ -33,8 +33,7 @@ export function PropertyScopeControl({
       <ToggleSwitch
         id="property-scope"
         size="sm"
-        leftLabel="Global (any node)"
-        rightLabel="Local to classes"
+        label="Local to classes"
         checked={local}
         onChange={(value) => {
           onLocalChange(value);

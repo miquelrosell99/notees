@@ -58,8 +58,8 @@ const VARIANT_CLASSES: Record<CardVariant, string> = {
 /** The radius scale maps the app's shape tokens onto the registered family. */
 const RADIUS_CLASSES: Record<CardRadius, string> = {
   none: "rounded-none",
-  sm: "rounded-menu overflow-hidden",
-  floating: "rounded-floating overflow-hidden",
+  sm: "rounded-popover overflow-hidden",
+  floating: "rounded-popover overflow-hidden",
   md: "rounded-input overflow-hidden",
   lg: "rounded-card overflow-hidden",
   xl: "rounded-sheet overflow-hidden",
@@ -67,9 +67,9 @@ const RADIUS_CLASSES: Record<CardRadius, string> = {
 
 const ELEVATION_CLASSES: Record<CardElevation, string> = {
   none: "shadow-none",
-  low: "shadow-level1",
-  medium: "shadow-level2",
-  high: "shadow-level3",
+  low: "shadow-card",
+  medium: "shadow-popover",
+  high: "shadow-dialog",
 };
 
 const PADDING_CLASSES = {

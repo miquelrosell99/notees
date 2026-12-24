@@ -18,11 +18,8 @@ import { useRef, type CSSProperties, type RefObject } from "react";
 
 import { Button } from "../../components/ui/kit/Button.js";
 import { SelectionButton } from "../../components/ui/kit/SelectionButton.js";
-import {
-  useClickOutside,
-  useOverlaySurface,
-  useViewportFlip,
-} from "../../components/ui/kit/overlay-hooks.js";
+import { useViewportFlip } from "../../components/ui/kit/overlay-hooks.js";
+import { usePopupDismissal } from "../../components/ui/kit/usePopupDismissal.js";
 import { CalendarDayGrid, MONTHS_SHORT } from "./dayGrid.js";
 import { useCalendarMode } from "./useCalendarMode.js";
 import "./TopBarCalendarPopup.css";
@@ -61,8 +58,7 @@ export function CalendarPopup({
     fixed: true,
   });
 
-  useClickOutside([popupRef, anchorRef], onClose, isOpen);
-  useOverlaySurface({ type: "popup", enabled: isOpen, onClose });
+  usePopupDismissal({ popupRef, anchorRefs: [anchorRef], isOpen, onClose });
 
   if (!isOpen) return null;
 

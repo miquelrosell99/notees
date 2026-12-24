@@ -126,7 +126,8 @@ function convertToken(token: ContentToken | Record<string, unknown>): ContentTok
     ];
   }
   if (token.type === "quote" || token.type === "heading") {
-    return [{ ...token, children: migrateAstToRichTextMarks(token.children) as typeof token.children }];
+    const kids = (token as { children: Parameters<typeof migrateAstToRichTextMarks>[0] }).children;
+    return [{ ...token, children: migrateAstToRichTextMarks(kids) } as ContentToken];
   }
   return [token as ContentToken];
 }

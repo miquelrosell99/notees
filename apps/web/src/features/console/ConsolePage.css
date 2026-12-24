@@ -6,16 +6,16 @@
 .console-page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--spacing-3);
   height: 100%;
-  padding: var(--space-3);
+  padding: var(--spacing-4);
   box-sizing: border-box;
 }
 
 .console-page__bar {
   display: flex;
   align-items: baseline;
-  gap: var(--space-2);
+  gap: var(--spacing-3);
 }
 
 .console-page__title {
@@ -31,8 +31,8 @@
   flex: 1;
   overflow-y: auto;
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--radius-md);
-  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-item);
+  padding: var(--spacing-3) var(--spacing-4);
   background: var(--md-sys-color-surface-container-low);
   min-height: 40vh;
 }
@@ -47,7 +47,7 @@
 
 .console-line--in {
   color: var(--md-sys-color-primary);
-  margin-block-start: var(--space-2);
+  margin-block-start: var(--spacing-3);
 }
 
 .console-line--error {
