@@ -108,6 +108,17 @@ for node in root.iter('node'):
 PY
 }
 
+widget_bound() {
+  python3 - "$1" "$2" <<'PY'
+from pathlib import Path
+import sys
+text = Path(sys.argv[1]).read_text()
+marker = f'com.notees.notees/com.notees.notees.{sys.argv[2]}'
+if not any('Bound widget ' in line and marker in line for line in text.splitlines()):
+    raise SystemExit(1)
+PY
+}
+
 overlay_center() {
   python3 - "$OUT_DIR/native-windows.txt" <<'PY'
 import re
@@ -342,6 +353,7 @@ add_widget() {
   local name=$2
   local destination_y=$3
   local provider=$4
+  local attempt=${5:-1}
   dump
   local center
   center=$(widget_preview_center "$needle")
@@ -354,14 +366,21 @@ add_widget() {
   adb shell input draganddrop "$x" "$y" "$x" "$destination_y" 1500
   sleep 2
   adb logcat -d -s AppWidgetServiceImpl:I > "$OUT_DIR/widget-$name-binding.txt"
-  python3 - "$OUT_DIR/widget-$name-binding.txt" "$provider" <<'PY'
-from pathlib import Path
-import sys
-text = Path(sys.argv[1]).read_text()
-marker = f'com.notees.notees/com.notees.notees.{sys.argv[2]}'
-if not any('Bound widget ' in line and marker in line for line in text.splitlines()):
-    raise SystemExit(f'Missing launcher-bound Notees provider: {marker}')
-PY
+  if ! widget_bound "$OUT_DIR/widget-$name-binding.txt" "$provider"; then
+    if (( attempt < 2 )); then
+      log "RETRY: $needle did not bind on attempt $attempt"
+      open_widget_picker
+      add_widget "$needle" "$name" "$destination_y" "$provider" 2
+      return
+    fi
+    echo "Missing launcher-bound Notees provider: $provider" >&2
+    dump || true
+    if [[ -f "$OUT_DIR/window.xml" ]]; then
+      cp "$OUT_DIR/window.xml" "$OUT_DIR/widget-$name-placement-failed.xml"
+    fi
+    shot "05-widget-$name-placement-failed"
+    return 1
+  fi
   log "PASS: placed $needle on the Android home screen"
   if dump; then
     if [[ -z $(node_center 'Widgets' || true) ]]; then
