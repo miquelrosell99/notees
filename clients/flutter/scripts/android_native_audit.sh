@@ -67,6 +67,7 @@ tap_node() {
     return 1
   fi
   adb shell input tap $center
+  log "TAP: $attribute=$needle at $center"
   sleep 1
 }
 
@@ -80,6 +81,7 @@ tap_if_node() {
   center=$(node_center "$needle" "$attribute" || true)
   if [[ -n "$center" ]]; then
     adb shell input tap $center
+    log "TAP: $attribute=$needle at $center"
     sleep 1
     return 0
   fi
@@ -129,11 +131,17 @@ adb shell pm clear "$PACKAGE"
 adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null
 sleep 8
 
-for _ in {1..4}; do
-  tap_if_node 'Next' || true
-done
-tap_if_node 'Get started' || true
-tap_if_node 'Continue offline' || true
+if ! tap_if_node 'Skip'; then
+  for _ in {1..4}; do
+    tap_if_node 'Next' || true
+  done
+  tap_if_node 'Get started' || true
+fi
+if ! tap_if_node 'Continue offline'; then
+  wait_node 'Continue offline'
+  tap_node 'Continue offline'
+fi
+shot 00-setup
 assert_node 'Home'
 shot 01-home
 
