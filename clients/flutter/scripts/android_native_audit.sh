@@ -10,6 +10,14 @@ OUT_DIR=$(realpath "$OUT_DIR")
 REPORT=$OUT_DIR/report.txt
 : > "$REPORT"
 
+collect_logcat() {
+  local status=$?
+  trap - EXIT
+  adb logcat -d > "$OUT_DIR/logcat.txt" 2>&1 || true
+  exit "$status"
+}
+trap collect_logcat EXIT
+
 log() {
   echo "$*" | tee -a "$REPORT"
 }
