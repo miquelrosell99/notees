@@ -366,12 +366,11 @@ log 'Receiving a two-image Android share'
 mkdir -p /tmp/notees-share
 printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' | base64 -d > /tmp/notees-share/one.png
 printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Zs0QAAAAASUVORK5CYII=' | base64 -d > /tmp/notees-share/two.png
-adb shell mkdir -p /sdcard/Pictures
-adb push /tmp/notees-share/one.png /sdcard/Pictures/share-one.png >/dev/null
-adb push /tmp/notees-share/two.png /sdcard/Pictures/share-two.png >/dev/null
-adb shell chmod 644 /sdcard/Pictures/share-one.png /sdcard/Pictures/share-two.png
+adb shell mkdir -p "/sdcard/Android/data/$PACKAGE/cache"
+adb push /tmp/notees-share/one.png "/sdcard/Android/data/$PACKAGE/cache/share-one.png" >/dev/null
+adb push /tmp/notees-share/two.png "/sdcard/Android/data/$PACKAGE/cache/share-two.png" >/dev/null
 adb shell am start -a com.notees.notees.action.AUDIT_SEND_MULTIPLE -t 'image/*' \
-  --esal com.notees.notees.extra.PATHS 'file:///sdcard/Pictures/share-one.png,file:///sdcard/Pictures/share-two.png' \
+  --esal com.notees.notees.extra.PATHS "/sdcard/Android/data/$PACKAGE/cache/share-one.png,/sdcard/Android/data/$PACKAGE/cache/share-two.png" \
   -n "$PACKAGE/.AuditShareActivity"
 sleep 4
 shot 07-multi-image-share
