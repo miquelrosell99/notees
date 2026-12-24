@@ -547,9 +547,7 @@ class AuthProvider extends ChangeNotifier {
     // screens gate on `dio == null` before doing any work, so a non-null
     // client that never issues requests keeps them functional.
     _dio ??= Dio();
-    debugPrint('AuthProvider: building serverless sync service');
     _syncService = await _buildServerlessSyncService();
-    debugPrint('AuthProvider: serverless sync service ready');
     _applyActorId();
 
     final sync = _syncService;
@@ -567,11 +565,8 @@ class AuthProvider extends ChangeNotifier {
     }
     _activeWorkspaceId = workspaceId;
     try {
-      debugPrint('AuthProvider: selecting local workspace');
       await sync.setWorkspaceId(workspaceId);
-      debugPrint('AuthProvider: seeding local workspace');
       await LocalWorkspaceSeed(sync).ensureLocalWorkspace();
-      debugPrint('AuthProvider: local workspace ready');
     } on MissingPluginException {
       // The platform reports a supported database (e.g. test hosts reporting
       // Android) but the sqlcipher plugin is absent. Degrade to a session
@@ -583,9 +578,7 @@ class AuthProvider extends ChangeNotifier {
 
   Future<SyncV2Service?> _buildServerlessSyncService() async {
     if (!AppDatabase.isSupported) return null;
-    debugPrint('AuthProvider: loading local client id');
     final clientId = await getClientId(prefs);
-    debugPrint('AuthProvider: local client id loaded');
     return SyncV2Service(
       database: AppDatabase(),
       dio: Dio(),

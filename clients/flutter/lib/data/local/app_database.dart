@@ -258,9 +258,7 @@ class AppDatabase {
   }
 
   Future<Database> _open() async {
-    debugPrint('AppDatabase: resolving store path');
     final path = await _path;
-    debugPrint('AppDatabase: store path resolved');
     final factory = debugDatabaseFactory;
     if (factory != null) {
       return factory.openDatabase(
@@ -287,20 +285,16 @@ class AppDatabase {
         ),
       );
     }
-    debugPrint('AppDatabase: opening Android store');
-    final db = await openDatabase(
+    return openDatabase(
       path,
       version: 54,
       password: encryptionPassword,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
-    debugPrint('AppDatabase: Android store open');
-    return db;
   }
 
   Future<void> _onCreate(Database db, int version) async {
-    debugPrint('AppDatabase: creating Android schema');
     await _createOfflineQueue(db);
     await _createSyncState(db);
     await _createNodeCache(db);
@@ -354,7 +348,6 @@ class AppDatabase {
     await _migrateV51(db);
     await _migrateV53(db);
     await createSyncLeaseV54(db);
-    debugPrint('AppDatabase: Android schema ready');
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
