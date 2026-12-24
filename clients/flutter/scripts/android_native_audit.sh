@@ -272,7 +272,7 @@ log "PASS: native overlay window at $center"
 
 log 'Dragging and opening the overlay capture bubble'
 read -r x y <<< "$center"
-adb shell input swipe "$x" "$y" $((x + 350)) $((y + 450)) 350
+adb shell input swipe "$x" "$y" 950 550 350
 sleep 1
 adb shell dumpsys window windows > "$OUT_DIR/native-windows.txt"
 center=$(overlay_center)
@@ -283,7 +283,11 @@ fi
 adb shell input tap $center
 log "TAP: native overlay at $center"
 sleep 2
-adb shell input text 'Native%soverlay%scapture'
+for char in N a t i v e %s o v e r l a y %s c a p t u r e; do
+  adb shell input text "$char"
+  sleep 0.15
+done
+assert_node 'Native overlay capture'
 shot 04-overlay-capture
 tap_if_node 'Save' || tap_if_node 'Done' || true
 tap_node 'Back'
