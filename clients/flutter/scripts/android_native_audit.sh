@@ -481,6 +481,7 @@ log 'Opening the native Android share sheet from an editor export'
 tap_node 'Native text share'
 tap_node 'More options'
 tap_node 'Export'
+scroll_down
 assert_node 'Share file'
 tap_node 'Share file'
 sleep 3
