@@ -217,6 +217,30 @@ assert_node() {
   log "PASS: $attribute=$needle"
 }
 
+wait_native_chooser() {
+  for _ in {1..30}; do
+    adb shell dumpsys activity activities > "$OUT_DIR/share-activities.txt"
+    if python3 - "$OUT_DIR/share-activities.txt" <<'PY'
+from pathlib import Path
+import sys
+text = Path(sys.argv[1]).read_text()
+chooser_packages = ('com.android.intentresolver', 'com.android.internal.app.ChooserActivity')
+resumed = [line for line in text.splitlines()
+           if ('mResumedActivity' in line or 'topResumedActivity' in line)
+           and any(package in line for package in chooser_packages)]
+if not resumed:
+    raise SystemExit(1)
+PY
+    then
+      log 'PASS: Android native share chooser is resumed'
+      return 0
+    fi
+    sleep 1
+  done
+  echo 'Android native share chooser did not become the resumed activity' >&2
+  return 1
+}
+
 scroll_down() {
   adb shell input swipe 540 1850 540 650 300
   sleep 1
@@ -485,20 +509,7 @@ tap_node 'Options, Expanded'
 scroll_down
 assert_node 'Share file'
 tap_node 'Share file'
-sleep 3
-adb shell dumpsys activity activities > "$OUT_DIR/share-activities.txt"
-python3 - "$OUT_DIR/share-activities.txt" <<'PY'
-from pathlib import Path
-import sys
-text = Path(sys.argv[1]).read_text()
-chooser_packages = ('com.android.intentresolver', 'com.android.internal.app.ChooserActivity')
-resumed = [line for line in text.splitlines()
-           if ('mResumedActivity' in line or 'topResumedActivity' in line)
-           and any(package in line for package in chooser_packages)]
-if not resumed:
-    raise SystemExit('Android native share chooser is not the resumed activity')
-PY
-log 'PASS: Android native share chooser is resumed'
+wait_native_chooser
 shot 08-android-share-sheet
 adb shell input keyevent KEYCODE_BACK
 wait_node 'Share file'
