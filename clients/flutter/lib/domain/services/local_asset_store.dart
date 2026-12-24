@@ -152,9 +152,9 @@ class LocalAssetStore {
 }
 
 /// Local-mode asset operations: store bytes in the [LocalAssetStore], then
-/// emit the exact operation sequence the server emits for an upload
-/// (`node.create` for a new block, `class.assign` for a conversion, then
-/// `asset.upload`) so a later server attach replays them unchanged.
+/// emit `object.create` for a new block or class conversion followed by
+/// `asset.attach`, so a later server attach replays them unchanged. The local
+/// metadata sidecar is published before those operations make the node visible.
 class LocalAssetService {
   LocalAssetService(this._sync, {LocalAssetStore? store})
     : store = store ?? LocalAssetStore();
