@@ -45,11 +45,17 @@ dump() {
 import sys
 import xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
-titles = {"Pixel Launcher isn't responding", "System UI isn't responding", "Notees isn't responding"}
-if not any(node.attrib.get('text') in titles for node in root.iter('node')):
+titles = {
+    "Pixel Launcher isn't responding": "Close app",
+    "System UI isn't responding": "Close app",
+    "Notees isn't responding": "Wait",
+}
+action = next((action for title, action in titles.items()
+               if any(node.attrib.get('text') == title for node in root.iter('node'))), None)
+if action is None:
     raise SystemExit(0)
 for node in root.iter('node'):
-    if node.attrib.get('text') == 'Wait':
+    if node.attrib.get('text') == action:
         left, top, right, bottom = map(int, node.attrib['bounds'][1:-1].replace('][', ',').split(','))
         print((left + right) // 2, (top + bottom) // 2)
         break
@@ -166,6 +172,7 @@ wait_boot() {
 }
 
 wait_boot
+sleep 15
 adb shell wm dismiss-keyguard || true
 adb install -r "$APK"
 adb shell pm clear "$PACKAGE"
