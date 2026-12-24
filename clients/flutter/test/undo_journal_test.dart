@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:notees/core/constants/system.dart';
 import 'package:notees/core/utils/ast_builder.dart';
 import 'package:notees/core/utils/ast_stringifier.dart';
@@ -8,6 +9,7 @@ import 'package:notees/data/repositories/node_repository.dart';
 import 'package:notees/domain/models/relay/operation_payloads.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:notees/domain/services/undo_journal.dart';
+import 'package:notees/features/editor/widgets/undo_history_sheet.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 const _a = '0192a000-0000-7000-8000-0000000000a1';
@@ -368,6 +370,259 @@ void main() {
           .map((edge) => edge.$2),
       [_b],
     );
+  });
+
+  test('property schema create undo only removes fresh schemas', () async {
+    final payload = OperationPayloads.propertySchemaCreate(
+      propertySchemaId: _b,
+      name: 'Fresh schema',
+      type: 'text',
+    );
+    await sync.emitLocal(
+      opType: 'propertySchema.create',
+      payload: payload,
+      affectedNodeIds: [_b],
+    );
+    expect(sync.undoJournal.undoLabel, 'Undo create property schema');
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(await sync.cache.getPropertySchemaRow(_b), isNull);
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect((await sync.cache.getPropertySchemaRow(_b))!.name, 'Fresh schema');
+
+    sync.undoJournal.clear();
+    await sync.emitLocal(
+      opType: 'propertySchema.create',
+      payload: payload,
+      affectedNodeIds: [_b],
+    );
+    expect(sync.undoJournal.canUndo, isFalse);
+  });
+
+  testWidgets('schema history rows stay available without a node', (
+    tester,
+  ) async {
+    await tester.runAsync(
+      () => sync.emitLocal(
+        opType: 'propertySchema.create',
+        payload: OperationPayloads.propertySchemaCreate(
+          propertySchemaId: _b,
+          name: 'Schema subject',
+          type: 'text',
+        ),
+        affectedNodeIds: [_b],
+      ),
+    );
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UndoHistorySheet(sync: sync, onOpenNode: (_) {}),
+          ),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await tester.pump();
+    });
+
+    final tile = tester.widget<ListTile>(
+      find.ancestor(
+        of: find.text('Undo create property schema'),
+        matching: find.byType(ListTile),
+      ),
+    );
+    expect(tile.enabled, isTrue);
+    expect(tile.onTap, isNull);
+    expect(find.text('The affected node no longer exists'), findsNothing);
+  });
+
+  test('property schema updates and deletion restore the complete row', () async {
+    for (final classId in [_a, _child]) {
+      await sync.emitLocal(
+        opType: 'class.create',
+        payload: OperationPayloads.classCreate(classId: classId),
+        affectedNodeIds: [classId],
+      );
+    }
+    await sync.emitLocal(
+      opType: 'propertySchema.create',
+      payload: OperationPayloads.propertySchemaCreate(
+        propertySchemaId: _b,
+        name: 'Rating',
+        type: 'number',
+        multi: true,
+        icon: 'star',
+        scopeClassIds: [_a],
+        options: const [
+          {'id': 'a', 'label': 'A'},
+        ],
+        targetClassFilter: [_a],
+        datePrecision: 'day',
+        dateQualified: true,
+        numberPad: 4,
+        numberDecimals: 1,
+        numberRounding: 'round',
+        display: 'bullet',
+        hideWhenEmpty: true,
+        defaultValue: 2.5,
+      ),
+      affectedNodeIds: [_b],
+    );
+    await sync.emitLocal(
+      opType: 'propertySchema.update',
+      payload: OperationPayloads.propertySchemaUpdate(
+        propertySchemaId: _b,
+        validationRules: {'min': 0, 'max': 10},
+      ),
+      affectedNodeIds: [_b],
+    );
+    sync.undoJournal.clear();
+
+    Future<Map<String, dynamic>> state() async {
+      final row = await sync.cache.getPropertySchemaRow(_b);
+      if (row == null) return {'active': false};
+      return {
+        'active': row.active,
+        'name': row.name,
+        'type': row.type,
+        'multi': row.multi,
+        'icon': row.icon,
+        'scopeClassIds': row.scopeClassIds,
+        'validationRules': row.validationRules,
+        'options': row.options,
+        'targetClassFilter': row.classFilterUuids,
+        'datePrecision': row.datePrecision,
+        'dateQualified': row.dateQualified,
+        'numberPad': row.numberPad,
+        'numberDecimals': row.numberDecimals,
+        'numberRounding': row.numberRounding,
+        'display': row.display,
+        'hideWhenEmpty': row.hideWhenEmpty,
+        'defaultValue': row.defaultValue,
+      };
+    }
+
+    final original = {
+      'active': true,
+      'name': 'Rating',
+      'type': 'number',
+      'multi': true,
+      'icon': 'star',
+      'scopeClassIds': [_a],
+      'validationRules': {'min': 0, 'max': 10},
+      'options': const [
+        {'id': 'a', 'label': 'A'},
+      ],
+      'targetClassFilter': [_a],
+      'datePrecision': 'day',
+      'dateQualified': true,
+      'numberPad': 4,
+      'numberDecimals': 1,
+      'numberRounding': 'round',
+      'display': 'bullet',
+      'hideWhenEmpty': true,
+      'defaultValue': 2.5,
+    };
+    final updated = {
+      'active': true,
+      'name': 'Score',
+      'type': 'number',
+      'multi': false,
+      'icon': 'starHalf',
+      'scopeClassIds': [_child],
+      'validationRules': {'min': 1, 'max': 5},
+      'options': const [
+        {'id': 'b', 'label': 'B'},
+      ],
+      'targetClassFilter': [_child],
+      'datePrecision': 'year',
+      'dateQualified': false,
+      'numberPad': 8,
+      'numberDecimals': 3,
+      'numberRounding': 'floor',
+      'display': 'inline',
+      'hideWhenEmpty': false,
+      'defaultValue': 4.0,
+    };
+    expect(await state(), original);
+
+    await sync.emitLocal(
+      opType: 'propertySchema.update',
+      payload: OperationPayloads.propertySchemaUpdate(
+        propertySchemaId: _b,
+        name: 'Score',
+        icon: 'starHalf',
+        scopeClassIds: [_child],
+        targetClassFilter: [_child],
+        multi: false,
+        validationRules: {'min': 1, 'max': 5},
+        options: const [
+          {'id': 'b', 'label': 'B'},
+        ],
+        datePrecision: 'year',
+        dateQualified: false,
+        numberPad: 8,
+        numberDecimals: 3,
+        numberRounding: 'floor',
+        display: 'inline',
+        hideWhenEmpty: false,
+        defaultValue: 4.0,
+      ),
+      affectedNodeIds: [_b],
+    );
+    expect(sync.undoJournal.undoLabel, 'Undo update property schema');
+    expect(await state(), updated);
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(await state(), original);
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(await state(), updated);
+
+    sync.undoJournal.clear();
+    await sync.emitLocal(
+      opType: 'propertySchema.delete',
+      payload: OperationPayloads.propertySchemaDelete(propertySchemaId: _b),
+      affectedNodeIds: [_b],
+    );
+    expect(sync.undoJournal.undoLabel, 'Undo delete property schema');
+    expect(await state(), {'active': false});
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(await state(), updated);
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(await state(), {'active': false});
+
+    expect(await sync.undoJournal.undo(), isTrue);
+    await sync.emitLocal(
+      opType: 'propertySchema.update',
+      payload: {
+        'propertySchemaId': _b,
+        'icon': null,
+        'scopeClassIds': null,
+        'targetClassFilter': null,
+        'multi': null,
+        'validationRules': null,
+        'numberPad': null,
+        'numberDecimals': null,
+        'numberRounding': null,
+        'display': null,
+        'defaultValue': null,
+      },
+      affectedNodeIds: [_b],
+    );
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(await state(), updated);
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(await state(), {
+      ...updated,
+      'icon': null,
+      'scopeClassIds': null,
+      'targetClassFilter': <String>[],
+      'multi': false,
+      'validationRules': null,
+      'numberPad': null,
+      'numberDecimals': null,
+      'numberRounding': null,
+      'display': null,
+      'defaultValue': null,
+    });
   });
 
   test('class bindings restore their flags and redundant writes stay unjournaled', () async {

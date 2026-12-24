@@ -54,10 +54,18 @@ class UndoHistorySheet extends StatelessWidget {
                   )
                 else
                   for (final entry in entries)
-                    FutureBuilder<Node?>(
-                      future: sync.getCachedNode(entry.affectedNodeIds.first),
+                    FutureBuilder<Object?>(
+                      future: () async {
+                        final id = entry.affectedNodeIds.first;
+                        final node = await sync.getCachedNode(id);
+                        if (node != null) return node;
+                        return sync.cache.getPropertySchemaRow(id);
+                      }(),
                       builder: (context, snapshot) {
                         final available = snapshot.data != null;
+                        final node = snapshot.data is Node
+                            ? snapshot.data as Node
+                            : null;
                         return ListTile(
                           enabled: available,
                           leading: Icon(MdiIcons.undoVariant),
@@ -67,7 +75,7 @@ class UndoHistorySheet extends StatelessWidget {
                                 ? DateFormat.Hm().format(entry.at)
                                 : 'The affected node no longer exists',
                           ),
-                          onTap: available
+                          onTap: node != null
                               ? () {
                                   Navigator.of(context).pop();
                                   onOpenNode(entry.affectedNodeIds.first);

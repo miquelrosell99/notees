@@ -5627,6 +5627,28 @@ Future<void> main() async {
         await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.byKey(const ValueKey('create-property')));
         await tester.pump(const Duration(milliseconds: 1000));
+        final createdSchemaId = (await auth.syncService!.cache
+                .getPropertySchemas())
+            .singleWhere((property) => property.name == 'Audit created')
+            .uuid;
+        await tester.tap(find.byTooltip('Undo assign property'));
+        await tester.pump(const Duration(milliseconds: 700));
+        await tester.tap(find.byTooltip('Undo create property schema'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          await auth.syncService!.cache.getPropertySchemaRow(createdSchemaId),
+          isNull,
+        );
+        await tester.tap(find.byTooltip('Redo create property schema'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          (await auth.syncService!.cache.getPropertySchemaRow(
+            createdSchemaId,
+          ))!.options,
+          hasLength(2),
+        );
+        await tester.tap(find.byTooltip('Redo assign property'));
+        await tester.pump(const Duration(milliseconds: 700));
         await tester.tap(find.byType(DropdownButtonFormField<String>));
         await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.text('Second').last);
@@ -5670,6 +5692,28 @@ Future<void> main() async {
           );
         await tester.pump(const Duration(milliseconds: 900));
         expect(find.text('Audit renamed'), findsWidgets);
+        await tester.tap(find.byTooltip('Undo update property schema'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          (await auth.syncService!.cache.getPropertySchemaRow(
+            createdSchemaId,
+          ))!.name,
+          'Audit created',
+        );
+        expect(
+          (await auth.syncService!.cache.getPropertySchemaRow(
+            createdSchemaId,
+          ))!.options,
+          hasLength(2),
+        );
+        await tester.tap(find.byTooltip('Redo update property schema'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          (await auth.syncService!.cache.getPropertySchemaRow(
+            createdSchemaId,
+          ))!.options,
+          hasLength(3),
+        );
         await tester.tap(find.byType(DropdownButtonFormField<String>));
         await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.text('Third').last);
@@ -5762,6 +5806,20 @@ Future<void> main() async {
           readingList.uuid,
         )).singleWhere((property) => property.uuid == scopedProperty.uuid);
         expect(withDefault.defaultValue, thirdOptionId);
+        await tester.tap(find.byTooltip('Undo update property schema'));
+        await tester.pump(const Duration(milliseconds: 900));
+        final withoutScopeAndDefault =
+            await auth.syncService!.cache.getPropertySchemaRow(createdSchemaId);
+        expect(withoutScopeAndDefault!.scopeClassIds, isNull);
+        expect(withoutScopeAndDefault.defaultValue, isNull);
+        await tester.tap(find.byTooltip('Redo update property schema'));
+        await tester.pump(const Duration(milliseconds: 900));
+        final restoredScopeAndDefault =
+            await auth.syncService!.cache.getPropertySchemaRow(createdSchemaId);
+        expect(restoredScopeAndDefault!.scopeClassIds, [
+          SystemClassUuids.quote,
+        ]);
+        expect(restoredScopeAndDefault.defaultValue, thirdOptionId);
         await auth.syncService!.emitLocal(
           opType: 'class.property.set',
           payload: OperationPayloads.classPropertySet(
@@ -5891,7 +5949,48 @@ Future<void> main() async {
           ),
           affectedNodeIds: [convertedProperty.uuid],
         );
+        await tester.tap(find.byTooltip('Undo delete property schema'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          (await auth.syncService!.cache.getPropertySchemaRow(
+            convertedProperty.uuid,
+          ))!.defaultValue,
+          thirdOptionId,
+        );
+        await tester.tap(find.byTooltip('Redo delete property schema'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          await auth.syncService!.cache.getPropertySchemaRow(
+            convertedProperty.uuid,
+          ),
+          isNull,
+        );
         await removeAuditProperty('Audit renamed');
+        await tester.tap(find.byTooltip('More options'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Undo history'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Undo delete property schema'), findsWidgets);
+        expect(
+          auth.syncService!.undoJournal.history.map((entry) => entry.verb),
+          containsAll([
+            'create property schema',
+            'update property schema',
+            'delete property schema',
+          ]),
+        );
+        await captureAt('02h5q-schema-undo-history', '390x844');
+        await captureAt('02h5r-schema-undo-history-desktop', '1440x900');
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pump(const Duration(milliseconds: 300));
+        if (env['NOTEES_AUDIT_SCHEMA_UNDO_ONLY'] == '1') {
+          expect(
+            stepFailed,
+            isFalse,
+            reason: 'the property schema undo walk must complete',
+          );
+          return;
+        }
         final parentClassId = Uuid7.generate();
         final childClassId = Uuid7.generate();
         final grandchildClassId = Uuid7.generate();

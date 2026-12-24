@@ -1608,3 +1608,25 @@ overlay/widget behavior still needs an Android device pass.
   Reviewed `captures/undo-class-binding/02h5o-class-binding-undo-history.png`
   and `02h5p-class-binding-undo-history-desktop.png` show the live set/remove
   verbs without phone or desktop clipping.
+
+
+## Property schema lifecycle undo continuation
+
+- `propertySchema.create` inverts only fresh rows to deletion; re-declared
+  schemas stay unjournaled. Updates restore every touched registry field,
+  including explicit null clears. Deletion restores the complete row through
+  ordinary create plus validation-rule update operations.
+- Two real-store regressions compare the complete schema row through create,
+  update, delete, undo, and redo, covering options, scopes, target filters,
+  defaults, validation rules, number formats, and null clears. A widget
+  regression keeps active schema history rows available without inventing a
+  node destination. Full analysis is clean, all 2,048 Flutter tests pass, and
+  gate self-tests plus docs checks pass.
+- The real native create/settings walk finishes with `stepFailed=false`:
+  create and assignment reverse/replay, rename and option edits restore,
+  scope/default edits clear and return, and deletion restores the default
+  before redo deletes it. The first run proved every mutation and failed only
+  an off-screen history assumption; the corrected walk asserts all verbs from
+  the live journal. Reviewed `captures/undo-schema/02h5q-schema-undo-history.png`
+  shows the lifecycle history and accurately disabled deleted-schema rows
+  without phone clipping.

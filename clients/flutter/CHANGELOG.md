@@ -8,6 +8,8 @@ lives in git history.
 
 ## 2026-12-23
 
+- **feat(editor): undo property schema lifecycle.** Create, update, and delete now round-trip every registry field, including options, scopes, target filters, defaults, validation rules, number formats, and explicit null clears. Only fresh creates invert to deletion; re-declared schemas stay unjournaled.
+
 - **feat(editor): undo class property bindings.** First-time bind inverts to unset, flag edits restore only the touched active/pinned/node-row preview fields, and removal restores the complete binding. Fieldless patches and redundant unsets stay unjournaled.
 
 - **feat(editor): undo asset attachments.** Attach and Detach now restore exact hash, MIME type, size, and original filename in both directions. First-time attach inverts to detach, metadata replacement restores the prior attachment, and redundant detach stays unjournaled.

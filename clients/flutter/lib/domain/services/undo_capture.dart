@@ -16,12 +16,79 @@ UndoOpSpec _spec(
   affectedNodeIds: affected ?? [payload['objectId'] as String],
 );
 
+Map<String, dynamic> _schemaCreateRestore(PropertySchemaRow prior) =>
+    OperationPayloads.propertySchemaCreate(
+      propertySchemaId: prior.uuid,
+      name: prior.name,
+      type: prior.type,
+      multi: prior.multi,
+      icon: prior.icon,
+      scopeClassIds: prior.scopeClassIds,
+      options: prior.options,
+      targetClassFilter: prior.classFilterUuids,
+      datePrecision: prior.datePrecision,
+      dateQualified: prior.dateQualified,
+      numberPad: prior.numberPad,
+      numberDecimals: prior.numberDecimals,
+      numberRounding: prior.numberRounding,
+      display: prior.display,
+      hideWhenEmpty: prior.hideWhenEmpty,
+      defaultValue: prior.defaultValue,
+    );
+
+Map<String, dynamic> _schemaUpdateRestore(
+  PropertySchemaRow prior,
+  Map<String, dynamic> payload,
+) {
+  final restore = <String, dynamic>{'propertySchemaId': prior.uuid};
+  for (final field in payload.keys) {
+    switch (field) {
+      case 'name':
+        restore['name'] = prior.name;
+      case 'icon':
+        restore['icon'] = prior.icon;
+      case 'scopeClassIds':
+        restore['scopeClassIds'] = prior.scopeClassIds;
+      case 'targetClassFilter':
+        restore['targetClassFilter'] = prior.classFilterUuids;
+      case 'multi':
+        restore['multi'] = prior.multi;
+      case 'validationRules':
+        restore['validationRules'] = prior.validationRules;
+      case 'options':
+        restore['options'] = prior.options;
+      case 'datePrecision':
+        restore['datePrecision'] = prior.datePrecision ?? 'day';
+      case 'dateQualified':
+        restore['dateQualified'] = prior.dateQualified ?? false;
+      case 'numberPad':
+        restore['numberPad'] = prior.numberPad;
+      case 'numberDecimals':
+        restore['numberDecimals'] = prior.numberDecimals;
+      case 'numberRounding':
+        restore['numberRounding'] = prior.numberRounding;
+      case 'display':
+        restore['display'] = prior.display;
+      case 'hideWhenEmpty':
+        restore['hideWhenEmpty'] = prior.hideWhenEmpty;
+      case 'defaultValue':
+        restore['defaultValue'] = prior.defaultValue;
+    }
+  }
+  if (restore.length > 1) {
+    OperationPayloads.validatePayload('propertySchema.update', restore);
+  }
+  return restore;
+}
+
 Future<UndoEntry?> invertEnvelope(
   OperationEnvelope envelope,
   NodeCacheRepository cache,
 ) async {
   final payload = envelope.payload;
-  final objectId = (payload['objectId'] ?? payload['classId']) as String?;
+  final objectId =
+      (payload['objectId'] ?? payload['classId'] ?? payload['propertySchemaId'])
+          as String?;
   if (objectId == null) return null;
   final node = await cache.getByUuid(objectId);
   final redo = _spec(envelope.opType, payload, envelope.affectedNodeIds);
@@ -220,6 +287,45 @@ Future<UndoEntry?> invertEnvelope(
             tagIds: [payload['tagId'] as String],
           ),
         ),
+      ]);
+
+    case 'propertySchema.create':
+      final schemaId = payload['propertySchemaId'] as String;
+      final prior = await cache.getPropertySchemaRow(schemaId);
+      if (prior != null) return null;
+      return entry('create property schema', [
+        _spec(
+          'propertySchema.delete',
+          OperationPayloads.propertySchemaDelete(propertySchemaId: schemaId),
+          [schemaId],
+        ),
+      ]);
+
+    case 'propertySchema.update':
+      final schemaId = payload['propertySchemaId'] as String;
+      final prior = await cache.getPropertySchemaRow(schemaId);
+      if (prior == null) return null;
+      final restore = _schemaUpdateRestore(prior, payload);
+      if (restore.length == 1) return null;
+      return entry('update property schema', [
+        _spec('propertySchema.update', restore, [schemaId]),
+      ]);
+
+    case 'propertySchema.delete':
+      final schemaId = payload['propertySchemaId'] as String;
+      final prior = await cache.getPropertySchemaRow(schemaId);
+      if (prior == null) return null;
+      return entry('delete property schema', [
+        _spec('propertySchema.create', _schemaCreateRestore(prior), [schemaId]),
+        if (prior.validationRules != null)
+          _spec(
+            'propertySchema.update',
+            OperationPayloads.propertySchemaUpdate(
+              propertySchemaId: schemaId,
+              validationRules: prior.validationRules,
+            ),
+            [schemaId],
+          ),
       ]);
 
     case 'class.property.set':

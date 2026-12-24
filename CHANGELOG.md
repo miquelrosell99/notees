@@ -16,6 +16,7 @@ All notable changes to this project are documented in this file. Add new entries
 
 
 
+- Flutter undo and redo now cover property schema creation, updates, and deletion, restoring every registry field with explicit clear semantics and journaling only fresh creates.
 - Flutter undo and redo now restore class property bindings and their active, pinned, and node-row preview flags, while first-time bind inverts to unset and fieldless patches or redundant unsets stay unjournaled.
 - Flutter undo and redo now restore asset attachments with their exact metadata, while first-time attach inverts to detach and redundant detach stays unjournaled.
 - Flutter undo and redo now restore class ordering and full class inheritance parent sets through ordinary synced operations.
