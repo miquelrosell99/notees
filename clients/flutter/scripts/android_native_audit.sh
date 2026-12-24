@@ -39,7 +39,28 @@ dump() {
   rm -f "$OUT_DIR/window.xml"
   adb shell rm -f /sdcard/notees-window.xml
   adb shell uiautomator dump /sdcard/notees-window.xml >/dev/null 2>&1 || return 1
-  adb pull /sdcard/notees-window.xml "$OUT_DIR/window.xml" >/dev/null 2>&1
+  adb pull /sdcard/notees-window.xml "$OUT_DIR/window.xml" >/dev/null 2>&1 || return 1
+  local anr_center
+  anr_center=$(python3 - "$OUT_DIR/window.xml" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+titles = {"Pixel Launcher isn't responding", "System UI isn't responding"}
+if not any(node.attrib.get('text') in titles for node in root.iter('node')):
+    raise SystemExit(0)
+for node in root.iter('node'):
+    if node.attrib.get('text') == 'Wait':
+        left, top, right, bottom = map(int, node.attrib['bounds'][1:-1].replace('][', ',').split(','))
+        print((left + right) // 2, (top + bottom) // 2)
+        break
+PY
+)
+  if [[ -n "$anr_center" ]]; then
+    adb shell input tap $anr_center
+    log 'SYSTEM: dismissed launcher/System UI ANR'
+    sleep 1
+    return 1
+  fi
 }
 
 node_center() {
