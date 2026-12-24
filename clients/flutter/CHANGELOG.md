@@ -6,6 +6,12 @@ is where history goes; those stay static guidance. Before implementing a
 change, skim this file for recent related work. Anything before 2026-10-06
 lives in git history.
 
+## 2026-12-25
+
+- **fix(sharing): render shared images offline and preserve cold-start intake.** Local asset metadata is now saved before node creation and attachment, so shared images render immediately without waiting for a server round trip. Failed writes restore the previous metadata and remove orphaned bytes. Incoming shares also wait for authentication loading and onboarding redirects before opening the capture sheet.
+  - Verification: `flutter analyze` clean; full `flutter test` green (2,056 tests, including metadata-ordering and startup-redirect regressions); Android 15 emulator run 51684674643 verified cold-start two-image intake, distinct local asset records, and rendered images without offline errors.
+  - Files: `lib/{app,domain/services/local_asset_store}.dart`, `test/{local_asset_store,share_listener}_test.dart`, `scripts/android_native_audit.sh`, `CHANGELOG.md`, root `CHANGELOG.md`.
+
 ## 2026-12-23
 
 - **feat(editor): undo RGA text merges.** `object.text.merge` now restores the pre-merge AST through a freshly computed RGA splice, replays correctly, and coalesces with ordinary text updates. This completes the web-backed operation-inverse family register.
@@ -350,7 +356,7 @@ lives in git history.
 ## 2026-12-19
 
 - **feat(capture): add Android overlay capture and a Quick capture home-screen widget.** An explicit opt-in opens Android's overlay-permission flow and starts a draggable 56dp foreground bubble that opens Quick note over any app. Launch restores the enabled overlay, disabling stops it, unsupported platforms retain the in-app bubble, and live recording keeps its separate status face. The new 1×1 home-screen widget joins Tasks, Favorites, and Inbox with the same `notees://shortcut/note` capture deep link and Notees widget palette.
-  - Verification: 3 bubble channel regressions green; `flutter analyze` clean; Android debug APK (overlay + all four widgets) builds green. Physical overlay/widget/OEM behavior is explicitly left for an on-device pass.
+  - Verification: 3 bubble channel regressions green; `flutter analyze` clean; Android debug APK builds green; Android 15 emulator run 51684674643 verified exact overlay text capture into Inbox and launcher bindings for Quick capture, Inbox, today's tasks, and Favorites.
   - Files: `android/app/src/main/`, `lib/{app.dart,native/bubble_service.dart,features/capture,features/settings}`, `test/bubble_service_test.dart`, `CHANGELOG.md`.
 
 ## 2026-12-19

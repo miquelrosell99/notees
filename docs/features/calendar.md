@@ -77,4 +77,4 @@ On Android, Quick Settings tiles and app shortcuts open note, task, journal, and
 
 ## Android sharing
 
-The Android system share sheet sends text, URLs, and one or more images into Notees. Incoming content stays pending until authentication, then saves to the chosen Inbox block, journal, or page with every image attached. In the other direction, public fragment-bearing links and exported or decrypted files open the operating system's share sheet; the native sharing models and their security contracts are documented in [sharing.md](sharing.md).
+The Android system share sheet sends text, URLs, and one or more images into Notees. Incoming content stays pending through authentication and onboarding, then saves to the chosen Inbox block, journal, or page with every image attached. Local image metadata is available before the attachment operation, so shared photos render immediately offline. In the other direction, public fragment-bearing links and exported or decrypted files open the operating system's share sheet; the native sharing models and their security contracts are documented in [sharing.md](sharing.md).

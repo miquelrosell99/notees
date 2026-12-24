@@ -26,12 +26,13 @@ missing capability cannot.
 ## Headline
 
 The Flutter app is a substantial local-first client, not a thin capture shell.
-Core sync, editing, query, task, journal, cards, graph, and native capture paths
-are real. It is not yet at full web parity. The largest remaining gaps are rich
-metadata, page context, modern collaboration, advanced collection/hub surfaces,
-and import/export. All five Warning findings now have implemented fixes with
-regressions. Deep feature parity remains an explicit program, and physical
-overlay/widget behavior still needs an Android device pass.
+All five Warning findings now have implemented fixes with regressions. Broad
+behavioral parity covers editing, metadata, collaboration, collection and hub
+surfaces, security, and import/export. The remaining gaps are hourly calendar
+creation/drag interactions, broader workspace/Logseq imports, and advanced
+property editors. Android 15 emulator evidence covers native overlay capture,
+all four home-screen widgets, two-way sharing, and TalkBack; physical-hardware
+and iOS checks remain separate.
 
 ## Findings
 
@@ -64,8 +65,8 @@ overlay/widget behavior still needs an Android device pass.
   `clients/flutter/lib/features/settings/screens/settings_screen.dart:640`).
   Users asking for capture over other apps do not receive it.
   **Fix shape:** Android overlay permission + draggable foreground bubble,
-  explicit opt-in and honest non-Android fallback. **Status: implemented in this
-  branch; channel tests and Android build green, physical-device pass open.**
+  explicit opt-in and honest non-Android fallback. **Status: fixed and verified
+  on an Android 15 emulator, including exact text saved into Inbox.**
 - **W5 — The shell Capture FAB obscures tab-specific create actions.** Tasks
   and Library each own a primary-create FAB while the shell presents Capture at
   the same destination. The real after-walk's task tap hit the wrong action and
@@ -84,10 +85,11 @@ overlay/widget behavior still needs an Android device pass.
 - **N3 — Full-bleed Settings becomes excessively wide at desktop sizes.**
   `captures/before/31-settings-wide.png` stretches controls across 1440px.
   **Fix shape:** centered readable measure with a section rail on wide screens.
-- **N4 — Physical native verification remains necessary.** No Android/iOS
-  device was attached. Home-screen widgets, overlay permission, TalkBack /
-  VoiceOver, biometric lock, and real OEM share sheets need on-device passes;
-  absence of this evidence is not presented as a defect in those implementations.
+- **N4 — Native verification now has real Android evidence.** Android 15
+  emulator run 51684674643 verifies overlay permission and capture, all four
+  launcher-bound widgets, text and multi-image intake, the outbound Android
+  chooser, and active TalkBack. Physical biometric hardware, VoiceOver, OEM
+  variations, gestures, haptics, and release-mode performance remain uncovered.
 
 ## Retracted / invalid baseline evidence
 
@@ -149,10 +151,10 @@ overlay/widget behavior still needs an Android device pass.
 | Automation rules/console | CRUD, validation, enable, evaluation, run audit | Native Settings → Automation plus post-apply on-device evaluation with durable actions and loop/depth guards | Shipped in this branch |
 | Offline/sync | Derived store + WS + status/activity | Local-first + WS + native status | Strong parity |
 | Capture | Web quick add | QS tiles, bubble, shortcuts, share intake | Mobile leads |
-| Home-screen widgets | Not applicable | Tasks/favorites/Inbox providers | Mobile leads; device pass needed |
-| Native sharing | Browser/public links | Multi-image intake + native sealed-link share | Mobile leads |
+| Home-screen widgets | Not applicable | Quick capture, Inbox, today's tasks, and Favorites bound to the Android launcher | Mobile leads; Android emulator verified |
+| Native sharing | Browser/public links | Text/multi-image intake plus native URL/file outbound chooser | Mobile leads; Android emulator verified |
 | Appearance | Generated fleet themes | Same generated theme/accents | Shipped |
-| Accessibility | Responsive/focus/touch/text scale | 48dp work + 200% editor capture | Full TalkBack/VoiceOver pass open |
+| Accessibility | Responsive/focus/touch/text scale | 48dp work, 200% editor capture, and Android TalkBack | Android TalkBack verified; VoiceOver open |
 
 ## Prioritized action plan
 
@@ -186,8 +188,9 @@ overlay/widget behavior still needs an Android device pass.
 
 ## Scope not covered
 
-- Physical Android/iOS devices, OEM share sheets/widgets, TalkBack/VoiceOver,
-  biometric hardware, RTL locales, and release-mode performance.
+- Physical Android/iOS hardware, OEM-specific share sheets/widgets, VoiceOver,
+  biometric hardware, RTL locales, gestures/haptics, and release-mode performance.
+  The native matrix ran on an Android 15 emulator rather than physical hardware.
 - A credentialed real-relay sharing flow in this audit workspace. API calls are
   scripted to the current contract; no owner's live content was read or shared.
 - Full visual capture of every web surface. Web behavior was inventoried from
@@ -1014,17 +1017,19 @@ overlay/widget behavior still needs an Android device pass.
 
 ## Final verification
 
-- `flutter analyze`: clean; the title slice's post-rebase full `flutter test`
-  passed 1,603 tests.
-- Eight intent/share regressions, three bubble-channel regressions, 18
-  navigation regressions, and four wide-layout regressions: green.
-- Strict compositor walk: every step completed, `stepFailed=false`. Valid
-  after-captures include New task, Cards, Graph, quick capture, and the sealed
-  public-share sheet at 390px, plus editor tablet/desktop states.
-- Android debug APK: builds with the overlay and Quick capture, Tasks,
-  Favorites, and Inbox widgets.
-- Physical overlay/widget/OEM verification remains a required device pass; it
-  is not claimed here.
+- `flutter analyze`: clean; the full `flutter test` suite passes 2,056 tests.
+- Repository gate self-tests, documentation/changelog checks, and fixture drift
+  checks pass on the final branch.
+- Strict compositor walks complete with `stepFailed=false` across the editor,
+  metadata, collections, hubs, sharing, workspace administration, and responsive
+  phone/tablet/desktop captures recorded in the continuations below.
+- Android 15 emulator run 51684674643 proves exact overlay capture into Inbox,
+  launcher bindings for all four widgets, text and two-image intake, distinct
+  local asset records, clean image rendering, the outbound Android chooser, and
+  active TalkBack. The final accessibility cleanup/matrix run is recorded in the
+  native Android section below.
+- Physical biometric hardware, VoiceOver, OEM variation, gestures/haptics, and
+  release-mode performance are not claimed.
 
 ## Authored shared-space projection continuation
 
@@ -1689,3 +1694,27 @@ overlay/widget behavior still needs an Android device pass.
   `captures/undo-rga/02h5s-class-feature-undo-history.png` and
   `02h5t-class-feature-undo-history-desktop.png` show the live text-edit entry
   without phone or desktop clipping.
+
+
+## Native Android verification continuation
+
+- Android 15 emulator run 51684674643 drives the production debug app through
+  the real operating-system surfaces. The draggable overlay accepts the exact
+  string `Native overlay capture` and saves it into Inbox. Quick capture, Inbox,
+  today's tasks, and Favorites all have launcher-bound providers; provider
+  bindings are authoritative when launcher pages lag their UI dumps.
+- Plain-text sharing saves `Native text share`. The real `SEND_MULTIPLE`
+  receiver accepts two granted image content URIs, saves `Photo note`, and
+  renders both images without the offline asset error. Exported local metadata
+  contains two distinct node ids and asset records.
+- The first multi-image run exposed an ordering race: image rendering read
+  local metadata before the attachment sequence had published it. Metadata now
+  lands before node/attachment emission, with prior metadata restored and orphan
+  bytes removed on failure. The cold-start walk also exposed share-sheet
+  dismissal during authentication/onboarding redirects; presentation now waits
+  for both to finish.
+- Editor export opens Android's real intent chooser after **Share file**, then
+  returns to the main shell. TalkBack is active in the captured accessibility
+  service dump. These are emulator results, not claims about physical biometric
+  hardware, VoiceOver, OEM-specific behavior, gestures, haptics, or release-mode
+  performance.
