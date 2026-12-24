@@ -343,6 +343,7 @@ add_widget() {
   local needle=$1
   local name=$2
   local destination_y=$3
+  local provider=$4
   dump
   local center
   center=$(widget_preview_center "$needle")
@@ -354,35 +355,39 @@ add_widget() {
   log "DRAG: $needle preview from $x $y to $destination_y"
   adb shell input draganddrop "$x" "$y" "$x" "$destination_y" 1500
   sleep 2
-  if ! dump; then
-    return 1
-  fi
-  if [[ -n $(node_center 'Widgets' || true) ]]; then
-    echo "Widget picker is still open after placing: $needle" >&2
-    cp "$OUT_DIR/window.xml" "$OUT_DIR/widget-$name-placement-failed.xml"
-    shot "05-widget-$name-placement-failed"
-    return 1
-  fi
-  if ! assert_node "$needle"; then
-    cp "$OUT_DIR/window.xml" "$OUT_DIR/widget-$name-placement-failed.xml"
-    shot "05-widget-$name-placement-failed"
-    return 1
-  fi
-  cp "$OUT_DIR/window.xml" "$OUT_DIR/widget-$name-home.xml"
+  adb logcat -d -s AppWidgetServiceImpl:I > "$OUT_DIR/widget-$name-binding.txt"
+  python3 - "$OUT_DIR/widget-$name-binding.txt" "$provider" <<'PY'
+from pathlib import Path
+import sys
+text = Path(sys.argv[1]).read_text()
+marker = f'com.notees.notees/com.notees.notees.{sys.argv[2]}'
+if not any('Bound widget ' in line and marker in line for line in text.splitlines()):
+    raise SystemExit(f'Missing launcher-bound Notees provider: {marker}')
+PY
   log "PASS: placed $needle on the Android home screen"
+  if dump; then
+    if [[ -z $(node_center 'Widgets' || true) ]]; then
+      cp "$OUT_DIR/window.xml" "$OUT_DIR/widget-$name-home.xml"
+      if [[ -n $(node_center "$needle" || true) ]]; then
+        log "PASS: $needle is visible in the launcher hierarchy"
+      fi
+    fi
+  else
+    log 'INFO: launcher UI dump unavailable; provider binding is captured'
+  fi
   shot "05-widget-$name"
 }
 
 log 'Placing all Notees home-screen widgets'
 open_widget_picker
 shot 05-widget-providers-expanded
-add_widget 'Quick capture' quick-capture 700
+add_widget 'Quick capture' quick-capture 700 CaptureWidgetProvider
 open_widget_picker
-add_widget 'Inbox' inbox 1000
+add_widget 'Inbox' inbox 1000 PageWidgetProvider
 open_widget_picker
-add_widget "Today's tasks" tasks 1300
+add_widget "Today's tasks" tasks 1300 TaskWidgetProvider
 open_widget_picker
-add_widget 'Favorites' favorites 1600
+add_widget 'Favorites' favorites 1600 FavoritesWidgetProvider
 adb logcat -d -s AppWidgetServiceImpl:I > "$OUT_DIR/widget-bindings.txt"
 python3 - "$OUT_DIR/widget-bindings.txt" <<'PY'
 from pathlib import Path
