@@ -197,6 +197,40 @@ tap_if_node() {
   return 1
 }
 
+dismiss_talkback_notification() {
+  local dismissed=0
+  for _ in {1..12}; do
+    if tap_if_node "Don't allow"; then
+      dismissed=1
+      sleep 1
+      continue
+    fi
+    if (( dismissed )); then
+      log 'PASS: dismissed the TalkBack notification prompt'
+      return 0
+    fi
+    sleep 1
+  done
+  if dump && [[ -n $(node_center "Don't allow" || true) ]]; then
+    echo 'TalkBack notification prompt is still visible' >&2
+    return 1
+  fi
+  log 'INFO: no TalkBack notification prompt appeared'
+}
+
+assert_talkback_notification_absent() {
+  dump
+  python3 - "$OUT_DIR/window.xml" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+if any('Android Accessibility Suite' in value
+       for node in root.iter('node')
+       for value in (node.attrib.get('text', ''), node.attrib.get('content-desc', ''))):
+    raise SystemExit('TalkBack notification prompt obscures the accessibility capture')
+PY
+}
+
 wait_node() {
   local needle=$1
   local attribute=${2:-text}
@@ -228,11 +262,13 @@ chooser_packages = ('com.android.intentresolver', 'com.android.internal.app.Choo
 resumed = [line for line in text.splitlines()
            if ('mResumedActivity' in line or 'topResumedActivity' in line)
            and any(package in line for package in chooser_packages)]
-if not resumed:
+drawn = any('com.android.intentresolver' in block and 'reportedDrawn=true' in block
+            for block in text.split('* Hist'))
+if not resumed or not drawn:
     raise SystemExit(1)
 PY
     then
-      log 'PASS: Android native share chooser is resumed'
+      log 'PASS: Android native share chooser is resumed and drawn'
       return 0
     fi
     sleep 1
@@ -537,7 +573,9 @@ PY
 shot 09-talkback-home
 adb shell settings delete secure enabled_accessibility_services
 adb shell settings put secure accessibility_enabled 0
-tap_if_node "Don't allow" || true
+dismiss_talkback_notification
+assert_talkback_notification_absent
+log 'PASS: TalkBack cleanup leaves the app unobscured'
 
 log 'Checking enlarged text and dark mode'
 adb shell settings put system font_scale 1.3
