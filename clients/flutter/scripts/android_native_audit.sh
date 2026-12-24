@@ -308,6 +308,15 @@ tap_node 'Search'
 adb shell input text 'Notees'
 sleep 1
 shot 05-widget-providers
+tap_node 'Notees'
+shot 05-widget-providers-expanded
+dump
+center=$(node_center 'Quick capture')
+if [[ -n "$center" ]]; then
+  adb shell input swipe $center $center 700
+  sleep 2
+  shot 05-widgets
+fi
 
 log 'Receiving a plain-text Android share'
 adb shell "am start -a android.intent.action.SEND -t text/plain -e android.intent.extra.TEXT 'Native text share' -n $ACTIVITY"
@@ -330,15 +339,19 @@ adb shell mkdir -p /sdcard/Pictures
 adb push /tmp/notees-share/one.png /sdcard/Pictures/share-one.png >/dev/null
 adb push /tmp/notees-share/two.png /sdcard/Pictures/share-two.png >/dev/null
 adb shell am start -a android.intent.action.SEND_MULTIPLE -t 'image/*' \
-  --esal android.intent.extra.STREAM 'file:///sdcard/Pictures/share-one.png,file:///sdcard/Pictures/share-two.png' \
+  --eual android.intent.extra.STREAM 'file:///sdcard/Pictures/share-one.png,file:///sdcard/Pictures/share-two.png' \
   -n "$ACTIVITY"
 sleep 4
 shot 07-multi-image-share
-if ! tap_if_node 'Save'; then
+if ! tap_if_node 'Save to Inbox'; then
   tap_if_node 'Done' || true
 fi
+tap_node 'Back'
+tap_node 'Home'
+tap_node 'Inbox'
 assert_node 'share-one.png'
 assert_node 'share-two.png'
+shot 07-multi-image-saved
 
 log 'Opening the native Android share sheet from an editor export'
 tap_node 'Native text share'
