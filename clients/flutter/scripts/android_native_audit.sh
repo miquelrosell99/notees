@@ -304,17 +304,23 @@ sleep 3
 adb shell input swipe 500 1100 500 1100 700
 sleep 1
 tap_node 'Widgets'
-shot 05-widget-picker
+tap_node 'Search'
+adb shell input text 'Notees'
+sleep 1
+shot 05-widget-providers
 
 log 'Receiving a plain-text Android share'
-adb shell am start -a android.intent.action.SEND -t text/plain \
-  -e android.intent.extra.TEXT 'Native%stext%sshare' -n "$ACTIVITY"
+adb shell "am start -a android.intent.action.SEND -t text/plain -e android.intent.extra.TEXT 'Native text share' -n $ACTIVITY"
 sleep 3
 shot 06-text-share
 if ! tap_if_node 'Save'; then
   tap_if_node 'Done' || true
 fi
+tap_node 'Back'
+tap_node 'Home'
+tap_node 'Inbox'
 assert_node 'Native text share'
+shot 06-text-share-saved
 
 log 'Receiving a two-image Android share'
 mkdir -p /tmp/notees-share
