@@ -298,25 +298,47 @@ tap_node 'More'
 tap_node 'Settings'
 tap_switch_with_scroll 'Floating capture bubble'
 
-log 'Opening the Android home-screen widget picker'
-adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
-sleep 3
-adb shell input swipe 500 1100 500 1100 700
-sleep 1
-tap_node 'Widgets'
-tap_node 'Search'
-adb shell input text 'Notees'
-sleep 1
-shot 05-widget-providers
-tap_node 'Notees'
-shot 05-widget-providers-expanded
-dump
-center=$(node_center 'Quick capture')
-if [[ -n "$center" ]]; then
-  adb shell input swipe $center $center 700
+open_widget_picker() {
+  adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
   sleep 2
-  shot 05-widgets
-fi
+  adb shell input swipe 500 1100 500 1100 700
+  sleep 1
+  tap_node 'Widgets'
+  tap_node 'Search'
+  adb shell input text 'Notees'
+  sleep 1
+  tap_node 'Notees'
+}
+
+add_widget() {
+  local needle=$1
+  local name=$2
+  dump
+  local center
+  center=$(node_center "$needle")
+  if [[ -z "$center" ]]; then
+    echo "Missing widget provider: $needle" >&2
+    return 1
+  fi
+  read -r x y <<< "$center"
+  adb shell input swipe "$x" "$y" "$x" 1900 1000
+  sleep 2
+  shot "05-widget-$name"
+}
+
+log 'Placing all Notees home-screen widgets'
+open_widget_picker
+shot 05-widget-providers-expanded
+add_widget 'Quick capture' quick-capture
+open_widget_picker
+add_widget 'Inbox' inbox
+open_widget_picker
+add_widget "Today's tasks" tasks
+open_widget_picker
+add_widget 'Favorites' favorites
+adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
+sleep 2
+shot 05-widgets
 
 log 'Receiving a plain-text Android share'
 adb shell "am start -a android.intent.action.SEND -t text/plain -e android.intent.extra.TEXT 'Native text share' -n $ACTIVITY"
@@ -338,9 +360,9 @@ printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z
 adb shell mkdir -p /sdcard/Pictures
 adb push /tmp/notees-share/one.png /sdcard/Pictures/share-one.png >/dev/null
 adb push /tmp/notees-share/two.png /sdcard/Pictures/share-two.png >/dev/null
-adb shell am start -a android.intent.action.SEND_MULTIPLE -t 'image/*' \
-  --eual android.intent.extra.STREAM 'file:///sdcard/Pictures/share-one.png,file:///sdcard/Pictures/share-two.png' \
-  -n "$ACTIVITY"
+adb shell am start -a com.notees.notees.action.AUDIT_SEND_MULTIPLE -t 'image/*' \
+  --esal android.intent.extra.STREAM 'file:///sdcard/Pictures/share-one.png,file:///sdcard/Pictures/share-two.png' \
+  -n "$PACKAGE/.AuditShareActivity"
 sleep 4
 shot 07-multi-image-share
 if ! tap_if_node 'Save to Inbox'; then
