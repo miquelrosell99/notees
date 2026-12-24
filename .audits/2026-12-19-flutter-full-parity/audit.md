@@ -1630,3 +1630,26 @@ overlay/widget behavior still needs an Android device pass.
   the live journal. Reviewed `captures/undo-schema/02h5q-schema-undo-history.png`
   shows the lifecycle history and accurately disabled deleted-schema rows
   without phone clipping.
+
+
+## Class and workspace-feature undo continuation
+
+- Fresh user classes restore through soft delete/restore, other system classes
+  through archive/unarchive, and feature-managed classes through the complete
+  prior feature row. Re-declared and locked classes stay unjournaled. Class
+  updates restore title, icon, color, description, parentless role, and display
+  template fields, including nullable clears.
+- `workspace.feature.set` restores the captured enabled bit and settings record,
+  omitting settings for old-shape rows and excluding redundant writes with
+  order-insensitive JSON comparison. Schema and workspace-level history entries
+  stay available without inventing node destinations.
+- Three real-store regressions plus the expanded history widget regression
+  cover every route and round-trip. Full analysis is clean, all 2,051 Flutter
+  tests pass, and gate self-tests plus docs checks pass.
+- The real sync-service walk finishes with `stepFailed=false`: fresh class
+  creation trashes/restores, class title/role/template updates round-trip, and
+  a sources toggle restores its exact prior enabled/settings row through
+  toolbar controls. Cleanup uses fresh restoring writes so verified entries
+  remain in history. Reviewed `captures/undo-class-feature/02h5s-class-feature-undo-history.png`
+  and `02h5t-class-feature-undo-history-desktop.png` show active class and
+  feature verbs without phone or desktop clipping.

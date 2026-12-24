@@ -55,12 +55,14 @@ class UndoHistorySheet extends StatelessWidget {
                 else
                   for (final entry in entries)
                     FutureBuilder<Object?>(
-                      future: () async {
-                        final id = entry.affectedNodeIds.first;
-                        final node = await sync.getCachedNode(id);
-                        if (node != null) return node;
-                        return sync.cache.getPropertySchemaRow(id);
-                      }(),
+                      future: entry.affectedNodeIds.isEmpty
+                          ? Future<Object?>.value(true)
+                          : () async {
+                              final id = entry.affectedNodeIds.first;
+                              final node = await sync.getCachedNode(id);
+                              if (node != null) return node;
+                              return sync.cache.getPropertySchemaRow(id);
+                            }(),
                       builder: (context, snapshot) {
                         final available = snapshot.data != null;
                         final node = snapshot.data is Node

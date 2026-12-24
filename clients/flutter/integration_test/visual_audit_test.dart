@@ -6008,6 +6008,150 @@ Future<void> main() async {
             affectedNodeIds: [entry.$1],
           );
         }
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(find.byTooltip('Undo create class'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          (await auth.syncService!.cache.getByUuid(
+            grandchildClassId,
+          ))!.isArchived,
+          isTrue,
+        );
+        await tester.tap(find.byTooltip('Redo create class'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          (await auth.syncService!.cache.getByUuid(
+            grandchildClassId,
+          ))!.isArchived,
+          isFalse,
+        );
+
+        await auth.syncService!.emitLocal(
+          opType: 'class.update',
+          payload: OperationPayloads.classUpdate(
+            classId: childClassId,
+            name: 'Audit child renamed',
+            parentlessRole: 'block',
+            displayTemplate: '@{{title}}',
+          ),
+          affectedNodeIds: [childClassId],
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(find.byTooltip('Undo update class'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          (await auth.syncService!.cache.getByUuid(
+            childClassId,
+          ))!.displayName,
+          'Audit child',
+        );
+        expect(
+          await auth.syncService!.cache.classParentlessRole(childClassId),
+          isNull,
+        );
+        expect(
+          await auth.syncService!.cache.classDisplayTemplate(childClassId),
+          isNull,
+        );
+        await tester.tap(find.byTooltip('Redo update class'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          (await auth.syncService!.cache.getByUuid(
+            childClassId,
+          ))!.displayName,
+          'Audit child renamed',
+        );
+        expect(
+          await auth.syncService!.cache.classParentlessRole(childClassId),
+          'block',
+        );
+        expect(
+          await auth.syncService!.cache.classDisplayTemplate(childClassId),
+          '@{{title}}',
+        );
+        await tester.tap(find.byTooltip('Undo update class'));
+        await tester.pump(const Duration(milliseconds: 900));
+        await tester.tap(find.byTooltip('Redo update class'));
+        await tester.pump(const Duration(milliseconds: 900));
+        await auth.syncService!.emitLocal(
+          opType: 'class.update',
+          payload: OperationPayloads.classUpdate(
+            classId: childClassId,
+            name: 'Audit child',
+            parentlessRole: null,
+            displayTemplate: null,
+          ),
+          affectedNodeIds: [childClassId],
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+
+        final featureWorkspaceId = await auth.syncService!.getWorkspaceId();
+        final priorSourceFeature = await auth.syncService!.cache
+            .workspaceFeatureRow(featureWorkspaceId!, 'sources');
+        await auth.syncService!.emitLocal(
+          opType: 'workspace.feature.set',
+          payload: OperationPayloads.workspaceFeatureSet(
+            feature: 'sources',
+            enabled: false,
+            settings: {'audit': true},
+          ),
+          affectedNodeIds: const [],
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(find.byTooltip('Undo toggle feature'));
+        await tester.pump(const Duration(milliseconds: 900));
+        final restoredSourceFeature = await auth.syncService!.cache
+            .workspaceFeatureRow(featureWorkspaceId, 'sources');
+        expect(
+          restoredSourceFeature?.enabled,
+          priorSourceFeature?.enabled ?? true,
+        );
+        expect(restoredSourceFeature?.settings, priorSourceFeature?.settings);
+        await tester.tap(find.byTooltip('Redo toggle feature'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          (await auth.syncService!.cache.workspaceFeatureRow(
+            featureWorkspaceId,
+            'sources',
+          ))!.settings,
+          {'audit': true},
+        );
+        await tester.tap(find.byTooltip('Undo toggle feature'));
+        await tester.pump(const Duration(milliseconds: 900));
+        await tester.tap(find.byTooltip('Redo toggle feature'));
+        await tester.pump(const Duration(milliseconds: 900));
+        await auth.syncService!.emitLocal(
+          opType: 'workspace.feature.set',
+          payload: OperationPayloads.workspaceFeatureSet(
+            feature: 'sources',
+            enabled: priorSourceFeature?.enabled ?? true,
+            settings: priorSourceFeature?.settings,
+          ),
+          affectedNodeIds: const [],
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+
+        await tester.tap(find.byTooltip('More options'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Undo history'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Undo toggle feature'), findsWidgets);
+        expect(
+          auth.syncService!.undoJournal.history.map((entry) => entry.verb),
+          containsAll(['create class', 'update class', 'toggle feature']),
+        );
+        await captureAt('02h5s-class-feature-undo-history', '390x844');
+        await captureAt('02h5t-class-feature-undo-history-desktop', '1440x900');
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pump(const Duration(milliseconds: 300));
+        if (env['NOTEES_AUDIT_CLASS_FEATURE_UNDO_ONLY'] == '1') {
+          expect(
+            stepFailed,
+            isFalse,
+            reason: 'the class and feature undo walk must complete',
+          );
+          return;
+        }
         GoRouter.of(
           shellContext(tester),
         ).push('${Routes.editor}/$childClassId');

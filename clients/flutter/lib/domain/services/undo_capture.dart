@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import '../../core/utils/ast_stringifier.dart';
 import '../../core/utils/date_uuid.dart';
 import '../../data/models/node.dart';
 import '../../data/repositories/node_cache_repository.dart';
 import '../models/relay/operation_envelope.dart';
 import '../models/relay/operation_payloads.dart';
+import '../models/relay/workspace_features.dart';
 import 'undo_journal.dart';
 
 UndoOpSpec _spec(
@@ -14,6 +17,24 @@ UndoOpSpec _spec(
   opType: opType,
   payload: payload,
   affectedNodeIds: affected ?? [payload['objectId'] as String],
+);
+
+String _stableJson(Object? value) {
+  if (value is Map) {
+    final keys = value.keys.map((key) => key.toString()).toList()..sort();
+    return '{${keys.map((key) => '${jsonEncode(key)}:${_stableJson(value[key])}').join(',')}}';
+  }
+  if (value is List) return '[${value.map(_stableJson).join(',')}]';
+  return jsonEncode(value);
+}
+
+Map<String, dynamic> _featureRestorePayload(
+  String feature,
+  ({bool enabled, Map<String, dynamic>? settings})? prior,
+) => OperationPayloads.workspaceFeatureSet(
+  feature: feature,
+  enabled: prior?.enabled ?? true,
+  settings: prior?.settings,
 );
 
 Map<String, dynamic> _schemaCreateRestore(PropertySchemaRow prior) =>
@@ -87,10 +108,13 @@ Future<UndoEntry?> invertEnvelope(
 ) async {
   final payload = envelope.payload;
   final objectId =
-      (payload['objectId'] ?? payload['classId'] ?? payload['propertySchemaId'])
-          as String?;
-  if (objectId == null) return null;
-  final node = await cache.getByUuid(objectId);
+      ((payload['objectId'] ?? payload['classId'] ?? payload['propertySchemaId'])
+              as String?) ??
+      '';
+  if (objectId.isEmpty && envelope.opType != 'workspace.feature.set') {
+    return null;
+  }
+  final node = objectId.isEmpty ? null : await cache.getByUuid(objectId);
   final redo = _spec(envelope.opType, payload, envelope.affectedNodeIds);
   final now = DateTime.now();
 
@@ -235,6 +259,119 @@ Future<UndoEntry?> invertEnvelope(
                 ? siblings[index + 1].uuid
                 : null,
           ),
+        ),
+      ]);
+
+    case 'class.create':
+      final classId = payload['classId'] as String;
+      if (node != null || isLockedSystemClassId(classId)) return null;
+      final feature = featureForManagedClass(classId);
+      if (feature != null) {
+        final prior = await cache.workspaceFeatureRow(
+          envelope.workspaceId,
+          feature,
+        );
+        return entry(
+          'create class',
+          [
+            _spec(
+              'workspace.feature.set',
+              _featureRestorePayload(feature, prior),
+              const <String>[],
+            ),
+          ],
+          redoSpecs: [
+            _spec(
+              'object.update',
+              OperationPayloads.objectUpdate(objectId: classId, active: true),
+              [classId],
+            ),
+          ],
+        );
+      }
+      if (systemClassNameForId(classId) != null) {
+        return entry(
+          'create class',
+          [
+            _spec(
+              'object.update',
+              OperationPayloads.objectUpdate(objectId: classId, active: false),
+              [classId],
+            ),
+          ],
+          redoSpecs: [
+            _spec(
+              'object.update',
+              OperationPayloads.objectUpdate(objectId: classId, active: true),
+              [classId],
+            ),
+          ],
+        );
+      }
+      return entry(
+        'create class',
+        [
+          _spec(
+            'object.delete',
+            OperationPayloads.objectDelete(objectId: classId, permanent: false),
+            [classId],
+          ),
+        ],
+        redoSpecs: [
+          _spec(
+            'object.restore',
+            OperationPayloads.objectRestore(objectId: classId),
+            [classId],
+          ),
+        ],
+      );
+
+    case 'class.update':
+      final classId = payload['classId'] as String;
+      if (node == null) return null;
+      final restore = <String, dynamic>{'classId': classId};
+      if (payload.containsKey('name') || payload.containsKey('contentAst')) {
+        restore['contentAst'] = contentTokensFromSource(node.name);
+      }
+      if (payload.containsKey('icon')) {
+        if (node.icon == null) return null;
+        restore['icon'] = node.icon;
+      }
+      if (payload.containsKey('color')) restore['color'] = node.color;
+      if (payload.containsKey('description')) {
+        final description = await cache.classDescription(classId);
+        if (description == null) return null;
+        restore['description'] = description;
+      }
+      if (payload.containsKey('parentlessRole')) {
+        restore['parentlessRole'] = await cache.classParentlessRole(classId);
+      }
+      if (payload.containsKey('displayTemplate')) {
+        restore['displayTemplate'] = await cache.classDisplayTemplate(classId);
+      }
+      if (restore.length == 1) return null;
+      OperationPayloads.validatePayload('class.update', restore);
+      return entry('update class', [
+        _spec('class.update', restore, [classId]),
+      ]);
+
+    case 'workspace.feature.set':
+      final feature = payload['feature'] as String;
+      final enabled = payload['enabled'];
+      if (enabled is! bool) return null;
+      final prior = await cache.workspaceFeatureRow(
+        envelope.workspaceId,
+        feature,
+      );
+      if ((prior?.enabled ?? true) == enabled &&
+          _stableJson(prior?.settings) == _stableJson(payload['settings'])) {
+        return null;
+      }
+      return entry('toggle feature', [
+        _spec(
+          'workspace.feature.set',
+          _featureRestorePayload(feature, prior),
+          const <String>[],
         ),
       ]);
 

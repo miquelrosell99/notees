@@ -15,6 +15,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 const _a = '0192a000-0000-7000-8000-0000000000a1';
 const _b = '0192a000-0000-7000-8000-0000000000a2';
 const _child = '0192a000-0000-7000-8000-0000000000a3';
+const _workspace = '10000000-0000-4000-8000-000000000001';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -37,7 +38,7 @@ void main() {
       clientId: '40000000-0000-4000-8000-000000000001',
       serverless: true,
     );
-    await sync.setWorkspaceId('10000000-0000-4000-8000-000000000001');
+    await sync.setWorkspaceId(_workspace);
     repository = NodeRepository(dio: Dio(), syncService: sync);
   });
 
@@ -372,6 +373,275 @@ void main() {
     );
   });
 
+  test('class creation restores each routed class kind', () async {
+    Future<void> createClass(String id, String name) => sync.emitLocal(
+      opType: 'class.create',
+      payload: OperationPayloads.classCreate(classId: id, name: name),
+      affectedNodeIds: [id],
+    );
+
+    await createClass(_a, 'User class');
+    expect(sync.undoJournal.undoLabel, 'Undo create class');
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect((await sync.cache.getByUuid(_a))!.isArchived, isTrue);
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect((await sync.cache.getByUuid(_a))!.isArchived, isFalse);
+
+    sync.undoJournal.clear();
+    await createClass(_a, 'User class');
+    expect(sync.undoJournal.canUndo, isFalse);
+
+    sync.undoJournal.clear();
+    await createClass(SystemClassUuids.quote, 'Quote');
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(
+      (await sync.cache.getByUuid(SystemClassUuids.quote))!.isArchived,
+      isTrue,
+    );
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(
+      (await sync.cache.getByUuid(SystemClassUuids.quote))!.isArchived,
+      isFalse,
+    );
+
+    sync.undoJournal.clear();
+    await createClass(SystemClassUuids.day, 'Day');
+    expect(sync.undoJournal.canUndo, isFalse);
+
+    await sync.emitLocal(
+      opType: 'workspace.feature.set',
+      payload: OperationPayloads.workspaceFeatureSet(
+        feature: 'tasks',
+        enabled: false,
+      ),
+      affectedNodeIds: const [],
+    );
+    sync.undoJournal.clear();
+    await createClass(SystemClassUuids.task, 'Task');
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(
+      (await sync.cache.workspaceFeatureRow(_workspace, 'tasks'))!.enabled,
+      isFalse,
+    );
+    expect(
+      (await sync.cache.getByUuid(SystemClassUuids.task))!.isArchived,
+      isTrue,
+    );
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(
+      (await sync.cache.getByUuid(SystemClassUuids.task))!.isArchived,
+      isFalse,
+    );
+  });
+
+  test('class updates restore all fields and nullable clears', () async {
+    await sync.emitLocal(
+      opType: 'class.create',
+      payload: OperationPayloads.classCreate(
+        classId: _a,
+        name: 'Original class',
+        icon: 'book',
+        color: '#5B7D5B',
+        description: 'Original description',
+        parentlessRole: 'block',
+        displayTemplate: '@{{citekey}}',
+      ),
+      affectedNodeIds: [_a],
+    );
+    await sync.emitLocal(
+      opType: 'class.update',
+      payload: OperationPayloads.classUpdate(
+        classId: _a,
+        description: 'Original description',
+      ),
+      affectedNodeIds: [_a],
+    );
+    sync.undoJournal.clear();
+
+    Future<Map<String, dynamic>> state() async {
+      final node = (await sync.cache.getByUuid(_a))!;
+      return {
+        'name': astToPlainText(node.name),
+        'icon': node.icon,
+        'color': node.color,
+        'description': await sync.cache.classDescription(_a),
+        'parentlessRole': await sync.cache.classParentlessRole(_a),
+        'displayTemplate': await sync.cache.classDisplayTemplate(_a),
+      };
+    }
+
+    final original = {
+      'name': 'Original class',
+      'icon': 'book',
+      'color': '#5B7D5B',
+      'description': 'Original description',
+      'parentlessRole': 'block',
+      'displayTemplate': '@{{citekey}}',
+    };
+    final updated = {
+      'name': 'Renamed class',
+      'icon': 'star',
+      'color': '#000000',
+      'description': 'Updated description',
+      'parentlessRole': 'page',
+      'displayTemplate': '@{{title}}',
+    };
+    expect(await state(), original);
+    await sync.emitLocal(
+      opType: 'class.update',
+      payload: OperationPayloads.classUpdate(
+        classId: _a,
+        name: 'Renamed class',
+        icon: 'star',
+        color: '#000000',
+        description: 'Updated description',
+        parentlessRole: 'page',
+        displayTemplate: '@{{title}}',
+      ),
+      affectedNodeIds: [_a],
+    );
+    expect(sync.undoJournal.undoLabel, 'Undo update class');
+    expect(await state(), updated);
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(await state(), original);
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(await state(), updated);
+
+    await sync.emitLocal(
+      opType: 'class.update',
+      payload: {
+        'classId': _a,
+        'color': null,
+        'parentlessRole': null,
+        'displayTemplate': null,
+      },
+      affectedNodeIds: [_a],
+    );
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(await state(), updated);
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(await state(), {
+      ...updated,
+      'color': null,
+      'parentlessRole': null,
+      'displayTemplate': null,
+    });
+
+    await sync.emitLocal(
+      opType: 'class.create',
+      payload: OperationPayloads.classCreate(classId: _b, name: 'No icon'),
+      affectedNodeIds: [_b],
+    );
+    sync.undoJournal.clear();
+    await sync.emitLocal(
+      opType: 'class.update',
+      payload: OperationPayloads.classUpdate(classId: _b, icon: 'star'),
+      affectedNodeIds: [_b],
+    );
+    expect(sync.undoJournal.canUndo, isFalse);
+  });
+
+  test('feature toggles restore settings and exclude redundant writes', () async {
+    final firstSettings = {
+      'citekeyAuthority': 'derived',
+      'nested': {'b': 2, 'a': 1},
+    };
+    await sync.emitLocal(
+      opType: 'workspace.feature.set',
+      payload: OperationPayloads.workspaceFeatureSet(
+        feature: 'sources',
+        enabled: false,
+        settings: firstSettings,
+      ),
+      affectedNodeIds: const [],
+    );
+    expect(sync.undoJournal.undoLabel, 'Undo toggle feature');
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(
+      (await sync.cache.workspaceFeatureRow(_workspace, 'sources'))!.enabled,
+      isTrue,
+    );
+    expect(
+      (await sync.cache.workspaceFeatureRow(_workspace, 'sources'))!.settings,
+      isNull,
+    );
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(
+      (await sync.cache.workspaceFeatureRow(_workspace, 'sources'))!.settings,
+      firstSettings,
+    );
+
+    final secondSettings = {
+      'z': 1,
+      'a': {'b': 2, 'a': 1},
+    };
+    await sync.emitLocal(
+      opType: 'workspace.feature.set',
+      payload: OperationPayloads.workspaceFeatureSet(
+        feature: 'sources',
+        enabled: true,
+        settings: secondSettings,
+      ),
+      affectedNodeIds: const [],
+    );
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(
+      (await sync.cache.workspaceFeatureRow(_workspace, 'sources'))!.enabled,
+      isFalse,
+    );
+    expect(
+      (await sync.cache.workspaceFeatureRow(_workspace, 'sources'))!.settings,
+      firstSettings,
+    );
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(
+      (await sync.cache.workspaceFeatureRow(_workspace, 'sources'))!.settings,
+      secondSettings,
+    );
+
+    sync.undoJournal.clear();
+    await sync.emitLocal(
+      opType: 'workspace.feature.set',
+      payload: OperationPayloads.workspaceFeatureSet(
+        feature: 'sources',
+        enabled: true,
+        settings: {
+          'a': {'a': 1, 'b': 2},
+          'z': 1,
+        },
+      ),
+      affectedNodeIds: const [],
+    );
+    expect(sync.undoJournal.canUndo, isFalse);
+
+    await sync.emitLocal(
+      opType: 'workspace.feature.set',
+      payload: OperationPayloads.workspaceFeatureSet(
+        feature: 'sources',
+        enabled: false,
+      ),
+      affectedNodeIds: const [],
+    );
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(
+      (await sync.cache.workspaceFeatureRow(_workspace, 'sources'))!.enabled,
+      isTrue,
+    );
+    expect(
+      (await sync.cache.workspaceFeatureRow(_workspace, 'sources'))!.settings,
+      secondSettings,
+    );
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(
+      (await sync.cache.workspaceFeatureRow(_workspace, 'sources'))!.enabled,
+      isFalse,
+    );
+    expect(
+      (await sync.cache.workspaceFeatureRow(_workspace, 'sources'))!.settings,
+      isNull,
+    );
+  });
+
   test('property schema create undo only removes fresh schemas', () async {
     final payload = OperationPayloads.propertySchemaCreate(
       propertySchemaId: _b,
@@ -412,6 +682,16 @@ void main() {
         affectedNodeIds: [_b],
       ),
     );
+    await tester.runAsync(
+      () => sync.emitLocal(
+        opType: 'workspace.feature.set',
+        payload: OperationPayloads.workspaceFeatureSet(
+          feature: 'sources',
+          enabled: false,
+        ),
+        affectedNodeIds: const [],
+      ),
+    );
     await tester.runAsync(() async {
       await tester.pumpWidget(
         MaterialApp(
@@ -432,6 +712,14 @@ void main() {
     );
     expect(tile.enabled, isTrue);
     expect(tile.onTap, isNull);
+    final featureTile = tester.widget<ListTile>(
+      find.ancestor(
+        of: find.text('Undo toggle feature'),
+        matching: find.byType(ListTile),
+      ),
+    );
+    expect(featureTile.enabled, isTrue);
+    expect(featureTile.onTap, isNull);
     expect(find.text('The affected node no longer exists'), findsNothing);
   });
 
