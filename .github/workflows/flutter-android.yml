@@ -214,6 +214,13 @@ jobs:
           esac
           cp "build/app/outputs/flutter-apk/$apk_file" dist/notees.apk
 
+      - name: Enable KVM for Android emulator
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build-mode == 'debug' }}
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
       - name: Run native Android audit
         if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build-mode == 'debug' }}
         uses: reactivecircus/android-emulator-runner@c9c93e6ba9c4194322e114c40970d5983d9a07cc # v2.38.0
@@ -222,6 +229,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          disable-linux-hw-accel: false
           script: clients/flutter/scripts/android_native_audit.sh
 
       - name: Upload native audit evidence

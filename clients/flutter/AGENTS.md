@@ -122,6 +122,10 @@ flutter test
 # Android/iOS device or emulator; on the headless tester the flow still runs)
 ./scripts/screenshots/run.sh
 
+# Run the native overlay/widget/share/accessibility audit on a GitHub-hosted
+# Android emulator (uses the workflow's current branch checkout)
+gh workflow run flutter-android.yml --ref <branch> -f git-ref=<branch> -f build-mode=debug
+
 # Build a debug APK for local install
 flutter build apk --debug
 ```

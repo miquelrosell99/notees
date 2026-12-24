@@ -64,6 +64,12 @@ flutter build apk --release
 
 The APK is written to `build/app/outputs/flutter-apk/app-release.apk`.
 
+Run the native Android audit on a GitHub-hosted emulator. It builds and tests the app, then verifies overlay capture, home-screen widgets, text and multi-image sharing, native outbound sharing, TalkBack, enlarged text, dark mode, and system Back. Screenshots and the verification report are uploaded as the `notees-native-audit-<run-id>` artifact.
+
+```bash
+gh workflow run flutter-android.yml --ref <branch> -f git-ref=<branch> -f build-mode=debug
+```
+
 ### Pub-cache patches
 
 A few published Flutter plugins still apply the legacy Kotlin Gradle Plugin
