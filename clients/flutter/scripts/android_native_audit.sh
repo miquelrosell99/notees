@@ -460,12 +460,16 @@ if 'Could not load asset' in Path(sys.argv[1]).read_text():
     raise SystemExit('Shared images still show the offline asset error')
 PY
 shot 07-multi-image-saved
-adb shell run-as "$PACKAGE" sh -c 'for file in app_flutter/asset_blobs/meta/*.json; do cat "$file"; printf "\\n"; done' > "$OUT_DIR/local-image-assets.jsonl"
-python3 - "$OUT_DIR/local-image-assets.jsonl" <<'PY'
+adb exec-out run-as "$PACKAGE" tar cf - app_flutter/asset_blobs/meta > "$OUT_DIR/local-image-assets.tar"
+python3 - "$OUT_DIR/local-image-assets.tar" <<'PY'
 import json
-from pathlib import Path
 import sys
-records = [json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines() if line.strip()]
+import tarfile
+records = []
+with tarfile.open(sys.argv[1]) as archive:
+    for member in archive.getmembers():
+        if member.isfile() and member.name.endswith('.json'):
+            records.append(json.load(archive.extractfile(member)))
 images = [record for record in records if record['mimeType'].startswith('image/')]
 if len(images) != 2 or len({record['nodeId'] for record in images}) != 2:
     raise SystemExit(f'Expected two distinct shared image assets, got {images!r}')
