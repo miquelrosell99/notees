@@ -93,6 +93,43 @@ void main() {
     },
   );
 
+  test('text merges restore the pre-merge AST through a fresh splice', () async {
+    await create(_a, 'Original');
+    sync.undoJournal.clear();
+
+    await sync.emitLocal(
+      opType: 'object.text.merge',
+      payload: {
+        'objectId': _a,
+        'lamport': 1,
+        'edits': const [
+          {
+            'type': 'insert',
+            'after': null,
+            'atoms': [
+              {'kind': 'text', 'char': 'X'},
+            ],
+          },
+        ],
+      },
+      affectedNodeIds: [_a],
+    );
+    expect(astToPlainText((await sync.cache.getByUuid(_a))!.name), 'XOriginal');
+    expect(sync.undoJournal.undoLabel, 'Undo edit text');
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(astToPlainText((await sync.cache.getByUuid(_a))!.name), 'Original');
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(astToPlainText((await sync.cache.getByUuid(_a))!.name), 'XOriginal');
+
+    await repository.updateNode(
+      _a,
+      name: AstBuilder.serialize(AstBuilder.parseInline('Updated')),
+    );
+    expect(sync.undoJournal.history, hasLength(1));
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(astToPlainText((await sync.cache.getByUuid(_a))!.name), 'Original');
+  });
+
   test(
     'fresh create and soft delete both round-trip without losing the node',
     () async {

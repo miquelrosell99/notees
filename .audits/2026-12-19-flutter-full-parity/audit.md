@@ -1670,3 +1670,22 @@ overlay/widget behavior still needs an Android device pass.
   Reviewed `captures/undo-metadata/02h5s-class-feature-undo-history.png` and
   `02h5t-class-feature-undo-history-desktop.png` show active collection and
   external-reference verbs without phone or desktop clipping.
+
+
+## RGA text-merge undo continuation
+
+- `object.text.merge` now inverts to an `object.update` carrying the captured
+  pre-merge AST. Replay computes a fresh author-observed RGA splice rather than
+  rolling back persisted CRDT history, and shares the ordinary text coalescing
+  key. This completes the web-backed operation-inverse family register.
+- The real-store regression proves pre-merge text restoration, merge replay,
+  and one-entry coalescing with a subsequent text update. Full analysis is
+  clean, all 2,054 Flutter tests pass, and gate self-tests plus docs checks
+  pass.
+- The real RGA walk finishes with `stepFailed=false`: the inserted code point
+  appears in the content AST, Undo restores the exact pre-merge text, and Redo
+  reapplies the merge through the toolbar. Assertions read the AST directly
+  because date-node display names are intentionally fixed. Reviewed
+  `captures/undo-rga/02h5s-class-feature-undo-history.png` and
+  `02h5t-class-feature-undo-history-desktop.png` show the live text-edit entry
+  without phone or desktop clipping.

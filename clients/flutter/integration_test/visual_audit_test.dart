@@ -6267,6 +6267,55 @@ Future<void> main() async {
           isNull,
         );
 
+        String plainTextOf(String source) => [
+          for (final token in jsonDecode(source) as List)
+            if (token is Map && token['type'] == 'text')
+              token['text'] as String,
+        ].join();
+        final preMergeText = plainTextOf(
+          (await auth.syncService!.cache.getByUuid(metadataNodeId))!.name,
+        );
+        await auth.syncService!.emitLocal(
+          opType: 'object.text.merge',
+          payload: {
+            'objectId': metadataNodeId,
+            'lamport': 1,
+            'edits': const [
+              {
+                'type': 'insert',
+                'after': null,
+                'atoms': [
+                  {'kind': 'text', 'char': 'X'},
+                ],
+              },
+            ],
+          },
+          affectedNodeIds: [metadataNodeId],
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(
+          plainTextOf(
+            (await auth.syncService!.cache.getByUuid(metadataNodeId))!.name,
+          ),
+          startsWith('X'),
+        );
+        await tester.tap(find.byTooltip('Undo edit text'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          plainTextOf(
+            (await auth.syncService!.cache.getByUuid(metadataNodeId))!.name,
+          ),
+          preMergeText,
+        );
+        await tester.tap(find.byTooltip('Redo edit text'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          plainTextOf(
+            (await auth.syncService!.cache.getByUuid(metadataNodeId))!.name,
+          ),
+          startsWith('X'),
+        );
+
         await tester.tap(find.byTooltip('More options'));
         await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.text('Undo history'));

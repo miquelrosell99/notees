@@ -16,6 +16,7 @@ All notable changes to this project are documented in this file. Add new entries
 
 
 
+- Flutter undo and redo now restore pre-merge text through freshly computed RGA splices and coalesce concurrent text-merge history with ordinary text edits.
 - Flutter undo and redo now restore collection membership and external-reference mappings, including prior carriers and redundant-write exclusion.
 - Flutter undo and redo now cover class creation and updates plus workspace feature toggles, with class-kind-aware restoration, complete class fields, and settings-preserving feature rows.
 - Flutter undo and redo now cover property schema creation, updates, and deletion, restoring every registry field with explicit clear semantics and journaling only fresh creates.

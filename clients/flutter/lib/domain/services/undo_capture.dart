@@ -225,6 +225,19 @@ Future<UndoEntry?> invertEnvelope(
         _spec('object.update', restore),
       ], coalesceKey: contentOnly ? 'text:$objectId' : null);
 
+    case 'object.text.merge':
+      if (node == null || node.isClass) return null;
+      return entry('edit text', [
+        _spec(
+          'object.update',
+          OperationPayloads.objectUpdate(
+            objectId: objectId,
+            contentAst: contentTokensFromSource(node.name),
+          ),
+          [objectId],
+        ),
+      ], coalesceKey: 'text:$objectId');
+
     case 'object.delete':
       if (payload['permanent'] == true ||
           node == null ||

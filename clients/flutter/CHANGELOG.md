@@ -8,6 +8,8 @@ lives in git history.
 
 ## 2026-12-23
 
+- **feat(editor): undo RGA text merges.** `object.text.merge` now restores the pre-merge AST through a freshly computed RGA splice, replays correctly, and coalesces with ordinary text updates. This completes the web-backed operation-inverse family register.
+
 - **feat(editor): undo collections and external references.** Collection add/remove now round-trips membership, and external-reference create/remap/delete restores the exact prior carrier. Redundant membership and mapping writes stay unjournaled.
 
 - **feat(editor): undo class and feature administration.** Fresh class creation restores through the correct user/system/family route, class updates restore all editable fields, and feature toggles restore the whole enabled/settings row while excluding redundant writes. Workspace-level history entries remain available without a node destination.
