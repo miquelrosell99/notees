@@ -310,6 +310,7 @@ done
 assert_node 'Native overlay capture'
 shot 04-overlay-capture
 tap_if_node 'Save' || tap_if_node 'Done' || true
+wait_node 'Back'
 tap_node 'Back'
 tap_node 'Home'
 tap_node 'Inbox'
@@ -408,6 +409,7 @@ shot 06-text-share
 if ! tap_if_node 'Save'; then
   tap_if_node 'Done' || true
 fi
+wait_node 'Back'
 tap_node 'Back'
 tap_node 'Home'
 tap_node 'Inbox'
@@ -427,6 +429,7 @@ adb shell am start -a com.notees.notees.action.AUDIT_SEND_MULTIPLE -t 'image/*' 
 sleep 4
 shot 07-multi-image-share
 tap_node 'Save to Inbox'
+wait_node 'Back'
 tap_node 'Back'
 tap_node 'Home'
 tap_node 'Inbox'
