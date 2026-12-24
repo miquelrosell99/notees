@@ -96,6 +96,12 @@ lines = open(sys.argv[1]).read().splitlines()
 for index, line in enumerate(lines):
     if 'u0 com.notees.notees}' not in line:
         continue
+    for candidate in lines[index + 1:index + 22]:
+        frame = re.search(r'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]', candidate)
+        if frame:
+            left, top, right, bottom = map(int, frame.groups())
+            print((left + right) // 2, (top + bottom) // 2)
+            raise SystemExit(0)
     for candidate in lines[index + 1:index + 8]:
         match = re.search(r'mAttrs=\{\((\d+),(\d+)\)\((\d+)x(\d+)\)', candidate)
         if match:
