@@ -118,6 +118,11 @@ class LocalAssetStore {
     await file.writeAsString(jsonEncode(info.toJson()), flush: true);
   }
 
+  Future<void> deleteMetadata(String nodeId) async {
+    final file = File(p.join((await _metaDir()).path, '$nodeId.json'));
+    if (file.existsSync()) await file.delete();
+  }
+
   /// Metadata for the asset node [nodeId], or null when it was not captured
   /// locally (e.g. a server-uploaded asset).
   Future<LocalAssetInfo?> readMetadata(String nodeId) async {
@@ -178,6 +183,8 @@ class LocalAssetService {
       originalName: originalName,
     );
 
+    final previousMetadata = await store.readMetadata(nodeId);
+    await store.saveMetadata(info);
     try {
       if (existingNodeUuid != null) {
         // The registry has no class.assign op: a re-issued object.create with the
@@ -218,10 +225,14 @@ class LocalAssetService {
         ),
         affectedNodeIds: [nodeId],
       );
-      await store.saveMetadata(info);
     } catch (_) {
       // Roll back the blob so no orphan bytes are left behind, mirroring the
       // server's `delete_asset` on failure and the web client's rollback.
+      if (previousMetadata == null) {
+        await store.deleteMetadata(nodeId);
+      } else {
+        await store.saveMetadata(previousMetadata);
+      }
       await store.deleteBlob(assetHash);
       rethrow;
     }

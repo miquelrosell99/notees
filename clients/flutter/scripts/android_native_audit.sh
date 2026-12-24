@@ -450,9 +450,27 @@ shot 07-multi-image-share
 tap_node 'Save to Inbox'
 wait_node 'Home'
 tap_node 'Inbox'
-assert_node 'share-one.png'
-assert_node 'share-two.png'
+assert_node 'Photo note'
+dump
+python3 - "$OUT_DIR/window.xml" <<'PY'
+from pathlib import Path
+import sys
+if 'Could not load asset' in Path(sys.argv[1]).read_text():
+    raise SystemExit('Shared images still show the offline asset error')
+PY
 shot 07-multi-image-saved
+adb shell run-as "$PACKAGE" sh -c 'for file in app_flutter/asset_blobs/meta/*.json; do cat "$file"; printf "\\n"; done' > "$OUT_DIR/local-image-assets.jsonl"
+python3 - "$OUT_DIR/local-image-assets.jsonl" <<'PY'
+import json
+from pathlib import Path
+import sys
+records = [json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines() if line.strip()]
+images = [record for record in records if record['mimeType'].startswith('image/')]
+if len(images) != 2 or len({record['nodeId'] for record in images}) != 2:
+    raise SystemExit(f'Expected two distinct shared image assets, got {images!r}')
+print('Saved shared assets:', ', '.join(record['originalName'] for record in images))
+PY
+log 'PASS: two distinct shared image assets render without offline errors'
 
 log 'Opening the native Android share sheet from an editor export'
 tap_node 'Native text share'

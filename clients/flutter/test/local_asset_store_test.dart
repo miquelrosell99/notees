@@ -233,6 +233,32 @@ void main() {
       expect(node!.isAsset, isTrue);
     });
 
+    test('metadata is readable before the asset node appears', () async {
+      await syncService.enqueue(
+        type: 'create',
+        nodeUuid: '60000000-0000-4000-8000-000000000002',
+        contentAst: AstBuilder.parseInline('Folder'),
+        isPage: true,
+      );
+      await syncService.flush();
+      final orderedStore = _OrderCheckingLocalAssetStore(
+        syncService,
+        baseDirectory: tempDir,
+      );
+      final file = await writeTempFile('photo.png', [1, 2, 3, 4]);
+
+      final info = await LocalAssetService(
+        syncService,
+        store: orderedStore,
+      ).upload(
+        file,
+        parentUuid: '60000000-0000-4000-8000-000000000002',
+      );
+
+      expect(orderedStore.nodeWasAbsentWhenMetadataSaved, isTrue);
+      expect(await orderedStore.readMetadata(info.nodeId), isNotNull);
+    });
+
     test('rolls back the blob when op emission fails', () async {
       // A service without a workspace id: emitLocal throws before writing.
       final orphanDb = await databaseFactoryFfi.openDatabase(
@@ -263,4 +289,21 @@ void main() {
       await orphanDatabase.close();
     });
   });
+}
+
+class _OrderCheckingLocalAssetStore extends LocalAssetStore {
+  _OrderCheckingLocalAssetStore(
+    this.syncService, {
+    required Directory baseDirectory,
+  }) : super(baseDirectory: baseDirectory);
+
+  final SyncV2Service syncService;
+  bool? nodeWasAbsentWhenMetadataSaved;
+
+  @override
+  Future<void> saveMetadata(LocalAssetInfo info) async {
+    nodeWasAbsentWhenMetadataSaved =
+        await syncService.cache.getByUuid(info.nodeId) == null;
+    return super.saveMetadata(info);
+  }
 }
