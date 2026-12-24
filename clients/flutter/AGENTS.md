@@ -123,7 +123,9 @@ flutter test
 ./scripts/screenshots/run.sh
 
 # Run the native overlay/widget/share/accessibility audit on a GitHub-hosted
-# Android emulator (uses the workflow's current branch checkout)
+# Android emulator (uses the workflow's current branch checkout). Add
+# -f verify-flutter=false only to repeat the native phase after its full gate
+# has already passed on the same app code.
 gh workflow run flutter-android.yml --ref <branch> -f git-ref=<branch> -f build-mode=debug
 
 # Build a debug APK for local install

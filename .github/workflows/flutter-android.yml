@@ -39,6 +39,10 @@ on:
         description: 'Sign the APK with the uploaded keystore (release only)'
         type: boolean
         default: false
+      verify-flutter:
+        description: 'Run Flutter analysis and tests before building'
+        type: boolean
+        default: true
   workflow_call:
     inputs:
       build-mode:
@@ -187,9 +191,11 @@ jobs:
         run: python3 scripts/patch_mdi_icons.py
 
       - name: Static analysis
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.verify-flutter != 'false' }}
         run: flutter analyze
 
       - name: Run tests
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.verify-flutter != 'false' }}
         run: flutter test
 
       - name: Build APK
