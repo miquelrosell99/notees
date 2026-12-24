@@ -321,7 +321,7 @@ add_widget() {
     return 1
   fi
   read -r x y <<< "$center"
-  adb shell input drag and drop "$x" $((y - 200)) "$x" 1900 1500
+  adb shell input draganddrop "$x" $((y - 200)) "$x" 1900 1500
   sleep 2
   if ! dump; then
     return 1
