@@ -237,8 +237,10 @@ if ! tap_if_node 'Enable'; then
 fi
 adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
 sleep 2
-assert_node 'Capture a quick note' content-desc
 shot 03-bubble-home
+adb shell dumpsys activity services "$PACKAGE" > "$OUT_DIR/native-services.txt"
+adb shell dumpsys window windows > "$OUT_DIR/native-windows.txt"
+assert_node 'Capture a quick note' content-desc
 
 log 'Dragging and opening the overlay capture bubble'
 dump
