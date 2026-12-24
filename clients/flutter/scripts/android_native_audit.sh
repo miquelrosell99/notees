@@ -292,14 +292,13 @@ tap_node 'Inbox'
 assert_node 'Native overlay capture'
 shot 04-overlay-capture-saved
 
-log 'Binding and refreshing all home-screen widgets'
-for provider in TaskWidgetProvider FavoritesWidgetProvider PageWidgetProvider CaptureWidgetProvider; do
-  adb shell appwidget bind "$PACKAGE" "$PACKAGE.$provider" || true
-  adb shell am broadcast -a android.appwidget.action.APPWIDGET_UPDATE -n "$PACKAGE/.$provider"
-done
+log 'Opening the Android home-screen widget picker'
 adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
 sleep 3
-shot 05-widgets
+adb shell input swipe 500 1100 500 1100 700
+sleep 1
+tap_node 'Widgets'
+shot 05-widget-picker
 
 log 'Receiving a plain-text Android share'
 adb shell am start -a android.intent.action.SEND -t text/plain \
