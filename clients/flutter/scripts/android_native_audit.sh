@@ -88,6 +88,23 @@ for node in root.iter('node'):
 PY
 }
 
+overlay_center() {
+  python3 - "$OUT_DIR/native-windows.txt" <<'PY'
+import re
+import sys
+lines = open(sys.argv[1]).read().splitlines()
+for index, line in enumerate(lines):
+    if 'u0 com.notees.notees}' not in line:
+        continue
+    for candidate in lines[index + 1:index + 8]:
+        match = re.search(r'mAttrs=\{\((\d+),(\d+)\)\((\d+)x(\d+)\)', candidate)
+        if match:
+            left, top, width, height = map(int, match.groups())
+            print(left + width // 2, top + height // 2)
+            raise SystemExit(0)
+PY
+}
+
 switch_center() {
   local needle=$1
   python3 - "$OUT_DIR/window.xml" "$needle" <<'PY'
@@ -240,15 +257,25 @@ sleep 2
 shot 03-bubble-home
 adb shell dumpsys activity services "$PACKAGE" > "$OUT_DIR/native-services.txt"
 adb shell dumpsys window windows > "$OUT_DIR/native-windows.txt"
-assert_node 'Capture a quick note' content-desc
+center=$(overlay_center)
+if [[ -z "$center" ]]; then
+  echo 'Missing Notees overlay window' >&2
+  exit 1
+fi
+log "PASS: native overlay window at $center"
 
 log 'Dragging and opening the overlay capture bubble'
-dump
-center=$(node_center 'Capture a quick note' content-desc)
 read -r x y <<< "$center"
 adb shell input swipe "$x" "$y" $((x + 350)) $((y + 450)) 350
 sleep 1
-tap_node 'Capture a quick note' content-desc
+adb shell dumpsys window windows > "$OUT_DIR/native-windows.txt"
+center=$(overlay_center)
+if [[ -z "$center" ]]; then
+  echo 'Missing Notees overlay window after drag' >&2
+  exit 1
+fi
+adb shell input tap $center
+log "TAP: native overlay at $center"
 sleep 2
 adb shell input text 'Native overlay capture'
 tap_if_node 'Save' || tap_if_node 'Done' || true
