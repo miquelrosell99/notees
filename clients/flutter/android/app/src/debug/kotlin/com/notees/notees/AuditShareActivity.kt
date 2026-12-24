@@ -16,6 +16,10 @@ class AuditShareActivity : Activity() {
                 Intent(Intent.ACTION_SEND_MULTIPLE).apply {
                     type = "image/*"
                     putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                    clipData = android.content.ClipData.newRawUri("", uris.first()).apply {
+                        uris.drop(1).forEach { addItem(android.content.ClipData.Item(it)) }
+                    }
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     component = ComponentName(this@AuditShareActivity, MainActivity::class.java)
                 },
             )
