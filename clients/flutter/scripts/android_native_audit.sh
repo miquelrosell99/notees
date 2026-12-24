@@ -45,7 +45,7 @@ dump() {
 import sys
 import xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
-titles = {"Pixel Launcher isn't responding", "System UI isn't responding"}
+titles = {"Pixel Launcher isn't responding", "System UI isn't responding", "Notees isn't responding"}
 if not any(node.attrib.get('text') in titles for node in root.iter('node')):
     raise SystemExit(0)
 for node in root.iter('node'):
@@ -57,7 +57,7 @@ PY
 )
   if [[ -n "$anr_center" ]]; then
     adb shell input tap $anr_center
-    log 'SYSTEM: dismissed launcher/System UI ANR'
+    log 'SYSTEM: dismissed transient Android ANR'
     sleep 1
     return 1
   fi
