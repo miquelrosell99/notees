@@ -284,9 +284,13 @@ adb shell input tap $center
 log "TAP: native overlay at $center"
 sleep 2
 adb shell input text 'Native overlay capture'
-tap_if_node 'Save' || tap_if_node 'Done' || true
 shot 04-overlay-capture
+tap_if_node 'Save' || tap_if_node 'Done' || true
+tap_node 'Back'
+tap_node 'Home'
+tap_node 'Inbox'
 assert_node 'Native overlay capture'
+shot 04-overlay-capture-saved
 
 log 'Binding and refreshing all home-screen widgets'
 for provider in TaskWidgetProvider FavoritesWidgetProvider PageWidgetProvider CaptureWidgetProvider; do
