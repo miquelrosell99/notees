@@ -88,6 +88,26 @@ for node in root.iter('node'):
 PY
 }
 
+widget_preview_center() {
+  local needle=$1
+  python3 - "$OUT_DIR/window.xml" "$needle" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+path, needle = sys.argv[1:]
+root = ET.parse(path).getroot()
+for node in root.iter('node'):
+    if not node.attrib.get('resource-id', '').endswith('widget_preview_container'):
+        continue
+    labels = [value for child in node.iter('node')
+              for value in (child.attrib.get('text', ''), child.attrib.get('content-desc', ''))]
+    if needle not in labels:
+        continue
+    left, top, right, bottom = map(int, node.attrib['bounds'][1:-1].replace('][', ',').split(','))
+    print((left + right) // 2, (top + bottom) // 2)
+    break
+PY
+}
+
 overlay_center() {
   python3 - "$OUT_DIR/native-windows.txt" <<'PY'
 import re
@@ -319,9 +339,9 @@ add_widget() {
   local name=$2
   dump
   local center
-  center=$(node_center "$needle")
+  center=$(widget_preview_center "$needle")
   if [[ -z "$center" ]]; then
-    echo "Missing widget provider: $needle" >&2
+    echo "Missing widget provider preview: $needle" >&2
     return 1
   fi
   read -r x y <<< "$center"
