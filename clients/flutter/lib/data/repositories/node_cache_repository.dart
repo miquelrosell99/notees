@@ -3274,6 +3274,21 @@ class NodeCacheRepository {
     );
   }
 
+  Future<bool> collectionMembership(
+    String collectionId,
+    String objectId,
+  ) async {
+    final db = await _database.executor;
+    final rows = await db.query(
+      'collection_member',
+      columns: ['present'],
+      where: 'collection_id = ? AND object_id = ?',
+      whereArgs: [collectionId, objectId],
+      limit: 1,
+    );
+    return rows.isNotEmpty && (rows.first['present'] as num? ?? 0) == 1;
+  }
+
   Future<void> upsertCollectionMember(
     String collectionId,
     String objectId,

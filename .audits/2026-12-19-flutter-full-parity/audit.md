@@ -1653,3 +1653,20 @@ overlay/widget behavior still needs an Android device pass.
   remain in history. Reviewed `captures/undo-class-feature/02h5s-class-feature-undo-history.png`
   and `02h5t-class-feature-undo-history-desktop.png` show active class and
   feature verbs without phone or desktop clipping.
+
+
+## Collection and external-reference undo continuation
+
+- `collection.member.add` and `remove` now complement only real membership
+  changes. `external_ref.set` deletes a first mapping or restores the previous
+  carrier on a remap, and `external_ref.delete` restores the captured mapping.
+  Redundant membership and mapping writes stay unjournaled.
+- Two real-store regressions cover add/remove, create/remap/delete, undo/redo,
+  and every redundant-write exclusion. Full analysis is clean, all 2,053
+  Flutter tests pass, and gate self-tests plus docs checks pass.
+- The real sync-service walk finishes with `stepFailed=false`: collection
+  add/remove and external-reference create/remap/delete all reverse and replay
+  through toolbar controls, leaving the collection unjoined and mapping deleted.
+  Reviewed `captures/undo-metadata/02h5s-class-feature-undo-history.png` and
+  `02h5t-class-feature-undo-history-desktop.png` show active collection and
+  external-reference verbs without phone or desktop clipping.

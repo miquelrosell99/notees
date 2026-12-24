@@ -8,6 +8,8 @@ lives in git history.
 
 ## 2026-12-23
 
+- **feat(editor): undo collections and external references.** Collection add/remove now round-trips membership, and external-reference create/remap/delete restores the exact prior carrier. Redundant membership and mapping writes stay unjournaled.
+
 - **feat(editor): undo class and feature administration.** Fresh class creation restores through the correct user/system/family route, class updates restore all editable fields, and feature toggles restore the whole enabled/settings row while excluding redundant writes. Workspace-level history entries remain available without a node destination.
 
 - **feat(editor): undo property schema lifecycle.** Create, update, and delete now round-trip every registry field, including options, scopes, target filters, defaults, validation rules, number formats, and explicit null clears. Only fresh creates invert to deletion; re-declared schemas stay unjournaled.

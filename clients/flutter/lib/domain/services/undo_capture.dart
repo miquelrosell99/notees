@@ -111,7 +111,12 @@ Future<UndoEntry?> invertEnvelope(
       ((payload['objectId'] ?? payload['classId'] ?? payload['propertySchemaId'])
               as String?) ??
       '';
-  if (objectId.isEmpty && envelope.opType != 'workspace.feature.set') {
+  if (objectId.isEmpty &&
+      !const {
+        'workspace.feature.set',
+        'external_ref.set',
+        'external_ref.delete',
+      }.contains(envelope.opType)) {
     return null;
   }
   final node = objectId.isEmpty ? null : await cache.getByUuid(objectId);
@@ -353,6 +358,68 @@ Future<UndoEntry?> invertEnvelope(
       OperationPayloads.validatePayload('class.update', restore);
       return entry('update class', [
         _spec('class.update', restore, [classId]),
+      ]);
+
+    case 'collection.member.add':
+      final collectionId = payload['collectionId'] as String;
+      if (await cache.collectionMembership(collectionId, objectId)) return null;
+      return entry('add to collection', [
+        _spec(
+          'collection.member.remove',
+          OperationPayloads.collectionMemberRemove(
+            collectionId: collectionId,
+            objectId: objectId,
+          ),
+          [collectionId, objectId],
+        ),
+      ]);
+
+    case 'collection.member.remove':
+      final collectionId = payload['collectionId'] as String;
+      if (!await cache.collectionMembership(collectionId, objectId)) return null;
+      return entry('remove from collection', [
+        _spec(
+          'collection.member.add',
+          OperationPayloads.collectionMemberAdd(
+            collectionId: collectionId,
+            objectId: objectId,
+          ),
+          [collectionId, objectId],
+        ),
+      ]);
+
+    case 'external_ref.set':
+      final ref = payload['ref'] as String;
+      final nodeId = payload['nodeId'] as String;
+      final prior = await cache.resolveExternalRef(envelope.workspaceId, ref);
+      if (prior == nodeId) return null;
+      if (prior != null) {
+        return entry('set external ref', [
+          _spec(
+            'external_ref.set',
+            OperationPayloads.externalRefSet(ref: ref, nodeId: prior),
+            [prior, nodeId],
+          ),
+        ]);
+      }
+      return entry('set external ref', [
+        _spec(
+          'external_ref.delete',
+          OperationPayloads.externalRefDelete(ref: ref),
+          [nodeId],
+        ),
+      ]);
+
+    case 'external_ref.delete':
+      final ref = payload['ref'] as String;
+      final prior = await cache.resolveExternalRef(envelope.workspaceId, ref);
+      if (prior == null) return null;
+      return entry('delete external ref', [
+        _spec(
+          'external_ref.set',
+          OperationPayloads.externalRefSet(ref: ref, nodeId: prior),
+          [prior],
+        ),
       ]);
 
     case 'workspace.feature.set':

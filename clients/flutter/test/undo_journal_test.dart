@@ -373,6 +373,99 @@ void main() {
     );
   });
 
+  test('collection membership restores both directions and skips redundant writes', () async {
+    await create(_a, 'Collection');
+    await create(_child, 'Member');
+    sync.undoJournal.clear();
+
+    Future<void> add() => sync.emitLocal(
+      opType: 'collection.member.add',
+      payload: OperationPayloads.collectionMemberAdd(
+        collectionId: _a,
+        objectId: _child,
+      ),
+      affectedNodeIds: [_a, _child],
+    );
+    Future<void> remove() => sync.emitLocal(
+      opType: 'collection.member.remove',
+      payload: OperationPayloads.collectionMemberRemove(
+        collectionId: _a,
+        objectId: _child,
+      ),
+      affectedNodeIds: [_a, _child],
+    );
+
+    await add();
+    expect(sync.undoJournal.undoLabel, 'Undo add to collection');
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(await sync.cache.collectionMembership(_a, _child), isFalse);
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(await sync.cache.collectionMembership(_a, _child), isTrue);
+
+    sync.undoJournal.clear();
+    await add();
+    expect(sync.undoJournal.canUndo, isFalse);
+
+    await remove();
+    expect(sync.undoJournal.undoLabel, 'Undo remove from collection');
+    expect(await sync.cache.collectionMembership(_a, _child), isFalse);
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(await sync.cache.collectionMembership(_a, _child), isTrue);
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(await sync.cache.collectionMembership(_a, _child), isFalse);
+
+    sync.undoJournal.clear();
+    await remove();
+    expect(sync.undoJournal.canUndo, isFalse);
+  });
+
+  test('external references restore their prior carrier and skip redundant writes', () async {
+    await create(_a, 'First carrier');
+    await create(_b, 'Second carrier');
+    const ref = 'audit:item:1';
+    sync.undoJournal.clear();
+
+    Future<void> set(String nodeId) => sync.emitLocal(
+      opType: 'external_ref.set',
+      payload: OperationPayloads.externalRefSet(ref: ref, nodeId: nodeId),
+      affectedNodeIds: [nodeId],
+    );
+    Future<void> delete() => sync.emitLocal(
+      opType: 'external_ref.delete',
+      payload: OperationPayloads.externalRefDelete(ref: ref),
+      affectedNodeIds: const [],
+    );
+
+    await set(_a);
+    expect(sync.undoJournal.undoLabel, 'Undo set external ref');
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(await sync.cache.resolveExternalRef(_workspace, ref), isNull);
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(await sync.cache.resolveExternalRef(_workspace, ref), _a);
+
+    await set(_b);
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(await sync.cache.resolveExternalRef(_workspace, ref), _a);
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(await sync.cache.resolveExternalRef(_workspace, ref), _b);
+
+    sync.undoJournal.clear();
+    await set(_b);
+    expect(sync.undoJournal.canUndo, isFalse);
+
+    await delete();
+    expect(sync.undoJournal.undoLabel, 'Undo delete external ref');
+    expect(await sync.cache.resolveExternalRef(_workspace, ref), isNull);
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect(await sync.cache.resolveExternalRef(_workspace, ref), _b);
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect(await sync.cache.resolveExternalRef(_workspace, ref), isNull);
+
+    sync.undoJournal.clear();
+    await delete();
+    expect(sync.undoJournal.canUndo, isFalse);
+  });
+
   test('class creation restores each routed class kind', () async {
     Future<void> createClass(String id, String name) => sync.emitLocal(
       opType: 'class.create',

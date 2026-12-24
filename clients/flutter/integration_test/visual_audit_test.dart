@@ -6131,24 +6131,170 @@ Future<void> main() async {
         );
         await tester.pump(const Duration(milliseconds: 500));
 
+        final metadataNodeId = dateToDayUuid(DateTime.now());
+        await auth.syncService!.emitLocal(
+          opType: 'collection.member.add',
+          payload: OperationPayloads.collectionMemberAdd(
+            collectionId: readingList.uuid,
+            objectId: metadataNodeId,
+          ),
+          affectedNodeIds: [readingList.uuid, metadataNodeId],
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(find.byTooltip('Undo add to collection'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          await auth.syncService!.cache.collectionMembership(
+            readingList.uuid,
+            metadataNodeId,
+          ),
+          isFalse,
+        );
+        await tester.tap(find.byTooltip('Redo add to collection'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          await auth.syncService!.cache.collectionMembership(
+            readingList.uuid,
+            metadataNodeId,
+          ),
+          isTrue,
+        );
+        await auth.syncService!.emitLocal(
+          opType: 'collection.member.remove',
+          payload: OperationPayloads.collectionMemberRemove(
+            collectionId: readingList.uuid,
+            objectId: metadataNodeId,
+          ),
+          affectedNodeIds: [readingList.uuid, metadataNodeId],
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(find.byTooltip('Undo remove from collection'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          await auth.syncService!.cache.collectionMembership(
+            readingList.uuid,
+            metadataNodeId,
+          ),
+          isTrue,
+        );
+        await tester.tap(find.byTooltip('Redo remove from collection'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          await auth.syncService!.cache.collectionMembership(
+            readingList.uuid,
+            metadataNodeId,
+          ),
+          isFalse,
+        );
+
+        const metadataRef = 'audit:undo:metadata';
+        await auth.syncService!.emitLocal(
+          opType: 'external_ref.set',
+          payload: OperationPayloads.externalRefSet(
+            ref: metadataRef,
+            nodeId: readingList.uuid,
+          ),
+          affectedNodeIds: [readingList.uuid],
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(find.byTooltip('Undo set external ref'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          await auth.syncService!.cache.resolveExternalRef(
+            featureWorkspaceId,
+            metadataRef,
+          ),
+          isNull,
+        );
+        await tester.tap(find.byTooltip('Redo set external ref'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          await auth.syncService!.cache.resolveExternalRef(
+            featureWorkspaceId,
+            metadataRef,
+          ),
+          readingList.uuid,
+        );
+        await auth.syncService!.emitLocal(
+          opType: 'external_ref.set',
+          payload: OperationPayloads.externalRefSet(
+            ref: metadataRef,
+            nodeId: metadataNodeId,
+          ),
+          affectedNodeIds: [metadataNodeId],
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(find.byTooltip('Undo set external ref'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          await auth.syncService!.cache.resolveExternalRef(
+            featureWorkspaceId,
+            metadataRef,
+          ),
+          readingList.uuid,
+        );
+        await tester.tap(find.byTooltip('Redo set external ref'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          await auth.syncService!.cache.resolveExternalRef(
+            featureWorkspaceId,
+            metadataRef,
+          ),
+          metadataNodeId,
+        );
+        await auth.syncService!.emitLocal(
+          opType: 'external_ref.delete',
+          payload: OperationPayloads.externalRefDelete(ref: metadataRef),
+          affectedNodeIds: const [],
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(find.byTooltip('Undo delete external ref'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          await auth.syncService!.cache.resolveExternalRef(
+            featureWorkspaceId,
+            metadataRef,
+          ),
+          metadataNodeId,
+        );
+        await tester.tap(find.byTooltip('Redo delete external ref'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          await auth.syncService!.cache.resolveExternalRef(
+            featureWorkspaceId,
+            metadataRef,
+          ),
+          isNull,
+        );
+
         await tester.tap(find.byTooltip('More options'));
         await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.text('Undo history'));
         await tester.pump(const Duration(milliseconds: 400));
-        expect(find.text('Undo toggle feature'), findsWidgets);
+        expect(find.text('Undo delete external ref'), findsWidgets);
+        expect(find.text('Undo remove from collection'), findsWidgets);
         expect(
           auth.syncService!.undoJournal.history.map((entry) => entry.verb),
-          containsAll(['create class', 'update class', 'toggle feature']),
+          containsAll([
+            'create class',
+            'update class',
+            'toggle feature',
+            'add to collection',
+            'remove from collection',
+            'set external ref',
+            'delete external ref',
+          ]),
         );
         await captureAt('02h5s-class-feature-undo-history', '390x844');
         await captureAt('02h5t-class-feature-undo-history-desktop', '1440x900');
         await tester.tapAt(const Offset(5, 5));
         await tester.pump(const Duration(milliseconds: 300));
-        if (env['NOTEES_AUDIT_CLASS_FEATURE_UNDO_ONLY'] == '1') {
+        if (env['NOTEES_AUDIT_CLASS_FEATURE_UNDO_ONLY'] == '1' ||
+            env['NOTEES_AUDIT_METADATA_UNDO_ONLY'] == '1') {
           expect(
             stepFailed,
             isFalse,
-            reason: 'the class and feature undo walk must complete',
+            reason: 'the class, feature, collection, and reference undo walk must complete',
           );
           return;
         }
