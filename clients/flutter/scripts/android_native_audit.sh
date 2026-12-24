@@ -75,7 +75,7 @@ for node in root.iter('node'):
     values = [node.attrib.get(attribute, '')]
     if attribute == 'text':
         values.append(node.attrib.get('content-desc', ''))
-    if any(value == needle or value.endswith(needle) for value in values):
+    if any(value == needle or value.endswith(needle) or value.startswith(needle + '\n') for value in values):
         left, top, right, bottom = map(int, node.attrib['bounds'][1:-1].replace('][', ',').split(','))
         print((left + right) // 2, (top + bottom) // 2)
         break
