@@ -230,7 +230,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-linux-hw-accel: false
-          script: clients/flutter/scripts/android_native_audit.sh
+          script: clients/flutter/scripts/android_native_audit.sh clients/flutter/build/app/outputs/flutter-apk/app-debug.apk clients/flutter/native-audit
 
       - name: Upload native audit evidence
         if: always() && github.event_name == 'workflow_dispatch' && github.event.inputs.build-mode == 'debug'
