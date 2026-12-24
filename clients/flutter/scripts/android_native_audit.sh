@@ -28,8 +28,10 @@ PY
 }
 
 dump() {
-  adb shell uiautomator dump /sdcard/notees-window.xml >/dev/null
-  adb pull /sdcard/notees-window.xml "$OUT_DIR/window.xml" >/dev/null
+  rm -f "$OUT_DIR/window.xml"
+  adb shell rm -f /sdcard/notees-window.xml
+  adb shell uiautomator dump /sdcard/notees-window.xml >/dev/null 2>&1 || return 1
+  adb pull /sdcard/notees-window.xml "$OUT_DIR/window.xml" >/dev/null 2>&1
 }
 
 node_center() {
@@ -41,8 +43,10 @@ import xml.etree.ElementTree as ET
 path, needle, attribute = sys.argv[1:]
 root = ET.parse(path).getroot()
 for node in root.iter('node'):
-    value = node.attrib.get(attribute, '')
-    if value == needle or value.endswith(needle):
+    values = [node.attrib.get(attribute, '')]
+    if attribute == 'text':
+        values.append(node.attrib.get('content-desc', ''))
+    if any(value == needle or value.endswith(needle) for value in values):
         left, top, right, bottom = map(int, node.attrib['bounds'][1:-1].replace('][', ',').split(','))
         print((left + right) // 2, (top + bottom) // 2)
         break
@@ -52,7 +56,9 @@ PY
 tap_node() {
   local needle=$1
   local attribute=${2:-text}
-  dump
+  if ! dump; then
+    return 1
+  fi
   local center
   center=$(node_center "$needle" "$attribute" || true)
   if [[ -z "$center" ]]; then
@@ -67,7 +73,9 @@ tap_node() {
 tap_if_node() {
   local needle=$1
   local attribute=${2:-text}
-  dump
+  if ! dump; then
+    return 1
+  fi
   local center
   center=$(node_center "$needle" "$attribute" || true)
   if [[ -n "$center" ]]; then
@@ -82,8 +90,7 @@ wait_node() {
   local needle=$1
   local attribute=${2:-text}
   for _ in {1..30}; do
-    dump
-    if [[ -n $(node_center "$needle" "$attribute" || true) ]]; then
+    if dump && [[ -n $(node_center "$needle" "$attribute" || true) ]]; then
       return 0
     fi
     sleep 1
