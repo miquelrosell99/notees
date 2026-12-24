@@ -325,7 +325,7 @@ tap_switch_with_scroll 'Floating capture bubble'
 open_widget_picker() {
   adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
   sleep 2
-  adb shell input swipe 500 1100 500 1100 700
+  adb shell input swipe 900 450 900 450 700
   sleep 1
   tap_node 'Widgets'
   tap_node 'Search'
@@ -337,6 +337,7 @@ open_widget_picker() {
 add_widget() {
   local needle=$1
   local name=$2
+  local destination_y=$3
   dump
   local center
   center=$(widget_preview_center "$needle")
@@ -345,8 +346,8 @@ add_widget() {
     return 1
   fi
   read -r x y <<< "$center"
-  log "DRAG: $needle preview from $x $y"
-  adb shell input draganddrop "$x" "$y" "$x" 1900 1500
+  log "DRAG: $needle preview from $x $y to $destination_y"
+  adb shell input draganddrop "$x" "$y" "$x" "$destination_y" 1500
   sleep 2
   if ! dump; then
     return 1
@@ -357,6 +358,12 @@ add_widget() {
     shot "05-widget-$name-placement-failed"
     return 1
   fi
+  if ! assert_node "$needle"; then
+    cp "$OUT_DIR/window.xml" "$OUT_DIR/widget-$name-placement-failed.xml"
+    shot "05-widget-$name-placement-failed"
+    return 1
+  fi
+  cp "$OUT_DIR/window.xml" "$OUT_DIR/widget-$name-home.xml"
   log "PASS: placed $needle on the Android home screen"
   shot "05-widget-$name"
 }
@@ -364,13 +371,13 @@ add_widget() {
 log 'Placing all Notees home-screen widgets'
 open_widget_picker
 shot 05-widget-providers-expanded
-add_widget 'Quick capture' quick-capture
+add_widget 'Quick capture' quick-capture 700
 open_widget_picker
-add_widget 'Inbox' inbox
+add_widget 'Inbox' inbox 1000
 open_widget_picker
-add_widget "Today's tasks" tasks
+add_widget "Today's tasks" tasks 1300
 open_widget_picker
-add_widget 'Favorites' favorites
+add_widget 'Favorites' favorites 1600
 adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
 sleep 2
 shot 05-widgets
@@ -400,9 +407,7 @@ adb shell am start -a com.notees.notees.action.AUDIT_SEND_MULTIPLE -t 'image/*' 
   -n "$PACKAGE/.AuditShareActivity"
 sleep 4
 shot 07-multi-image-share
-if ! tap_if_node 'Save to Inbox'; then
-  tap_if_node 'Done' || true
-fi
+tap_node 'Save to Inbox'
 tap_node 'Back'
 tap_node 'Home'
 tap_node 'Inbox'
