@@ -383,6 +383,18 @@ open_widget_picker
 add_widget "Today's tasks" tasks 1300
 open_widget_picker
 add_widget 'Favorites' favorites 1600
+adb logcat -d -s AppWidgetServiceImpl:I > "$OUT_DIR/widget-bindings.txt"
+python3 - "$OUT_DIR/widget-bindings.txt" <<'PY'
+from pathlib import Path
+import sys
+text = Path(sys.argv[1]).read_text()
+providers = ('CaptureWidgetProvider', 'PageWidgetProvider', 'TaskWidgetProvider', 'FavoritesWidgetProvider')
+for provider in providers:
+    marker = f'com.notees.notees/com.notees.notees.{provider}'
+    if not any('Bound widget ' in line and marker in line for line in text.splitlines()):
+        raise SystemExit(f'Missing launcher-bound Notees provider: {provider}')
+PY
+log 'PASS: all four Notees providers are bound to the Android launcher'
 adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
 sleep 2
 shot 05-widgets
