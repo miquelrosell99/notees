@@ -321,9 +321,17 @@ add_widget() {
     return 1
   fi
   read -r x y <<< "$center"
-  adb shell input longclick "$x" $((y - 200))
-  adb shell input swipe "$x" $((y - 200)) "$x" 1900 600
+  adb shell input drag and drop "$x" $((y - 200)) "$x" 1900 1500
   sleep 2
+  if ! dump; then
+    return 1
+  fi
+  if [[ -n $(node_center 'Widgets' || true) ]]; then
+    echo "Widget picker is still open after placing: $needle" >&2
+    cp "$OUT_DIR/window.xml" "$OUT_DIR/widget-$name-placement-failed.xml"
+    return 1
+  fi
+  log "PASS: placed $needle on the Android home screen"
   shot "05-widget-$name"
 }
 
@@ -380,11 +388,29 @@ shot 07-multi-image-saved
 log 'Opening the native Android share sheet from an editor export'
 tap_node 'Native text share'
 tap_node 'More options'
-tap_if_node 'Export' || tap_if_node 'Export…' || true
-tap_if_node 'Markdown' || true
-tap_if_node 'Share' || true
-sleep 2
+tap_node 'Export'
+assert_node 'Share file'
+tap_node 'Share file'
+sleep 3
+adb shell dumpsys activity activities > "$OUT_DIR/share-activities.txt"
+python3 - "$OUT_DIR/share-activities.txt" <<'PY'
+from pathlib import Path
+import sys
+text = Path(sys.argv[1]).read_text()
+chooser_packages = ('com.android.intentresolver', 'com.android.internal.app.ChooserActivity')
+resumed = [line for line in text.splitlines()
+           if ('mResumedActivity' in line or 'topResumedActivity' in line)
+           and any(package in line for package in chooser_packages)]
+if not resumed:
+    raise SystemExit('Android native share chooser is not the resumed activity')
+PY
+log 'PASS: Android native share chooser is resumed'
 shot 08-android-share-sheet
+adb shell input keyevent KEYCODE_BACK
+wait_node 'Share file'
+adb shell input keyevent KEYCODE_BACK
+tap_node 'Home'
+assert_node 'Home'
 
 log 'Enabling TalkBack and checking native semantics'
 adb shell settings put secure enabled_accessibility_services com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService
@@ -418,7 +444,8 @@ sleep 2
 tap_if_node 'More' || true
 tap_if_node 'Settings' || true
 adb shell input keyevent KEYCODE_BACK
-sleep 1
+assert_node 'Home'
 shot 12-back-home
+log 'PASS: system Back returned to the main shell'
 
 log 'Native Android audit completed'
