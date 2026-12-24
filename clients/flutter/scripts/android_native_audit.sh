@@ -513,8 +513,13 @@ wait_native_chooser
 shot 08-android-share-sheet
 adb shell input keyevent KEYCODE_BACK
 wait_node 'Share file'
-adb shell input keyevent KEYCODE_BACK
-tap_node 'Home'
+for _ in {1..3}; do
+  if dump && [[ -n $(node_center 'Home' || true) ]]; then
+    break
+  fi
+  adb shell input keyevent KEYCODE_BACK
+  sleep 1
+done
 assert_node 'Home'
 
 log 'Enabling TalkBack and checking native semantics'
