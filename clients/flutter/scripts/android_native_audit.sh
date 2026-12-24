@@ -448,9 +448,7 @@ adb shell am start -a com.notees.notees.action.AUDIT_SEND_MULTIPLE -t 'image/*' 
 sleep 4
 shot 07-multi-image-share
 tap_node 'Save to Inbox'
-wait_node 'Back'
-tap_node 'Back'
-tap_node 'Home'
+wait_node 'Home'
 tap_node 'Inbox'
 assert_node 'share-one.png'
 assert_node 'share-two.png'
