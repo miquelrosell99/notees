@@ -134,5 +134,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Gate self-tests (pure node)
         run: node --test scripts/gates/*.test.mjs
+      - name: Build workspace packages (dist for TS source suites)
+        run: pnpm -r --filter "./packages/*" --workspace-concurrency=1 build
       - name: Gate self-tests (TS source suites)
         run: node --import tsx --test scripts/gates/*.test.mts
