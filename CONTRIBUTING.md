@@ -75,12 +75,13 @@ Multiple agent and human sessions work in this repo at the same time.
 
 Root `CHANGELOG.md` is the single changelog, following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). There are no fragment files or generated month pages.
 
-1. In the same commit as the change, add an entry under `## [Unreleased]` inside one of `### Added`, `### Changed`, `### Deprecated`, `### Removed`, `### Fixed`, or `### Security` (omit empty groups):
+1. In the same commit as the change, use the `changelog` skill to add one concise bullet under `## [Unreleased]` inside one of `### Added`, `### Changed`, `### Deprecated`, `### Removed`, `### Fixed`, or `### Security` (omit empty groups):
 
    ```markdown
-   - **fix(store): child rows survive concurrent property edit.** Cause, fix, and user impact in plain declarative sentences.
-     - Verification: `pnpm --filter @notees/store test` (all green) and targeted regression spec.
+   - Preserve child rows during concurrent property edits, preventing silent data loss.
    ```
+
+   Describe user-visible impact in plain language. Never add per-change `Verification:` or `Files:` sections; routine proof stays in PRs/CI.
 
 2. `node scripts/gates/check-changelog.mjs` (part of `pnpm docs:check` and CI job `docs-and-changelog`) rejects non-standard groups, empty groups, stray bullets outside groups, malformed version/date headings, or leftover `docs/changelog/entries/`.
 3. On rebase conflicts inside `[Unreleased]`, keep both sides' bullets (append to your group rather than editing others' entries).

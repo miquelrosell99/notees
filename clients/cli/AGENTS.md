@@ -159,8 +159,9 @@ operations.)
 - **The changelog is the record — root `CHANGELOG.md` (Keep a Changelog)**: monorepo
   shipped slices add an entry under `## [Unreleased]` in root `CHANGELOG.md` inside
   the matching `### Added` / `Changed` / `Fixed` (etc.) group in the same commit
-  (`- **type(scope): what shipped.**` + `  - Verification:` sub-bullet; never create
-  fragment files or `docs/changelog/` pages). Versioned CLI releases also promote/write
+  (one concise top-level bullet describing user-visible impact, authored and
+  validated with the `changelog` skill; never create per-change
+  `Verification:`/`Files:` sections, fragment files, or `docs/changelog/` pages). Versioned CLI releases also promote/write
   their versioned release notes in `clients/cli/CHANGELOG.md` on the release commit
   (and promote root `[Unreleased]` on core `v*` releases). App changes only — never
   operations on a personal workspace or its specifics (workspace names/ids, data sizes,

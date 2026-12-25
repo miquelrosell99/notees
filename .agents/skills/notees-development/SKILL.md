@@ -71,8 +71,10 @@ summary here.
    sections) in root `CHANGELOG.md` and check `.plans/` for an in-flight proposal folder.
    In the same commit as the change, add an entry under `## [Unreleased]` in root
    `CHANGELOG.md` inside `### Added` / `Changed` / `Deprecated` / `Removed` / `Fixed` /
-   `Security` (omit empty groups). Entry body: `- **type(scope): what shipped.**` +
-   `  - Verification:` sub-bullet. Never write fragment files or `docs/changelog/` pages.
+   `Security` (omit empty groups). Entry body: one concise top-level bullet
+   describing user-visible impact in plain language, authored and validated with
+   the `changelog` skill. Never write per-change `Verification:`/`Files:` sections,
+   fragment files, or `docs/changelog/` pages; routine proof stays in PRs/CI.
    A change without its `CHANGELOG.md` entry + doc updates is not done. Core `v*` releases
    promote `[Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD`; separately tagged clients update
    their `clients/<name>/CHANGELOG.md`. `scripts/gates/check-changelog.mjs` and CI job
@@ -130,6 +132,20 @@ summary here.
 7. **Code wins over design docs** where they disagree — fix the doc in the
    same pass (freshness cues: `packages/protocol/WIRE.md` for the wire,
    `packages/store/src/schema.ts` for the derived schema).
+7a. **React Aria + one owned kit + current stable stack.** Web behavior uses
+   React Aria Components through shadcn `--base aria`, normalized into
+   `apps/web/src/components/ui/kit/`; Radix and Base UI are not permitted. Features import only the kit. Tailwind CSS v4 + generated tokens
+   owns routine styling; scoped CSS handles complex geometry. React Aria owns
+   collections/DnD/dates, TipTap rich text, TanStack Virtual large collections,
+   and Pixi canvas rendering. Brand kit → versioned adapter → generated
+   web/Flutter outputs is the only identity path. Sustained loading uses delayed
+   route-shaped skeletons with reduced-motion behavior. Resolve every dependency
+   from the live latest-stable channel, exact-pin and lock it, and run
+   `app-development/scripts/stack.mjs audit` during realignment. The React Aria
+   overlay/collection and TipTap editor migrations must prove browser + Tauri
+   behavior against the existing worker/op-log/RGA contracts.
+   Documented narrow boundaries (MDI content icons, RGA outliner, `dnd-kit`
+   outliner/rank DnD, compound date editors) live in `.agents/design-overrides.md`.
 8. **The test workspace is the only workspace for agent work**. Anything that touches a live workspace — API calls, browser
    probes (seed `notees.workspaceId`, don't click through the picker), CLI
    writes, verification data — happens in the test workspace

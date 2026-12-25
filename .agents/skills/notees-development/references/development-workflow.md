@@ -264,14 +264,16 @@ MemoryTransport + jsdom; the CLI has its own vitest/e2e suite in `clients/cli/te
 
 ## The changelog ritual (Keep a Changelog in root `CHANGELOG.md`)
 
-In the same commit as any slice, add an entry under `## [Unreleased]` in root
-`CHANGELOG.md` inside one of `### Added` / `Changed` / `Deprecated` / `Removed` /
-`Fixed` / `Security` (omit empty groups):
+In the same commit as any slice, use the `changelog` skill to add one concise
+bullet under `## [Unreleased]` in root `CHANGELOG.md` inside one of `### Added` /
+`Changed` / `Deprecated` / `Removed` / `Fixed` / `Security` (omit empty groups):
 
 ```
-- **type(scope): what shipped.** <mechanism and user impact — plain facts, no plan numbers>
-  - Verification: <suite counts, typecheck/build, gate runs; note unrelated failures honestly>
+- Preserve current content during background refresh, eliminating unnecessary skeleton flashes.
 ```
+
+Describe user-visible impact in plain language. Never add per-change
+`Verification:` or `Files:` sections; routine proof stays in PRs/CI.
 
 At core `v*` release time, promote the filled `## [Unreleased]` entries into
 `## [X.Y.Z] - YYYY-MM-DD` in a `chore(release): vX.Y.Z` commit and leave a fresh
