@@ -200,7 +200,7 @@ tap_if_node() {
 dismiss_talkback_notification() {
   local dismissed=0
   for _ in {1..12}; do
-    if tap_if_node "Don't allow"; then
+    if tap_if_node 'com.android.permissioncontroller:id/permission_deny_button' resource-id; then
       dismissed=1
       sleep 1
       continue
@@ -211,7 +211,7 @@ dismiss_talkback_notification() {
     fi
     sleep 1
   done
-  if dump && [[ -n $(node_center "Don't allow" || true) ]]; then
+  if dump && [[ -n $(node_center 'com.android.permissioncontroller:id/permission_deny_button' resource-id || true) ]]; then
     echo 'TalkBack notification prompt is still visible' >&2
     return 1
   fi
