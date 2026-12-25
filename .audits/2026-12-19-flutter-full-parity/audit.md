@@ -86,10 +86,11 @@ and iOS checks remain separate.
   `captures/before/31-settings-wide.png` stretches controls across 1440px.
   **Fix shape:** centered readable measure with a section rail on wide screens.
 - **N4 — Native verification now has real Android evidence.** Android 15
-  emulator run 51684674643 verifies overlay permission and capture, all four
-  launcher-bound widgets, text and multi-image intake, the outbound Android
-  chooser, and active TalkBack. Physical biometric hardware, VoiceOver, OEM
-  variations, gestures, haptics, and release-mode performance remain uncovered.
+  emulator run 51691462802 verifies overlay permission and capture, all four
+  launcher-bound widgets, text and multi-image intake, the drawn outbound Android
+  chooser, active TalkBack, 1.3× text, dark mode, and system Back. Physical
+  biometric hardware, VoiceOver, OEM variations, gestures, haptics, and
+  release-mode performance remain uncovered.
 
 ## Retracted / invalid baseline evidence
 
@@ -154,7 +155,7 @@ and iOS checks remain separate.
 | Home-screen widgets | Not applicable | Quick capture, Inbox, today's tasks, and Favorites bound to the Android launcher | Mobile leads; Android emulator verified |
 | Native sharing | Browser/public links | Text/multi-image intake plus native URL/file outbound chooser | Mobile leads; Android emulator verified |
 | Appearance | Generated fleet themes | Same generated theme/accents | Shipped |
-| Accessibility | Responsive/focus/touch/text scale | 48dp work, 200% editor capture, and Android TalkBack | Android TalkBack verified; VoiceOver open |
+| Accessibility | Responsive/focus/touch/text scale | 48dp work, 200% editor capture, Android TalkBack, 1.3× system text, dark mode, and system Back | Android emulator verified; VoiceOver open |
 
 ## Prioritized action plan
 
@@ -1017,17 +1018,19 @@ and iOS checks remain separate.
 
 ## Final verification
 
-- `flutter analyze`: clean; the full `flutter test` suite passes 2,056 tests.
-- Repository gate self-tests, documentation/changelog checks, and fixture drift
-  checks pass on the final branch.
+- `flutter analyze`: clean; the post-rebase full `flutter test` suite passes
+  2,061 tests.
+- Full monorepo build and typecheck pass; the complete workspace suite passes,
+  including all 350 web test files. Repository gate self-tests,
+  documentation/changelog checks, and fixture drift checks also pass.
 - Strict compositor walks complete with `stepFailed=false` across the editor,
   metadata, collections, hubs, sharing, workspace administration, and responsive
   phone/tablet/desktop captures recorded in the continuations below.
-- Android 15 emulator run 51684674643 proves exact overlay capture into Inbox,
+- Android 15 emulator run 51691462802 proves exact overlay capture into Inbox,
   launcher bindings for all four widgets, text and two-image intake, distinct
-  local asset records, clean image rendering, the outbound Android chooser, and
-  active TalkBack. The final accessibility cleanup/matrix run is recorded in the
-  native Android section below.
+  local asset records, clean image rendering, the drawn outbound Android chooser,
+  active TalkBack, prompt-free 1.3× text and dark-mode captures, and system Back
+  returning Home. The native Android section below records the reviewed evidence.
 - Physical biometric hardware, VoiceOver, OEM variation, gestures/haptics, and
   release-mode performance are not claimed.
 
@@ -1698,7 +1701,7 @@ and iOS checks remain separate.
 
 ## Native Android verification continuation
 
-- Android 15 emulator run 51684674643 drives the production debug app through
+- Android 15 emulator run 51691462802 drives the production debug app through
   the real operating-system surfaces. The draggable overlay accepts the exact
   string `Native overlay capture` and saves it into Inbox. Quick capture, Inbox,
   today's tasks, and Favorites all have launcher-bound providers; provider
@@ -1713,8 +1716,15 @@ and iOS checks remain separate.
   bytes removed on failure. The cold-start walk also exposed share-sheet
   dismissal during authentication/onboarding redirects; presentation now waits
   for both to finish.
-- Editor export opens Android's real intent chooser after **Share file**, then
-  returns to the main shell. TalkBack is active in the captured accessibility
-  service dump. These are emulator results, not claims about physical biometric
-  hardware, VoiceOver, OEM-specific behavior, gestures, haptics, or release-mode
-  performance.
+- Editor export opens Android's real intent chooser after **Share file**. The
+  harness requires both resumed activity and `reportedDrawn=true`;
+  `08-android-share-sheet.png` shows the resulting `Sharing 1 file` sheet before
+  Back returns to the main shell.
+- TalkBack is active in the captured accessibility service dump. Its notification
+  permission prompt is dismissed through Android's stable deny-button resource
+  id, avoiding localized/curly-apostrophe text matching. The subsequent
+  `10-home-font-130.png` and `11-home-dark.png` are unobscured and readable, and
+  `12-back-home.png` plus the explicit Home assertion prove system Back returns
+  to the main shell. The complete artifact screenshot set was reviewed.
+- These are emulator results, not claims about physical biometric hardware,
+  VoiceOver, OEM-specific behavior, gestures, haptics, or release-mode performance.
