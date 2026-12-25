@@ -52,6 +52,8 @@ All notable changes to this project are documented in this file. Add new entries
 
 ### Fixed
 
+
+- Fixed the identity adapter freshness self-test so CI checkouts without the private brand submodule or a local skill checkout still verify provenance, inputs, outputs, and contrast, and fail loudly on tampering.
 - Fixed narrow-window top bar overflow and clipping of the Add parent action, reminder toasts firing with an Untitled title before task titles finish syncing, and visual clutter from zero-count badges and empty Sources type counters.
 - **fix(flutter): render local shared assets before attachment operations and preserve shares through startup redirects.** Shared images now have local metadata before their node and attachment operations run, so they render immediately offline; failed writes restore the previous metadata and remove orphaned bytes. Incoming text and image shares wait for authentication loading and onboarding redirects before opening the capture sheet.
 

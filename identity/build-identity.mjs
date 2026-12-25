@@ -9,7 +9,7 @@
  * manifest with measured WCAG contrast ratios.
  *
  *   node identity/build-identity.mjs [--skill <skill-dir>]
- *   node identity/build-identity.mjs --check [--skill <skill-dir>]
+ *   node identity/build-identity.mjs --check [--skill <skill-dir>] [--root <dir>]
  */
 import { createHash } from 'node:crypto';
 import {
@@ -20,9 +20,12 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const defaultRootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const checkMode = args.includes('--check');
+const rootFlagIdx = args.indexOf('--root');
+const rootOverride = rootFlagIdx !== -1 ? args[rootFlagIdx + 1] : (process.env.NOTEES_IDENTITY_ROOT || null);
+const rootDir = rootOverride ? resolve(rootOverride) : defaultRootDir;
 const skillFlagIdx = args.indexOf('--skill');
 const skillDir = resolve(
   skillFlagIdx !== -1
@@ -201,16 +204,70 @@ function buildTailwindTheme(colorTokensCss, extensionCss, scales, accents) {
   return lines.join('\n');
 }
 
+const HEX64 = /^[0-9a-f]{64}$/;
+
+function checkOfflineProvenance({ config, accents, manifest }) {
+  const errors = [];
+  if (manifest.schema !== 'notees-identity-manifest/1') errors.push('manifest schema mismatch');
+  if (manifest.adapterVersion !== config.version) errors.push('manifest adapterVersion != config.version');
+  if (JSON.stringify(manifest.identity) !== JSON.stringify(config.identity)) errors.push('manifest.identity != config.identity');
+  for (const rel of ['identity/config.json', 'identity/palette.json', 'identity/accents.json']) {
+    if (manifest.inputs?.[rel] !== sha256File(join(rootDir, rel))) errors.push(`manifest input hash mismatch: ${rel}`);
+  }
+  for (const rel of ['brand/palette.json', 'brand/identity.json']) {
+    if (!HEX64.test(manifest.inputs?.[rel] ?? '')) errors.push(`manifest brand input hash invalid: ${rel}`);
+  }
+  if (!/^[0-9a-f]{40}$/.test(manifest.brandCommit ?? '')) errors.push('manifest brandCommit invalid');
+  for (const [rel, hash] of Object.entries(manifest.outputs ?? {})) {
+    const p = join(rootDir, rel);
+    if (!existsSync(p) || sha256File(p) !== hash) errors.push(`output hash mismatch: ${rel}`);
+  }
+  for (const id of Object.keys(accents)) {
+    const modes = manifest.contrast?.[id];
+    for (const mode of ['light', 'dark']) {
+      const m = modes?.[mode];
+      for (const k of ['onPrimary', 'primaryOnSurface', 'primaryOnBackground']) {
+        if (typeof m?.[k] !== 'number' || m[k] < 4.5) errors.push(`contrast below AA: ${id}/${mode}/${k}`);
+      }
+    }
+  }
+  return errors;
+}
+
 async function main() {
   const config = readJson(join(rootDir, 'identity/config.json'));
   const palette = readJson(join(rootDir, 'identity/palette.json'));
   const accents = readJson(join(rootDir, 'identity/accents.json'));
+  const brandAvailable = existsSync(join(rootDir, 'brand/palette.json')) && existsSync(join(rootDir, 'brand/identity.json'));
+  const skillAvailable = existsSync(join(skillDir, 'scripts/build-tokens.mjs')) && existsSync(join(skillDir, 'scripts/palettes.mjs')) && existsSync(join(skillDir, 'scripts/rulings.mjs'));
+
+  if (checkMode && (!brandAvailable || !skillAvailable)) {
+    // CI gate / checkout without private brand submodule or local skill repo:
+    // verify committed provenance manifest, input hashes, output/icon hashes,
+    // and recorded AA contrast ratios. Full regeneration runs whenever both exist.
+    const manifestPath = join(rootDir, config.outputs.manifest);
+    if (!existsSync(manifestPath)) {
+      console.error(`missing manifest: ${config.outputs.manifest}`);
+      process.exit(1);
+    }
+    const manifest = readJson(manifestPath);
+    const errors = checkOfflineProvenance({ config, accents, manifest });
+    if (errors.length) {
+      console.error(`Brand identity provenance/outputs stale — run node identity/build-identity.mjs with brand and skill checkouts:\n  ${errors.join('\n  ')}`);
+      process.exit(1);
+    }
+    const missing = [!brandAvailable ? 'brand submodule' : null, !skillAvailable ? 'interface-design-library checkout' : null].filter(Boolean).join(' + ');
+    console.log(`identity adapter fresh (offline manifest/input/output provenance verified; full regeneration needs ${missing})`);
+    return;
+  }
+
+  if (!brandAvailable || !skillAvailable) {
+    throw new Error(`full generation requires brand/ submodule and interface-design-library checkout (brand=${brandAvailable}, skill=${skillAvailable})`);
+  }
+
   const brandPalette = readJson(join(rootDir, 'brand/palette.json'));
   const brandIdentity = readJson(join(rootDir, 'brand/identity.json'));
 
-  if (!existsSync(join(skillDir, 'scripts/build-tokens.mjs'))) {
-    throw new Error(`interface-design-library not found at ${skillDir} (set INTERFACE_DESIGN_LIBRARY_DIR or --skill)`);
-  }
   const { surfacesFor } = await import(pathToFileURL(join(skillDir, 'scripts/palettes.mjs')).href);
   const { SCALES } = await import(pathToFileURL(join(skillDir, 'scripts/rulings.mjs')).href);
   const contrast = verifyBrandAndContrast({ brandPalette, brandIdentity, palette, accents, config, surfacesFor });
@@ -293,11 +350,12 @@ async function main() {
     if (!existsSync(join(rootDir, config.outputs.manifest)) || readFileSync(join(rootDir, config.outputs.manifest), 'utf8') !== manifestJson) {
       stale.push(config.outputs.manifest);
     }
-    if (stale.length) {
-      console.error(`Brand identity outputs stale — run node identity/build-identity.mjs:\n  ${stale.join('\n  ')}`);
+    const offlineErrors = checkOfflineProvenance({ config, accents, manifest });
+    if (stale.length || offlineErrors.length) {
+      console.error(`Brand identity outputs stale — run node identity/build-identity.mjs:\n  ${[...stale, ...offlineErrors].join('\n  ')}`);
       process.exit(1);
     }
-    console.log('identity adapter fresh — brand anchors, WCAG AA contrast, web/Flutter parity and icon copies match');
+    console.log('identity adapter fresh — brand anchors, WCAG AA contrast, web/Flutter parity and icon copies match (full regeneration)');
     return;
   }
 
