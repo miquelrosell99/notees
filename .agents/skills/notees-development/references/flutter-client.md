@@ -181,3 +181,28 @@ top bar that promotes to a labeled pill past 5 s, paired with the Settings
 status dot and the read-only `SyncStatusSheet`. Never reintroduce a blocking
 catch-up overlay or a raw `top: 0` overlay under the status bar. Full fleet
 contract: `flutter-app-development` → `references/sync-status-chrome.md`.
+
+## AOT sync performance probes
+
+Measure replay, checkpoint, and decrypt costs in **profile/AOT** mode, never
+from `flutter test` debug/JIT timings. Keep the probe synthetic: fake Dio relay
+pages + real appliers + sqflite FFI, with an event-loop-lag timer and per-stage
+wall times. This exercises the real client algorithms without touching a live
+workspace. Use physical Android `--profile` runs for absolute mobile numbers;
+Linux/AOT is the comparison harness, not a mobile substitute.
+
+`flutter test --profile` is not a supported route on the pinned SDK. Build and
+run an integration target through `flutter drive --profile -d linux
+--target=integration_test/<probe>.dart --driver=test_driver/<driver>.dart`;
+the driver calls `integrationDriver()` from
+`package:integration_test/integration_test_driver.dart`. On a headless shell,
+prefix the same command with `xvfb-run -a` — otherwise the Linux bundle builds
+and then fails with `Gtk-WARNING: cannot open display` / a stopped log reader.
+A probe failure must print completed measurements incrementally so one bad
+fixture does not discard every earlier result.
+
+Passing check on the pinned Flutter 3.50.2 SDK: the AOT drive completed and
+reported replay, checkpoint, dependency-drain, and decrypt timings, then the
+probe was removed and `flutter analyze --no-pub` plus the focused sync suites
+passed. Ruled-out dead ends: `flutter test --profile` exits with an unknown
+option, and a bare `flutter drive` on the headless host never starts the app.
