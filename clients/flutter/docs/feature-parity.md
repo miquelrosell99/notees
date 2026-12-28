@@ -9,7 +9,7 @@ not mean a feature is complete.
 
 | Capability | Web reference | Flutter status |
 |---|---|---|
-| Ordered opened-node stack, recency on reopen | Right-rail cards | Shipped — bottom shelve |
+| Live read-only peek card stack, recency on peek | Right-rail cards | Shipped — right rail on wide layouts and bottom sheet on phones, alias-terminal resolution |
 | Open/peek without losing current page | Right-rail cards | Shipped |
 | Close, close others, close all | Right-rail cards | Shipped |
 | Device-local UI-state persistence and stale-id pruning | `useRailCards` | Shipped |
@@ -21,7 +21,7 @@ not mean a feature is complete.
 |---|---|---|
 | Local-first diff saves and anchored structure | Block editor + operation log | Shipped |
 | Enter split/join, Tab indentation, caret chords | Outliner text core | Shipped — split, Backspace/Delete joins, hard breaks, indentation, one-tap focus |
-| Inline marks, links, mentions, class pills | Block editor | Shipped — shared page/block pills, add/remove/reorder, inline-link dedup + dissolution, overflow management, locks, open/edit/shelve |
+| Inline marks, links, mentions, class pills | Block editor | Shipped — shared page/block pills, add/remove/reorder, inline-link dedup + dissolution, overflow management, locks, open/edit/peek |
 | List styles (numbered/alpha/roman) | Block context menu | Shipped |
 | Multi-line paste | Block editor | Shipped |
 | Session undo/redo | Operation-inverse journal | Shipped for text/structure and RGA merges, class/tag membership, class creation/updates, class ordering/inheritance, class property bindings, workspace features, collections, external references, property schemas, property values, property declarations, and asset attachments |

@@ -74,16 +74,30 @@ paste creates real sibling blocks after replacing the selection with the first
 line. Tapping read-only content enters edit mode and focuses its field. The
 block menu writes numbered, alphabetical, and Roman list styles, whose markers
 derive from the contiguous same-style sibling run. Page and block class pills
-share add, remove, reorder, edit, open, and shelve actions. Inline class links
+share add, remove, reorder, edit, open, and peek actions. Inline class links
 replace duplicate pills; removing their membership dissolves the links before
 unassigning. Compact block rows show the first class and a **+N** management
 sheet containing every assignment, and journal-class removal is locked.
 
-The **Shelve** is the native counterpart of the web's right-rail peek cards.
-Every opened node joins one ordered bottom panel, with recency on reopen,
-active highlighting, close / close others / close all, and device-local
-persistence per workspace. Link and class menus also offer **Open in shelve**
-without leaving the current editor. It is UI state only, never an operation.
+**Peek** is the native counterpart of the web's right-rail peek cards: live
+read-only content cards that stay beside your work without changing the main
+view. On wide layouts (≥ 840 dp) cards dock in a right-hand rail beside the
+content; on phones they open in a bottom sheet with snap sizes, and the editor
+AppBar carries a **Peek** button with a count badge. Peek a node with
+**Shift+click** on an inline link or class pill, **Peek** / **Peek block** in
+link, class, or block menus, **Shift+Enter** or **Shift+click** on a command
+palette node row, or **Ctrl/Cmd+Shift+P** / **Open peek** to open the stack
+itself. Peeking an alias opens its alias-terminal's card; re-peeking moves the
+card to the top of the peek-recency stack (persisted device-locally per
+workspace, never an operation), and **Add** on the rail or sheet peeks from the
+node picker. Each card header offers collapse/expand, an actions sheet
+(**Open in main view** — which navigates with a normal push and removes the
+card — close / close others / close all, and collapse/expand actions), and a
+close button; closing cards never navigates the main editor, and close-all or
+clearing the last card closes the rail. Card bodies are read-only (system
+sections stay out of peek), so editing stays in the main editor; titles and
+icons update live from the local store, and deleted or archived nodes drop out
+of the stack.
 
 Query nodes run their default AST from the content token and support hosted
 custom tabs through the same node-scoped views API as the web. Tabs can be

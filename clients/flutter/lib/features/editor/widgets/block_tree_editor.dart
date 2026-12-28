@@ -185,7 +185,7 @@ class BlockDragSession {
 }
 
 /// Actions available from the long-press context menu on a node/class link.
-enum NodeLinkAction { open, openInShelve, edit, delete, unlink }
+enum NodeLinkAction { open, peek, edit, delete, unlink }
 
 enum EditorBodyMode { outline, prose, condensed }
 
@@ -235,7 +235,7 @@ class BlockTreeEditor extends StatefulWidget {
     this.onAddTag,
     this.classStyles = const {},
     this.onOpenClass,
-    this.onOpenClassInShelve,
+    this.onPeekNode,
     this.onEditClass,
     this.onAddClass,
     this.onRemoveClass,
@@ -363,7 +363,7 @@ class BlockTreeEditor extends StatefulWidget {
 
   final Map<String, ResolvedClassStyle> classStyles;
   final ValueChanged<String>? onOpenClass;
-  final ValueChanged<String>? onOpenClassInShelve;
+  final ValueChanged<String>? onPeekNode;
   final ValueChanged<String>? onEditClass;
   final ValueChanged<BlockNode>? onAddClass;
   final void Function(BlockNode node, String classId)? onRemoveClass;
@@ -840,7 +840,7 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
               readOnly:
                   widget.onRemoveClass == null && widget.onAddClass == null,
               onOpen: widget.onOpenClass,
-              onOpenInShelve: widget.onOpenClassInShelve,
+              onPeek: widget.onPeekNode,
               onEdit: widget.onEditClass,
               onAdd: !isFocused || widget.onAddClass == null
                   ? null
@@ -1404,6 +1404,15 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (widget.onPeekNode != null)
+              ListTile(
+                leading: Icon(MdiIcons.dockRight),
+                title: const Text('Peek block'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  widget.onPeekNode!(node.node.uuid);
+                },
+              ),
             ListTile(
               leading: Icon(MdiIcons.eyeOutline),
               title: const Text('Focus view'),
@@ -1670,13 +1679,13 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
               },
             ),
             ListTile(
-              leading: Icon(MdiIcons.dockBottom),
-              title: const Text('Open in shelve'),
+              leading: Icon(MdiIcons.dockRight),
+              title: const Text('Peek'),
               onTap: () {
                 Navigator.of(ctx).pop();
                 widget.onNodeLinkAction?.call(
                   block,
-                  NodeLinkAction.openInShelve,
+                  NodeLinkAction.peek,
                   linkId,
                   label,
                 );

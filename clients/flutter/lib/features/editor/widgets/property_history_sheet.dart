@@ -8,7 +8,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../data/models/property.dart';
 import '../../../domain/models/node_history_entry.dart';
 import '../../../domain/services/sync_v2_service.dart';
-import '../../home/providers/open_nodes_provider.dart';
 
 typedef PropertyHistoryLoader =
     Future<List<NodeHistoryEntry>> Function(String nodeUuid, String schemaId);
@@ -97,16 +96,8 @@ class _PropertyHistorySheetState extends State<PropertyHistorySheet> {
 
   @override
   Widget build(BuildContext context) {
-    final openNodes = maybeOpenNodes(context);
-    final clearance = openNodes == null || openNodes.entries.isEmpty
-        ? 0.0
-        : openNodes.expanded
-        ? 112.0
-        : 40.0;
     return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(bottom: clearance),
-        child: FractionallySizedBox(
+      child: FractionallySizedBox(
           heightFactor: 0.7,
           child: Column(
             children: [
@@ -122,7 +113,6 @@ class _PropertyHistorySheetState extends State<PropertyHistorySheet> {
             ],
           ),
         ),
-      ),
     );
   }
 

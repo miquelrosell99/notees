@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:notees/core/constants/system.dart';
 import 'package:notees/data/models/node.dart';
-import 'package:notees/features/home/providers/open_nodes_provider.dart';
+import 'package:notees/features/peek/services/peek_stack_controller.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:notees/data/models/property.dart';
@@ -523,45 +523,62 @@ void main() {
     expect(find.text('Add parent class'), findsNothing);
   });
 
-  testWidgets('creation actions stay above the expanded open-node shelve', (
+  testWidgets('property creation sheet ignores peek stack occupancy', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final openNodes = OpenNodesProvider(prefs)
-      ..recordOpen(
-        const OpenNodeEntry(uuid: 'node', title: 'Node'),
-        workspaceId: 'workspace',
-      );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: ChangeNotifierProvider.value(
-          value: openNodes,
-          child: const Scaffold(
-            body: PropertyCreateSheet(
-              initialName: 'Custom',
-              existingNames: {},
+
+    Future<double> measureCreateBottom(List<String> peekIds) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final peek = PeekStackController(
+        prefs: prefs,
+        cacheProvider: () => null,
+        dateFormatProvider: () => 'YYYY/MM/DD',
+      )..setWorkspace('workspace');
+      for (final id in peekIds) {
+        await peek.peek(id);
+      }
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: peek,
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: ElevatedButton(
+                    onPressed: () => showModalBottomSheet<void>(
+                      context: context,
+                      isScrollControlled: true,
+                      builder: (_) => const PropertyCreateSheet(
+                        initialName: 'Custom',
+                        existingNames: {},
+                      ),
+                    ),
+                    child: const Text('open'),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.byKey(const ValueKey('property-type-select')));
-    await tester.pump();
-    for (final label in ['First', 'Second']) {
-      await tester.enterText(
-        find.byKey(const ValueKey('new-option')),
-        label,
       );
-      await tester.tap(find.byTooltip('Add option'));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      final create = find.byKey(const ValueKey('create-property'));
+      await tester.ensureVisible(create);
+      await tester.pumpAndSettle();
+      final bottom = tester.getBottomRight(create).dy;
+      await tester.pumpWidget(const SizedBox.shrink());
+      peek.dispose();
+      return bottom;
     }
-    final create = find.byKey(const ValueKey('create-property'));
-    await tester.ensureVisible(create);
-    await tester.pump();
-    expect(tester.getBottomRight(create).dy, lessThanOrEqualTo(844 - 112));
+
+    final emptyBottom = await measureCreateBottom(const []);
+    final occupiedBottom = await measureCreateBottom(['node-1', 'node-2']);
+    expect(occupiedBottom, closeTo(emptyBottom, 0.01));
   });
 
   testWidgets('property rows expose class context and their action affordance', (

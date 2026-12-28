@@ -6,6 +6,12 @@ is where history goes; those stay static guidance. Before implementing a
 change, skim this file for recent related work. Anything before 2026-10-06
 lives in git history.
 
+## 2026-12-28
+
+- **feat(peek): replace the bottom open-node shelve with Peek reference cards.** The shelve's bottom chip bar is retired in favor of live read-only content cards that mirror the web's peek stack: a right-hand rail on wide layouts and a bottom sheet on phones with a Peek count button and Ctrl/Cmd+Shift+P shortcut. Peek links, class pills, or blocks from menus or Shift+click, and palette rows with Shift+Enter or Shift+click. Alias links resolve to their target page; titles and icons stay live from the local store and deleted or archived nodes drop out. Each card offers collapse, close / close others / close all (never navigating), and Open in main view (navigates via push and removes the card). Peek order persists per workspace and never writes an operation, and sheets no longer add bottom padding for the old bar.
+
+- **fix(editor): prevent draft corruption or loss on declarative route changes.** Editor pages are keyed by concrete node UUID and handle in-place UUID changes by flushing and reloading, and dirty editor state flushes on disposal before controllers are torn down. Switching away from an editor within the autosave debounce window no longer drops edits, and declarative `go()` navigation can no longer leave one node's blocks attached to another node's route and save target.
+
 ## 2026-12-25
 
 - **fix(sharing): render shared images offline and preserve cold-start intake.** Local asset metadata is now saved before node creation and attachment, so shared images render immediately without waiting for a server round trip. Failed writes restore the previous metadata and remove orphaned bytes. Incoming shares also wait for authentication loading and onboarding redirects before opening the capture sheet.

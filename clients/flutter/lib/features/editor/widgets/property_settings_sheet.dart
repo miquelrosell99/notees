@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/utils/uuid7.dart';
 import '../../../data/models/node.dart';
 import '../../../data/models/property.dart';
-import '../../home/providers/open_nodes_provider.dart';
 import 'class_multi_pick_field.dart';
 import 'default_value_field.dart';
 import 'property_create_sheet.dart';
@@ -123,20 +122,12 @@ class _PropertySettingsSheetState extends State<PropertySettingsSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final openNodes = maybeOpenNodes(context);
-    final clearance = openNodes == null || openNodes.entries.isEmpty
-        ? 0.0
-        : openNodes.expanded
-        ? 112.0
-        : 40.0;
     final isSelect =
         widget.property.type == 'select' ||
         widget.property.type == 'multi_select' ||
         widget.property.type == 'selection';
     return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(bottom: clearance),
-        child: FractionallySizedBox(
+      child: FractionallySizedBox(
           heightFactor: 0.75,
           child: Form(
             key: _formKey,
@@ -296,7 +287,6 @@ class _PropertySettingsSheetState extends State<PropertySettingsSheet> {
             ),
           ),
         ),
-      ),
       ),
     );
   }

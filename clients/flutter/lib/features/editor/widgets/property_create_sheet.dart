@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/utils/uuid7.dart';
 import '../../../data/models/property.dart';
-import '../../home/providers/open_nodes_provider.dart';
 import 'default_value_field.dart';
 
 class PropertyTypeOption {
@@ -193,16 +192,8 @@ class _PropertyCreateSheetState extends State<PropertyCreateSheet> {
     final type = propertyTypeOptions.singleWhere(
       (option) => option.type == _type,
     );
-    final openNodes = maybeOpenNodes(context);
-    final shelveClearance = openNodes == null || openNodes.entries.isEmpty
-        ? 0.0
-        : openNodes.expanded
-        ? 112.0
-        : 40.0;
     return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(bottom: shelveClearance),
-        child: FractionallySizedBox(
+      child: FractionallySizedBox(
           heightFactor: 0.9,
           child: Form(
             key: _formKey,
@@ -364,7 +355,6 @@ class _PropertyCreateSheetState extends State<PropertyCreateSheet> {
             ],
           ),
         ),
-      ),
       ),
       ),
     );

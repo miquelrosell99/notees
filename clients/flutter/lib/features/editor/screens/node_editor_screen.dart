@@ -33,6 +33,7 @@ import '../../../domain/query/query_ast.dart';
 import '../../../domain/models/relay/operation_payloads.dart';
 import '../../../domain/models/editor_block_snapshot.dart';
 import '../../../domain/services/editor_save_service.dart';
+import '../../../domain/services/sync_v2_service.dart';
 import '../../../domain/services/pending_asset_service.dart';
 import '../../../domain/services/quick_capture.dart';
 import '../../../domain/services/template_service.dart';
@@ -43,7 +44,8 @@ import '../../../data/repositories/node_repository.dart';
 import '../../../data/repositories/section_views_repository.dart';
 import '../../../domain/services/query_service.dart';
 import '../../auth/providers/auth_provider.dart';
-import '../../home/providers/open_nodes_provider.dart';
+import '../../peek/services/peek_launcher.dart';
+import '../../peek/widgets/peek_icon_button.dart';
 import '../../settings/providers/settings_provider.dart';
 import '../../../shared/views/node_list_view.dart';
 import '../selection_utils.dart';
@@ -196,6 +198,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     final sync = context.read<AuthProvider>().syncService;
+    _syncForExit = sync;
     if (sync != null) _presence = PresenceController(sync);
     _titleController.addListener(_markDirty);
     _loadPage();
@@ -219,8 +222,49 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   }
 
   @override
+  void didUpdateWidget(covariant NodeEditorScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.nodeUuid != widget.nodeUuid) {
+      _flushDirtyOnExit(oldWidget.nodeUuid);
+      _loadPage();
+    }
+  }
+
+  void _flushDirtyOnExit([String? explicitUuid]) {
+    if (!_dirty || _loading) return;
+    final service = _syncForExit;
+    if (service == null) return;
+    final pageUuid = explicitUuid ?? widget.nodeUuid;
+    _dirty = false;
+    _autosaveTimer?.cancel();
+    _assignUuidsToNewBlocks(_roots);
+    final roots = _snapshotBlocks(pageUuid);
+    final previousRoots = _savedRoots;
+    final deleted = _deletedBlockUuids.toList();
+    _deletedBlockUuids.clear();
+    _savedRoots = const [];
+    unawaited(
+      EditorSaveService(syncService: service)
+          .savePage(
+            pageUuid: pageUuid,
+            title: '',
+            roots: roots,
+            previousRoots: previousRoots,
+            deletedUuids: deleted,
+            updateTitle: false,
+            flush: false,
+          )
+          .then((_) => service.flush())
+          .catchError((Object _) => const <String>[]),
+    );
+  }
+
+  SyncV2Service? _syncForExit;
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _flushDirtyOnExit();
     _autosaveTimer?.cancel();
     _savedIndicatorTimer?.cancel();
     _focusedBlock?.controller.removeListener(_publishCaret);
@@ -542,18 +586,6 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         });
       }
       if (mounted) {
-        final workspaceId = auth.activeWorkspaceId;
-        final openNodes = maybeOpenNodes(context);
-        if (workspaceId != null && openNodes != null) {
-          openNodes.recordOpen(
-            OpenNodeEntry(
-              uuid: page.uuid,
-              title: resolveNodeDisplayName(page, dateFormat: dateFormat),
-              icon: page.icon,
-            ),
-            workspaceId: workspaceId,
-          );
-        }
         unawaited(_refreshBulletProperties());
         unawaited(_loadFavoriteStatus());
         _loadLinkedReferences();
@@ -834,6 +866,8 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       _redoFromKeyboard();
     } else if (event.logicalKey == LogicalKeyboardKey.keyH && shift) {
       _historyFromKeyboard();
+    } else if (event.logicalKey == LogicalKeyboardKey.keyP && shift) {
+      unawaited(PeekLauncher.open(context));
     }
   }
 
@@ -849,6 +883,14 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            ListTile(
+              leading: Icon(MdiIcons.dockRight),
+              title: const Text('Open peek'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                unawaited(PeekLauncher.open(context));
+              },
+            ),
             ListTile(
               leading: Icon(MdiIcons.history),
               title: const Text('Undo history'),
@@ -1022,7 +1064,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     }
   }
 
-  List<EditorBlockSnapshot> _snapshotBlocks() {
+  List<EditorBlockSnapshot> _snapshotBlocks([String? pageUuid]) {
     List<EditorBlockSnapshot> snapshot(
       List<BlockNode> nodes,
       String parentUuid,
@@ -1059,7 +1101,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       }).toList();
     }
 
-    return snapshot(_roots, widget.nodeUuid);
+    return snapshot(_roots, pageUuid ?? widget.nodeUuid);
   }
 
   void _assignUuidsToNewBlocks(List<BlockNode> nodes) {
@@ -1528,6 +1570,10 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   }
 
   void _onNodeLinkTap(String target) {
+    if (HardwareKeyboard.instance.isShiftPressed && _looksLikeUuid(target)) {
+      unawaited(PeekLauncher.peek(context, target));
+      return;
+    }
     final auth = context.read<AuthProvider>();
     if (auth.dio == null) return;
     final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
@@ -1546,29 +1592,9 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     }
   }
 
-  Future<void> _openNodeInShelve(String target) async {
-    final auth = context.read<AuthProvider>();
-    final workspaceId = auth.activeWorkspaceId;
-    if (auth.dio == null || workspaceId == null || !_looksLikeUuid(target)) {
-      return;
-    }
-    final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
-    try {
-      final node = await repo.fetchNodeByUuid(target);
-      if (!mounted) return;
-      maybeOpenNodes(context)?.recordOpen(
-        OpenNodeEntry(
-          uuid: node.uuid,
-          title: resolveNodeDisplayName(node),
-          icon: node.icon,
-        ),
-        workspaceId: workspaceId,
-        activate: false,
-      );
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Added to shelve')));
-    } catch (_) {}
+  void _peekNode(String uuid) {
+    if (!_looksLikeUuid(uuid)) return;
+    unawaited(PeekLauncher.peek(context, uuid));
   }
 
   bool _looksLikeUuid(String value) {
@@ -1588,8 +1614,8 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       case NodeLinkAction.open:
         _onNodeLinkTap(target);
         return;
-      case NodeLinkAction.openInShelve:
-        _openNodeInShelve(target);
+      case NodeLinkAction.peek:
+        _peekNode(target);
         return;
       case NodeLinkAction.edit:
         if (newTarget == null || newTarget.isEmpty) return;
@@ -2611,6 +2637,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
                 key: const ValueKey('record'),
                 nodeUuid: widget.nodeUuid,
               ),
+            if (MediaQuery.sizeOf(context).width >= 480) const PeekIconButton(),
             IconButton(
               icon: Icon(MdiIcons.dotsVertical),
               color: colors.onSurface,
@@ -3092,7 +3119,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         styles: _classStyles,
         source: _loadedPage?.name,
         onOpen: _onClassTap,
-        onOpenInShelve: _openClassInShelve,
+        onPeek: _peekClass,
         onEdit: _editClass,
         onAdd: _addPageClass,
         onRemove: _removeClass,
@@ -3292,24 +3319,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     }
   }
 
-  void _openClassInShelve(String classUuid) {
-    final auth = context.read<AuthProvider>();
-    final workspaceId = auth.activeWorkspaceId;
-    final cls = _classes.where((node) => node.uuid == classUuid).firstOrNull;
-    if (cls == null || workspaceId == null) return;
-    maybeOpenNodes(context)?.recordOpen(
-      OpenNodeEntry(
-        uuid: cls.uuid,
-        title: resolveNodeDisplayName(cls),
-        icon: cls.icon,
-      ),
-      workspaceId: workspaceId,
-      activate: false,
-    );
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Added to shelve')));
-  }
+  void _peekClass(String classUuid) => _peekNode(classUuid);
 
   Future<void> _editClass(String classUuid) async {
     final cls = _classes.where((c) => c.uuid == classUuid).firstOrNull;
@@ -3554,7 +3564,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       onAddTag: _addBlockTag,
       classStyles: _classStyles,
       onOpenClass: _onClassTap,
-      onOpenClassInShelve: _openClassInShelve,
+      onPeekNode: _peekNode,
       onEditClass: _editClass,
       onAddClass: _addBlockClass,
       onRemoveClass: _removeBlockClass,

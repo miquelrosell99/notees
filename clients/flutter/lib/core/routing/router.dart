@@ -22,6 +22,7 @@ import '../../features/home/screens/main_shell_screen.dart';
 import '../../features/home/screens/notifications_screen.dart';
 import '../../features/shares/screens/shares_screen.dart';
 import '../../features/editor/screens/node_editor_screen.dart';
+import '../../features/peek/widgets/peek_wide_rail_frame.dart';
 import '../../features/graph/screens/graph_screen.dart';
 import '../../features/auth/screens/onboarding_screen.dart';
 import '../../features/search/screens/search_screen.dart';
@@ -202,7 +203,8 @@ GoRouter createRouter({required AuthProvider authProvider}) {
       ),
       GoRoute(
         path: Routes.dashboard,
-        builder: (context, state) => const MainShellScreen(),
+        builder: (context, state) =>
+            const PeekWideRailFrame(child: MainShellScreen()),
       ),
       GoRoute(
         path: Routes.settings,
@@ -263,8 +265,14 @@ GoRouter createRouter({required AuthProvider authProvider}) {
           final nodeUuid = state.pathParameters['nodeUuid'] ?? '';
           return _pushTransitionPage(
             key: state.pageKey,
-            child: NodeEditorScreen(nodeUuid: nodeUuid),
-            contentWidth: 760,
+            fullBleed: true,
+            child: PeekWideRailFrame(
+              contentMaxWidth: 760,
+              child: NodeEditorScreen(
+                key: ValueKey('editor-$nodeUuid'),
+                nodeUuid: nodeUuid,
+              ),
+            ),
           );
         },
       ),
@@ -295,7 +303,8 @@ GoRouter createRouter({required AuthProvider authProvider}) {
       ),
       GoRoute(
         path: Routes.library,
-        builder: (context, state) => const MainShellScreen(initialIndex: 3),
+        builder: (context, state) =>
+            const PeekWideRailFrame(child: MainShellScreen(initialIndex: 3)),
       ),
       GoRoute(
         path: Routes.cards,

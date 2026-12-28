@@ -18,6 +18,7 @@ enum CommandPaletteAction {
   graph,
   settings,
   importMarkdown,
+  openPeek,
 }
 
 /// Base class for items returned from the command palette.
@@ -35,6 +36,13 @@ final class StaticCommand extends CommandPaletteItem {
 /// A command that opens a specific node.
 final class NodeCommand extends CommandPaletteItem {
   const NodeCommand(this.node);
+
+  final Node node;
+}
+
+/// A command that peeks a specific node without leaving the current view.
+final class PeekNodeCommand extends CommandPaletteItem {
+  const PeekNodeCommand(this.node);
 
   final Node node;
 }
@@ -85,7 +93,7 @@ class _CommandEntry {
 
 class _CommandPaletteState extends State<CommandPalette> {
   final _controller = TextEditingController();
-  final _focusNode = FocusNode();
+  late final _focusNode = FocusNode(onKeyEvent: _handleFieldKey);
 
   List<Node> _recents = [];
   List<Node> _favorites = [];
@@ -172,6 +180,11 @@ class _CommandPaletteState extends State<CommandPalette> {
         item: StaticCommand(CommandPaletteAction.settings),
       ),
       _CommandEntry(
+        icon: MdiIcons.dockRight,
+        label: 'Open peek',
+        item: StaticCommand(CommandPaletteAction.openPeek),
+      ),
+      _CommandEntry(
         icon: MdiIcons.fileImportOutline,
         label: 'Import Markdown file…',
         subtitle: 'Into this workspace',
@@ -209,9 +222,34 @@ class _CommandPaletteState extends State<CommandPalette> {
     }).toList();
   }
 
-  void _select(_CommandEntry entry) {
+  bool _popped = false;
+
+  void _select(_CommandEntry entry, {bool peek = false}) {
+    if (_popped) return;
+    _popped = true;
     HapticFeedback.lightImpact();
-    Navigator.of(context).pop(entry.item);
+    final item = entry.item;
+    if (peek && item is NodeCommand) {
+      Navigator.of(context).pop(PeekNodeCommand(item.node));
+    } else {
+      Navigator.of(context).pop(item);
+    }
+  }
+
+  void _selectFirst({bool peek = false}) {
+    final entries = _filteredEntries();
+    if (entries.isEmpty) return;
+    _select(entries.first, peek: peek);
+  }
+
+  KeyEventResult _handleFieldKey(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.enter &&
+        HardwareKeyboard.instance.isShiftPressed) {
+      _selectFirst(peek: true);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   @override
@@ -248,6 +286,7 @@ class _CommandPaletteState extends State<CommandPalette> {
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
             child: TextField(
               controller: _controller,
+              onSubmitted: (_) => _selectFirst(),
               focusNode: _focusNode,
               autofocus: true,
               textAlignVertical: TextAlignVertical.center,
@@ -291,7 +330,10 @@ class _CommandPaletteState extends State<CommandPalette> {
                             style: TextStyle(color: colors.onSurfaceVariant),
                           )
                         : null,
-                    onTap: () => _select(entry),
+                    onTap: () => _select(
+                      entry,
+                      peek: HardwareKeyboard.instance.isShiftPressed,
+                    ),
                   );
                 },
               ),

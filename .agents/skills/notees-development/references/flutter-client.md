@@ -158,6 +158,42 @@ quarantine (`quarantined_envelope` / `ProjectionHealth`).
 
 Conditional before/after `DragTarget`s must not replace the active row's element position: same-type reconciliation can unmount the `LongPressDraggable`, suppress `onDragEnd`, and leave drop lines stuck. Keep row content under a stable `KeyedSubtree(ObjectKey(node))`; waiting longer does not repair an unmounted draggable. The 4 → 12 → 4 target-count regression and canonical diagnosis live in `test/editor_block_tree_regression_test.dart` and [the UI debugging runbook](../../../../docs/developers/ui-debugging.md#gotchas-already-paid-for).
 
+## Peek reference cards and editor route lifecycle
+
+Peek (`lib/features/peek/`) is the only open-reference surface; the retired bottom
+`OpenNodesProvider`/`OpenNodeShelve` bar and per-sheet clearance padding must not
+return. `PeekStackState` is pure immutable state (`nodeIds` + `collapsedIds` +
+`isOpen`, no `activeUuid`); `PeekStackController` persists IDs only per workspace
+(`notees.peek.v1.<workspaceId>.*`) through one serialized write chain, resolves
+aliases via `NodeCacheRepository.resolveAlias`, and derives card titles/icons
+live from `cache.getByUuids` on `StoreChangeBus` changes (never cached title/icon
+snapshots). Deleted/archived rows are pruned; merely-absent IDs are not pruned
+during projection rebuilds, and async results are discarded on scope or
+generation mismatch (`beforeGetByUuids`/`beforeResolveAlias` Completer tests in
+`test/peek_stack_controller_test.dart`).
+
+Placement: wide rails mount inside route layout via `PeekWideRailFrame` (below
+the root Navigator so modal sheets/dialogs cover them with ordinary barriers);
+phones use `PeekLauncher` opening `PeekSheet` (modal `DraggableScrollableSheet`)
+and an AppBar `PeekIconButton`. Never mount persistent chrome under
+`MaterialApp.router(builder:)` as a bottom `Column` sibling — it escapes modal
+barriers and leaves open sheets stranded. Peek navigation uses the caller's local
+`context.push`, never `apiErrorNavigatorKey.go`.
+
+Editor route `pageKey` trap (verified by `test/peek_editor_route_test.dart`):
+go_router declarative `pageKey` for `/editor/:nodeUuid` is
+`ValueKey('/editor/:nodeUuid')` for every UUID (only imperative `push` gets
+unique keys), so `.go('/editor/b')` from `/editor/a` reuses `NodeEditorScreen`
+`State` and `PopScope` does not run on declarative replacement. The editor stays
+protected by concrete `ValueKey('editor-$nodeUuid')` + `didUpdateWidget`
+flush-and-reload + `_flushDirtyOnExit` on `dispose` (snapshot taken synchronously
+before disposing controllers, saved through `EditorSaveService` without
+`context`/`setState`). Widget tests mounting the real editor over sqflite FFI
+must use `tester.runAsync` waits for isolate-backed SQLite reads and flush
+sqflite's 10 s fake-async lock timers after tree disposal; dispose
+`SemanticsHandle` inside the test body (`addTearDown` runs after handle
+verification).
+
 ## Analyze pitfalls that break CI
 
 - Map literal types: dedupe with `<int, Node>{...}`, not `<Node>{...}`.

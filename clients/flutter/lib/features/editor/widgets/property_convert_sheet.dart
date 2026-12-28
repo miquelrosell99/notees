@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../data/models/property.dart';
-import '../../home/providers/open_nodes_provider.dart';
 import 'property_create_sheet.dart';
 
 class PropertyConvertSheet extends StatefulWidget {
@@ -86,16 +85,8 @@ class _PropertyConvertSheetState extends State<PropertyConvertSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final openNodes = maybeOpenNodes(context);
-    final clearance = openNodes == null || openNodes.entries.isEmpty
-        ? 0.0
-        : openNodes.expanded
-        ? 112.0
-        : 40.0;
     return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(bottom: clearance),
-        child: FractionallySizedBox(
+      child: FractionallySizedBox(
           heightFactor: 0.65,
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -229,7 +220,6 @@ class _PropertyConvertSheetState extends State<PropertyConvertSheet> {
             ),
           ),
         ),
-      ),
     );
   }
 }

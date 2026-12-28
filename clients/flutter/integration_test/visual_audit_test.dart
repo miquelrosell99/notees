@@ -87,7 +87,7 @@ import 'package:notees/features/editor/widgets/templates_section.dart';
 import 'package:notees/features/graph/screens/graph_screen.dart';
 import 'package:notees/features/search/screens/search_screen.dart';
 import 'package:notees/features/graph/widgets/graph_canvas.dart';
-import 'package:notees/features/home/providers/open_nodes_provider.dart';
+import 'package:notees/features/peek/services/peek_stack_controller.dart';
 import 'package:notees/features/home/providers/sync_status_provider.dart';
 import 'package:notees/features/settings/widgets/pending_uploads_tile.dart';
 import 'package:notees/features/sources/screens/sources_screen.dart';
@@ -2137,10 +2137,6 @@ Future<void> main() async {
         () => tester.any(find.byKey(const ValueKey('source-search'))),
         waitingFor: 'the Sources hub after the PDF source editor',
       );
-      if (tester.any(find.bySemanticsLabel('Collapse shelve'))) {
-        await tester.tap(find.bySemanticsLabel('Collapse shelve'));
-        await tester.pump(const Duration(milliseconds: 300));
-      }
       await openSourceCard(article.nodeUuid);
       await waitUntil(
         tester,
@@ -2520,10 +2516,6 @@ Future<void> main() async {
       await captureSources('04f4-sources-settings-desktop', '1440x900');
       await pause('04f-settings-compact', size: '390x844');
       await tester.pump(const Duration(milliseconds: 600));
-      if (tester.any(find.bySemanticsLabel('Collapse shelve'))) {
-        await tester.tap(find.bySemanticsLabel('Collapse shelve'));
-        await tester.pump(const Duration(milliseconds: 300));
-      }
       await tester.enterText(
         find.byKey(const ValueKey('sources-citekey-pattern')),
         '[auth:lower][year]',
@@ -4479,10 +4471,6 @@ Future<void> main() async {
           maxSteps: 100,
           waitingFor: 'the recurring move row',
         );
-        if (tester.any(find.bySemanticsLabel('Collapse shelve'))) {
-          await tester.tap(find.bySemanticsLabel('Collapse shelve'));
-          await tester.pump(const Duration(milliseconds: 300));
-        }
         await tester.drag(
           find.text('Occurrence move probe').first,
           const Offset(500, 0),
@@ -7316,22 +7304,9 @@ Future<void> main() async {
       if (!serverMode) {
         final readingListLink = find.text('Reading list');
         expect(readingListLink, findsWidgets);
-        final openNodes = ctx.read<OpenNodesProvider>();
-        final readingListAlreadyShelved = openNodes.entries.any(
-          (entry) => entry.title == 'Reading list',
-        );
-        final expectedShelveCount =
-            openNodes.entries.length + (readingListAlreadyShelved ? 0 : 1);
         await revealBlock(readingListLink.first);
         await tester.tap(readingListLink.first);
         await tester.pump(const Duration(milliseconds: 900));
-        await waitUntil(
-          tester,
-            () => tester.any(
-              find.textContaining('Shelve · $expectedShelveCount'),
-            ),
-          waitingFor: 'Reading list to join the existing shelve entries',
-        );
         await waitUntil(
           tester,
           () => tester.any(find.text('Deep Work — notes')),
@@ -7364,24 +7339,47 @@ Future<void> main() async {
         await revealBlock(find.text('Local graph', skipOffstage: false));
         await tester.tap(find.text('Local graph'));
         await tester.pump(const Duration(milliseconds: 300));
-        await captureAt('02i-shelve', '390x844');
-        await captureAt('02j-shelve-tablet', '768x1024');
-        expect(find.text('Reading list'), findsWidgets);
-        await captureAt('02k-shelve-close', '390x844');
-        final closeAll = find.byWidgetPredicate(
-          (widget) =>
-              widget is Semantics &&
-              widget.properties.label == 'Close all nodes',
-        );
-        final closeAllButton = find.descendant(
-          of: closeAll,
-          matching: find.byType(IconButton),
-        );
-        await tester.ensureVisible(closeAllButton);
-        await tester.tap(closeAllButton);
+        final peekController = ctx.read<PeekStackController>();
+        final cache = auth.syncService?.cache;
+        final recentPages = cache == null
+            ? const []
+            : await cache.getRecentPages(limit: 5);
+        final peekIds = recentPages
+            .map((page) => page.uuid)
+            .toSet()
+            .take(2)
+            .toList();
+        for (final id in peekIds) {
+          await peekController.peek(id);
+        }
         await tester.pump(const Duration(milliseconds: 400));
+        if (peekIds.isNotEmpty) {
+          await tester.tap(find.byTooltip('More options').first);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Open peek'));
+          await tester.pump(const Duration(milliseconds: 600));
+          await waitUntil(
+            tester,
+            () => tester.any(
+              find.text('Peek · ${peekIds.length}'),
+            ),
+            waitingFor: 'Peek bottom sheet with live cards',
+          );
+          await captureAt('02i-peek-sheet-phone', '390x844');
+          await tester.tap(find.byTooltip('Close peek'));
+          await tester.pump(const Duration(milliseconds: 500));
+        }
+        await pause('02j-peek-rail-desktop', size: '1440x900');
+        peekController.setPanelOpen(true);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.textContaining('Peek ·'), findsWidgets);
+        await captureAt('02j-peek-rail-desktop', '1440x900');
+        peekController.closeAll();
+        peekController.setPanelOpen(false);
+        await pause('02k-peek-rail-closed', size: '390x844');
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.textContaining('Peek ·'), findsNothing);
         await ensureNav(tester);
-        expect(find.textContaining('Shelve ·'), findsNothing);
       }
     });
     }

@@ -2,9 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:notees/data/models/property.dart';
 import 'package:notees/features/editor/widgets/class_bindings_section.dart';
-import 'package:notees/features/home/providers/open_nodes_provider.dart';
-import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 ClassBinding _binding(
   String id,
@@ -40,18 +37,9 @@ void main() {
     addTearDown(tester.view.reset);
     final updates = <String>[];
     var openedDefinition = false;
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final openNodes = OpenNodesProvider(prefs)
-      ..recordOpen(
-        const OpenNodeEntry(uuid: 'node', title: 'Node'),
-        workspaceId: 'workspace',
-      );
     await tester.pumpWidget(
       MaterialApp(
-        home: ChangeNotifierProvider.value(
-          value: openNodes,
-          child: Scaffold(
+        home: Scaffold(
             body: ClassBindingsSection(
               direct: [_binding('user', 'User property', active: false)],
               inherited: const [],
@@ -67,7 +55,6 @@ void main() {
               onOpenDefinition: (_) async => openedDefinition = true,
             ),
           ),
-        ),
       ),
     );
 
@@ -78,7 +65,7 @@ void main() {
         tester
             .getBottomRight(find.byKey(const ValueKey('binding-settings-user')))
             .dy,
-        lessThanOrEqualTo(844 - 112),
+        inInclusiveRange(844 - 112 + 1, 844),
       );
       await tester.tap(find.byKey(ValueKey(key)));
       await tester.pumpAndSettle();

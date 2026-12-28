@@ -3,7 +3,6 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import 'package:material_ui/material_ui.dart';
 
 import '../../../data/models/property.dart';
-import '../../home/providers/open_nodes_provider.dart';
 import 'add_property_row.dart';
 import 'page_context_section.dart';
 
@@ -59,20 +58,12 @@ class _ClassBindingsSectionState extends State<ClassBindingsSection> {
   }
 
   void _showOptions(ClassBinding binding) {
-    final openNodes = maybeOpenNodes(context);
-    final clearance = openNodes == null || openNodes.entries.isEmpty
-        ? 0.0
-        : openNodes.expanded
-        ? 112.0
-        : 40.0;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: EdgeInsets.only(bottom: clearance),
-          child: SingleChildScrollView(
+        child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -157,7 +148,6 @@ class _ClassBindingsSectionState extends State<ClassBindingsSection> {
               ],
             ),
           ),
-        ),
       ),
     );
   }

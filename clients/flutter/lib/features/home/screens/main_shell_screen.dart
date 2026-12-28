@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:flutter/services.dart';
@@ -7,8 +9,8 @@ import 'package:provider/provider.dart';
 import '../../../core/routing/router.dart';
 import '../../../data/repositories/node_repository.dart';
 import '../../auth/providers/auth_provider.dart';
-import '../providers/open_nodes_provider.dart';
 import '../../search/widgets/command_palette.dart';
+import '../../peek/services/peek_launcher.dart';
 import '../../capture/widgets/quick_capture_sheet.dart';
 import '../../home/widgets/sync_badges.dart';
 import '../../import/widgets/markdown_import_sheet.dart';
@@ -117,14 +119,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleKeyEvent);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final openNodes = maybeOpenNodes(context);
-      if (openNodes != null) {
-        openNodes.setScope(context.read<AuthProvider>().activeWorkspaceId);
-        openNodes.clearActive();
-      }
-    });
   }
 
   @override
@@ -138,14 +132,19 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
   bool _handleKeyEvent(KeyEvent event) {
     if (event is! KeyDownEvent) return false;
-    if (event.logicalKey != LogicalKeyboardKey.keyK) return false;
-
     final keyboard = HardwareKeyboard.instance;
     final hasModifier = keyboard.isControlPressed || keyboard.isMetaPressed;
     if (!hasModifier) return false;
-
-    _openSearch();
-    return true;
+    if (event.logicalKey == LogicalKeyboardKey.keyK) {
+      _openSearch();
+      return true;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.keyP &&
+        keyboard.isShiftPressed) {
+      unawaited(PeekLauncher.open(context));
+      return true;
+    }
+    return false;
   }
 
   Future<void> _openSearch() async {
@@ -175,6 +174,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
         context.push(Routes.graph);
       case StaticCommand(action: CommandPaletteAction.settings):
         context.push(Routes.settings);
+      case StaticCommand(action: CommandPaletteAction.openPeek):
+        await PeekLauncher.open(context);
+      case PeekNodeCommand(node: final node):
+        await PeekLauncher.peek(context, node.uuid);
       case StaticCommand(action: CommandPaletteAction.importMarkdown):
         final imported = await showMarkdownImportSheet(context);
         if (imported != null && mounted) {

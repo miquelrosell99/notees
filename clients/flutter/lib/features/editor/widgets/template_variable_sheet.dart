@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/services/template_service.dart';
-import '../../home/providers/open_nodes_provider.dart';
 
 class TemplateVariableSheet extends StatefulWidget {
   const TemplateVariableSheet({
@@ -60,19 +59,11 @@ class _TemplateVariableSheetState extends State<TemplateVariableSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final openNodes = maybeOpenNodes(context);
-    final clearance = openNodes == null || openNodes.entries.isEmpty
-        ? 0.0
-        : openNodes.expanded
-        ? 112.0
-        : 40.0;
     final dynamicNames = widget.variableNames
         .where(dynamicTemplateVariables.contains)
         .toList();
     return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(bottom: clearance),
-        child: FractionallySizedBox(
+      child: FractionallySizedBox(
           heightFactor: 0.72,
           child: SingleChildScrollView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -155,7 +146,6 @@ class _TemplateVariableSheetState extends State<TemplateVariableSheet> {
             ),
           ),
         ),
-      ),
     );
   }
 }

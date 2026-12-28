@@ -29,9 +29,8 @@ import './native/widget_service.dart';
 import './features/auth/providers/auth_provider.dart';
 import './features/auth/providers/biometric_provider.dart';
 import './features/home/providers/connectivity_provider.dart';
-import './features/home/providers/open_nodes_provider.dart';
 import './features/home/providers/sync_status_provider.dart';
-import './features/home/widgets/open_node_shelve.dart';
+import './features/peek/services/peek_stack_controller.dart';
 import './features/settings/providers/settings_provider.dart';
 import './features/capture/widgets/audio_recorder_sheet.dart';
 import './features/capture/widgets/floating_capture_bubble.dart';
@@ -59,7 +58,6 @@ class NoteesApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider(create: (_) => ThemeProvider(prefs)),
         ChangeNotifierProvider(create: (_) => SyncStatusProvider()),
-        ChangeNotifierProvider(create: (_) => OpenNodesProvider(prefs)),
         ChangeNotifierProvider(create: (_) => RecordingController()),
         ChangeNotifierProvider(
           create: (context) => AuthProvider(
@@ -74,6 +72,23 @@ class NoteesApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => ConnectivityProvider()),
         Provider(create: (_) => QueryService(), dispose: (_, s) => s.dispose()),
         ChangeNotifierProvider(create: (_) => SettingsProvider(prefs)),
+        ChangeNotifierProxyProvider2<
+          AuthProvider,
+          SettingsProvider,
+          PeekStackController
+        >(
+          create: (context) => PeekStackController(
+            prefs: prefs,
+            cacheProvider: () =>
+                context.read<AuthProvider>().syncService?.cache,
+            dateFormatProvider: () =>
+                context.read<SettingsProvider>().dateFormat,
+          ),
+          update: (_, auth, _, controller) {
+            controller!.setWorkspace(auth.activeWorkspaceId);
+            return controller;
+          },
+        ),
         ChangeNotifierProvider(create: (_) => EncryptionProvider(prefs: prefs)),
         ChangeNotifierProxyProvider2<
           EncryptionProvider,
@@ -208,15 +223,6 @@ class _NoteesAppBodyState extends State<_NoteesAppBody> {
                                     darkTheme: resolvedTheme,
                                     themeMode: ThemeMode.light,
                                     routerConfig: _router,
-                                    builder: (context, child) => Column(
-                                      children: [
-                                        Expanded(
-                                          child:
-                                              child ?? const SizedBox.shrink(),
-                                        ),
-                                        const OpenNodeShelve(),
-                                      ],
-                                    ),
                                   ),
                                 ),
                               ),

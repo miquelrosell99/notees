@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/constants/system.dart';
 import '../../../core/utils/class_icon_resolver.dart';
@@ -20,7 +21,7 @@ class ClassPills extends StatelessWidget {
     required this.styles,
     this.source,
     this.onOpen,
-    this.onOpenInShelve,
+    this.onPeek,
     this.onEdit,
     this.onAdd,
     this.onRemove,
@@ -35,7 +36,7 @@ class ClassPills extends StatelessWidget {
   final Map<String, ResolvedClassStyle> styles;
   final Object? source;
   final ValueChanged<String>? onOpen;
-  final ValueChanged<String>? onOpenInShelve;
+  final ValueChanged<String>? onPeek;
   final ValueChanged<String>? onEdit;
   final VoidCallback? onAdd;
   final ValueChanged<String>? onRemove;
@@ -82,7 +83,7 @@ class ClassPills extends StatelessWidget {
 
   Widget _sortablePill(BuildContext context, String id) {
     final pill = GestureDetector(
-      onLongPress: onOpenInShelve == null && onEdit == null
+      onLongPress: onPeek == null && onEdit == null
           ? null
           : () => _ManagementPill(
               id: id,
@@ -90,7 +91,7 @@ class ClassPills extends StatelessWidget {
               style: styles[id],
               readOnly: readOnly,
               onOpen: onOpen,
-              onOpenInShelve: onOpenInShelve,
+              onPeek: onPeek,
               onEdit: onEdit,
               onRemove: onRemove,
             )._options(context),
@@ -136,7 +137,15 @@ class ClassPills extends StatelessWidget {
       side: BorderSide(color: color.withAlpha((0.30 * 255).round())),
       padding: EdgeInsets.zero,
       visualDensity: VisualDensity.compact,
-      onPressed: onOpen == null ? null : () => onOpen!(id),
+      onPressed: onOpen == null && onPeek == null
+          ? null
+          : () {
+              if (HardwareKeyboard.instance.isShiftPressed && onPeek != null) {
+                onPeek!(id);
+              } else {
+                onOpen?.call(id);
+              }
+            },
       onDeleted: readOnly || onRemove == null
           ? null
           : () {
@@ -189,7 +198,7 @@ class ClassPills extends StatelessWidget {
                       style: styles[id],
                       readOnly: readOnly,
                       onOpen: onOpen,
-                      onOpenInShelve: onOpenInShelve,
+                      onPeek: onPeek,
                       onEdit: onEdit,
                       onRemove: onRemove,
                       onReorder: onReorder,
@@ -227,7 +236,7 @@ class _ManagementPill extends StatelessWidget {
     required this.style,
     required this.readOnly,
     this.onOpen,
-    this.onOpenInShelve,
+    this.onPeek,
     this.onEdit,
     this.onRemove,
     this.onReorder,
@@ -238,7 +247,7 @@ class _ManagementPill extends StatelessWidget {
   final ResolvedClassStyle? style;
   final bool readOnly;
   final ValueChanged<String>? onOpen;
-  final ValueChanged<String>? onOpenInShelve;
+  final ValueChanged<String>? onPeek;
   final ValueChanged<String>? onEdit;
   final ValueChanged<String>? onRemove;
   final void Function(String draggedId, String targetId)? onReorder;
@@ -308,13 +317,13 @@ class _ManagementPill extends StatelessWidget {
                   onOpen!(id);
                 },
               ),
-            if (onOpenInShelve != null)
+            if (onPeek != null)
               ListTile(
-                leading: Icon(MdiIcons.dockBottom),
-                title: const Text('Open in shelve'),
+                leading: Icon(MdiIcons.dockRight),
+                title: const Text('Peek'),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
-                  onOpenInShelve!(id);
+                  onPeek!(id);
                 },
               ),
             if (!readOnly && onEdit != null)
