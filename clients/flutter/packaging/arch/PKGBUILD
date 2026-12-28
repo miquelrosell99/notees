@@ -13,7 +13,7 @@
 # here (see .agents/skills/notees-flutter-operations/references/releases.md).
 
 pkgname=notees
-pkgver=4.6.0
+pkgver=3.1.3
 pkgrel=1
 pkgdesc="First-class Flutter client for Notees — self-hosted notes, journals, and tasks"
 arch=(x86_64)
@@ -23,7 +23,7 @@ depends=(atk cairo fontconfig gdk-pixbuf2 glib2 gtk3 harfbuzz libepoxy libsecret
 makedepends=(clang cmake ninja pkgconf python)
 options=(!debug)  # flutter release libs carry no debuginfo
 source=("${pkgname}-${pkgver}.tar.gz::https://github.com/miquelrosell99/notees/archive/refs/tags/flutter-v${pkgver}.tar.gz")
-sha256sums=('772aea68604ec390fd05310078e410342e91a1077970099b639b4aad7276f4e3')
+sha256sums=('ffe2dcdb8838f64ffa3d41d42958ecd3eeadf71330a00e1903fd4ccf5cdc5c60')
 
 build() {
   # The monorepo tag tarball extracts to notees-flutter-v${pkgver}/; the app
