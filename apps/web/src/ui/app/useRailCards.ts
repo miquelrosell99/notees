@@ -95,8 +95,8 @@ export function useRailCards(opts: {
     });
   }, []);
   const collapseOtherSidebarCards = useCallback((nodeId: string) => {
-    setCollapsedCards(new Set([nodeId]));
-  }, []);
+    setCollapsedCards(new Set(sidebarCards.filter((id) => id !== nodeId)));
+  }, [sidebarCards]);
   const collapseAllSidebarCards = useCallback(() => {
     setCollapsedCards(new Set(sidebarCards));
   }, [sidebarCards]);

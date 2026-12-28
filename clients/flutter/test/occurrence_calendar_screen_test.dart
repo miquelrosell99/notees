@@ -111,6 +111,13 @@ void main() {
         'calendar-day-${populatedToday.year}-${populatedToday.month}-${populatedToday.day}',
       ),
     );
+    await tester.dragUntilVisible(
+      cell,
+      find.byType(GridView).first,
+      const Offset(0, -120),
+    );
+    await tester.ensureVisible(cell);
+    await tester.pump();
     await tester.tap(cell);
     await tester.pump();
     await tester.pump();

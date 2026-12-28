@@ -6,7 +6,7 @@ is where history goes; those stay static guidance. Before implementing a
 change, skim this file for recent related work. Anything before 2026-10-06
 lives in git history.
 
-## 2026-12-28
+## 2026-12-28 (flutter-v3.1.3)
 
 - **feat(peek): replace the bottom open-node shelve with Peek reference cards.** The shelve's bottom chip bar is retired in favor of live read-only content cards that mirror the web's peek stack: a right-hand rail on wide layouts and a bottom sheet on phones with a Peek count button and Ctrl/Cmd+Shift+P shortcut. Peek links, class pills, or blocks from menus or Shift+click, and palette rows with Shift+Enter or Shift+click. Alias links resolve to their target page; titles and icons stay live from the local store and deleted or archived nodes drop out. Each card offers collapse, close / close others / close all (never navigating), and Open in main view (navigates via push and removes the card). Peek order persists per workspace and never writes an operation, and sheets no longer add bottom padding for the old bar.
 

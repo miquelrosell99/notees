@@ -69,6 +69,7 @@ All notable changes to this project are documented in this file. Add new entries
 
 - **fix(web): narrow Freeform canvas clipping inside stacked side panels.** On viewports up to 768px, the panelled frame's base `flex: 1` rule overrode its own narrow `flex: none` override by cascade order while PageView's `.nt-page-content` kept its inner `overflow-y: auto` scroller, collapsing the content cell so stacked panel cards covered the Freeform canvas. Scoped overrides under the narrow media query give `.nt-main-frame__content` and `.nt-page-content` `flex: none` and `overflow: visible` on Freeform pages and on panelled pages hosting a live embedded whiteboard canvas (`.nt-wb-embedded` via `:has`), so the frame's outer body is the single vertical scroller and embedded whiteboards in outline rows also render uncollided. Shared `MainContentFrame` behavior for other hosts is unchanged.
 - Fixed Flutter editor route changes via declarative `go()` reusing editor state across node IDs, which could write one node's blocks into another page or discard unsaved edits made inside the autosave debounce window.
+- Fixed the web right-rail "Collapse others" card action collapsing only the selected card and expanding all others; it now collapses every other peek card while keeping the chosen card expanded.
 
 ## 2026-12
 

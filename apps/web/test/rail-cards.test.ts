@@ -98,8 +98,10 @@ describe("useRailCards", () => {
       result.current.toggleSidebarCardCollapsed("b");
       result.current.collapseOtherSidebarCards("b");
     });
-    expect(result.current.collapsedCards.has("b")).toBe(true);
-    expect(result.current.collapsedCards.size).toBe(1);
+    expect(result.current.collapsedCards.has("b")).toBe(false);
+    expect(result.current.collapsedCards.has("a")).toBe(true);
+    expect(result.current.collapsedCards.has("c")).toBe(true);
+    expect(result.current.collapsedCards.size).toBe(2);
 
     act(() => result.current.collapseAllSidebarCards());
     expect(result.current.collapsedCards.size).toBe(3);
