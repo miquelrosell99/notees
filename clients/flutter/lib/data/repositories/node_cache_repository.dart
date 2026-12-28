@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:cryptography/cryptography.dart';
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:uuid/uuid.dart';
@@ -13,6 +13,7 @@ import '../../core/utils/ast_stringifier.dart';
 import '../../core/utils/node_display_name.dart';
 import '../../core/utils/search_index_builder.dart';
 import '../local/app_database.dart';
+import 'search_index_maintenance.dart';
 import '../local/canonical_snapshot.dart';
 import '../models/class_extender.dart';
 import '../models/linked_reference.dart';
@@ -25,6 +26,7 @@ import '../../domain/models/relay/property_value_shapes.dart';
 import '../../domain/models/relay/store_errors.dart';
 import '../../domain/models/search_filters.dart';
 import '../../domain/services/task_dates.dart';
+import '../../domain/services/sync_metrics.dart';
 import '../../domain/services/text_crdt.dart';
 import '../../core/utils/date_uuid.dart';
 
@@ -266,6 +268,26 @@ class NodeCacheRepository {
     );
   }
 
+  Map<String, Object?> _textCrdtHeaderRow(
+    String nodeUuid,
+    int lamport,
+    ContentAst baseAst,
+    List<TextElementId> baseAnchors,
+    Map<String, MarkRegisterMap> pendingMarks,
+  ) {
+    final sortedPending = <String, dynamic>{};
+    for (final k in pendingMarks.keys.toList()..sort()) {
+      sortedPending[k] = jsonDecode(serializeMarkRegisters(pendingMarks[k]!));
+    }
+    return {
+      'node_id': nodeUuid,
+      'lamport': lamport,
+      'base_ast': jsonEncode(baseAst),
+      'base_anchors': jsonEncode([for (final a in baseAnchors) [a.$1, a.$2, a.$3]]),
+      'pending_marks': pendingMarks.isEmpty ? null : jsonEncode(sortedPending),
+    };
+  }
+
   Future<void> _writeTextCrdtHeader(
     String nodeUuid,
     int lamport,
@@ -274,38 +296,56 @@ class NodeCacheRepository {
     Map<String, MarkRegisterMap> pendingMarks = const {},
   }) async {
     final db = await _database.executor;
-    final sortedPending = <String, dynamic>{};
-    for (final k in pendingMarks.keys.toList()..sort()) {
-      sortedPending[k] = jsonDecode(serializeMarkRegisters(pendingMarks[k]!));
-    }
-    await db.insert('node_text_crdt_state', {
-      'node_id': nodeUuid,
-      'lamport': lamport,
-      'base_ast': jsonEncode(baseAst),
-      'base_anchors': jsonEncode([for (final a in baseAnchors) [a.$1, a.$2, a.$3]]),
-      'pending_marks': pendingMarks.isEmpty ? null : jsonEncode(sortedPending),
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+      'node_text_crdt_state',
+      _textCrdtHeaderRow(nodeUuid, lamport, baseAst, baseAnchors, pendingMarks),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
-  Future<void> _insertTextElement(
-    String nodeUuid,
-    TextElementId id,
-    TextElementId? origin,
-    TextAtom atom,
-    bool deleted, {
-    MarkRegisterMap? markRegs,
-  }) async {
-    final db = await _database.executor;
-    await db.rawInsert(
+  static const String _textElementInsertPrefix =
       'INSERT INTO node_text_crdt '
       '(node_id, elem_key, lamport, replica, idx, origin_key, atom_json, deleted, origin_known, mark_regs) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?) '
-      'ON CONFLICT(node_id, elem_key) DO UPDATE SET '
+      'VALUES ';
+  static const String _textElementUpsertSuffix =
+      ' ON CONFLICT(node_id, elem_key) DO UPDATE SET '
       'origin_key = excluded.origin_key, origin_known = 1, '
       'deleted = CASE WHEN node_text_crdt.origin_known = 0 THEN node_text_crdt.deleted ELSE excluded.deleted END, '
       'atom_json = CASE WHEN node_text_crdt.origin_known = 0 THEN NULL ELSE excluded.atom_json END, '
-      'mark_regs = CASE WHEN node_text_crdt.origin_known = 0 THEN NULL ELSE excluded.mark_regs END',
-      [
+      'mark_regs = CASE WHEN node_text_crdt.origin_known = 0 THEN NULL ELSE excluded.mark_regs END';
+  static const String _textElementSingleRowValues =
+      '(?, ?, ?, ?, ?, ?, ?, ?, 1, ?)';
+
+  void _addTextElementBatchOps(
+    Batch batch,
+    String nodeUuid,
+    List<({TextElementId id, TextElementId? origin, TextAtom? atom, bool deleted, MarkRegisterMap? markRegs})> items,
+  ) {
+    for (var i = 0; i < items.length; i += 90) {
+      final end = i + 90 < items.length ? i + 90 : items.length;
+      final slice = items.sublist(i, end);
+      final args = <Object?>[];
+      for (final item in slice) {
+        args.addAll(
+          _textElementInsertArgs(nodeUuid, item.id, item.origin, item.atom, item.deleted, item.markRegs),
+        );
+      }
+      final valuesSql = List.filled(slice.length, _textElementSingleRowValues).join(', ');
+      batch.rawInsert(
+        '$_textElementInsertPrefix$valuesSql$_textElementUpsertSuffix',
+        args,
+      );
+    }
+  }
+
+  List<Object?> _textElementInsertArgs(
+    String nodeUuid,
+    TextElementId id,
+    TextElementId? origin,
+    TextAtom? atom,
+    bool deleted,
+    MarkRegisterMap? markRegs,
+  ) => [
         nodeUuid,
         elementKey(id),
         id.$1,
@@ -315,17 +355,51 @@ class NodeCacheRepository {
         deleted ? null : jsonEncode(atom),
         deleted ? 1 : 0,
         !deleted && markRegs != null ? serializeMarkRegisters(markRegs) : null,
-      ],
-    );
+      ];
+
+  Future<void> _insertTextElementsBatch(
+    String nodeUuid,
+    List<({TextElementId id, TextElementId? origin, TextAtom? atom, bool deleted, MarkRegisterMap? markRegs})> items,
+  ) async {
+    if (items.isEmpty) return;
+    final db = await _database.executor;
+    final batch = db.batch();
+    _addTextElementBatchOps(batch, nodeUuid, items);
+    await batch.commit(noResult: true);
   }
 
-  Future<void> seedTextCrdtIfMissing(String nodeUuid, ContentAst currentAst) async {
-    if (await _readTextCrdtHeader(nodeUuid) != null) return;
+  Future<void> seedTextCrdtIfMissing(
+    String nodeUuid,
+    ContentAst currentAst, {
+    bool knownMissing = false,
+  }) async {
+    if (!knownMissing && await _readTextCrdtHeader(nodeUuid) != null) return;
     final seeded = seedTextState(currentAst);
-    await _writeTextCrdtHeader(nodeUuid, seeded.lamport, seeded.baseAst, seeded.baseAnchors);
-    for (final el in seeded.elements) {
-      await _insertTextElement(nodeUuid, el.id, el.origin, el.atom, false);
-    }
+    final db = await _database.executor;
+    final batch = db.batch();
+    final headerRow = _textCrdtHeaderRow(
+      nodeUuid,
+      seeded.lamport,
+      seeded.baseAst,
+      seeded.baseAnchors,
+      const {},
+    );
+    batch.insert(
+      'node_text_crdt_state',
+      headerRow,
+      conflictAlgorithm: knownMissing
+          ? ConflictAlgorithm.ignore
+          : ConflictAlgorithm.replace,
+    );
+    _addTextElementBatchOps(
+      batch,
+      nodeUuid,
+      [
+        for (final el in seeded.elements)
+          (id: el.id, origin: el.origin, atom: el.atom, deleted: false, markRegs: null),
+      ],
+    );
+    await batch.commit(noResult: true);
   }
 
   Future<void> _tombstoneTextElement(String nodeUuid, TextElementId target) async {
@@ -347,15 +421,19 @@ class NodeCacheRepository {
 
   Future<List<TextElement>> _readLiveOrderedTextElements(String nodeUuid) async {
     final db = await _database.executor;
-    final liveRows = await db.query(
+    final allRows = await db.query(
       'node_text_crdt',
-      columns: ['elem_key', 'lamport', 'replica', 'idx', 'origin_key', 'atom_json', 'mark_regs'],
-      where: 'node_id = ? AND deleted = 0',
+      columns: ['elem_key', 'lamport', 'replica', 'idx', 'origin_key', 'deleted', 'atom_json', 'mark_regs'],
+      where: 'node_id = ?',
       whereArgs: [nodeUuid],
     );
-    if (liveRows.isEmpty) return [];
+    if (allRows.isEmpty) return [];
+    final allByKey = <String, Map<String, Object?>>{
+      for (final r in allRows) r['elem_key'] as String: r,
+    };
     final byKey = <String, TextElement>{};
-    for (final row in liveRows) {
+    for (final row in allRows) {
+      if ((row['deleted'] as num).toInt() != 0) continue;
       final originKey = row['origin_key'] as String?;
       final rawRegs = row['mark_regs'] as String?;
       byKey[row['elem_key'] as String] = TextElement(
@@ -368,23 +446,18 @@ class NodeCacheRepository {
             : (jsonDecode(rawRegs) as Map).map((k, v) => MapEntry(k as String, (v as Map).cast<String, dynamic>())),
       );
     }
-    for (final row in liveRows) {
+    for (final row in allRows) {
+      if ((row['deleted'] as num).toInt() != 0) continue;
       var curKey = row['origin_key'] as String?;
       final seen = <String>{};
       while (curKey != null && !byKey.containsKey(curKey) && seen.add(curKey)) {
-        final anc = await db.query(
-          'node_text_crdt',
-          columns: ['lamport', 'replica', 'idx', 'origin_key'],
-          where: 'node_id = ? AND elem_key = ?',
-          whereArgs: [nodeUuid, curKey],
-        );
-        if (anc.isEmpty) break;
-        final a = anc.first;
+        final a = allByKey[curKey];
+        if (a == null) break;
         final nextKey = a['origin_key'] as String?;
         byKey[curKey] = TextElement(
           id: ((a['lamport'] as num).toInt(), a['replica'] as String, (a['idx'] as num).toInt()),
           origin: nextKey == null ? null : _parseElementKey(nextKey),
-          atom: {'kind': 'text', 'char': ''},
+          atom: const {'kind': 'text', 'char': ''},
           deleted: true,
         );
         curKey = nextKey;
@@ -464,12 +537,14 @@ class NodeCacheRepository {
           ? null
           : ((rawAfter[0] as num).toInt(), rawAfter[1] as String, (rawAfter[2] as num).toInt());
       final atoms = edit['atoms'] as List;
+      final items = <({TextElementId id, TextElementId? origin, TextAtom? atom, bool deleted, MarkRegisterMap? markRegs})>[];
       for (var index = 0; index < atoms.length; index++) {
         final id = (batchLamport, replicaId, index);
         final queued = pending.remove(elementKey(id));
-        await _insertTextElement(nodeUuid, id, origin, (atoms[index] as Map).cast<String, dynamic>(), false, markRegs: queued);
+        items.add((id: id, origin: origin, atom: (atoms[index] as Map).cast<String, dynamic>(), deleted: false, markRegs: queued));
         origin = id;
       }
+      await _insertTextElementsBatch(nodeUuid, items);
     }
     final nextLamport = header.lamport > batchLamport ? header.lamport : batchLamport;
     await _writeTextCrdtHeader(nodeUuid, nextLamport, header.baseAst, header.baseAnchors, pendingMarks: pending);
@@ -532,12 +607,14 @@ class NodeCacheRepository {
           ? null
           : ((rawAfter[0] as num).toInt(), rawAfter[1] as String, (rawAfter[2] as num).toInt());
       final atoms = textSplice['atoms'] as List;
+      final items = <({TextElementId id, TextElementId? origin, TextAtom? atom, bool deleted, MarkRegisterMap? markRegs})>[];
       for (var offset = 0; offset < atoms.length; offset++) {
         final id = (lamport, replicaId, offset);
-        await _insertTextElement(nodeUuid, id, origin, (atoms[offset] as Map).cast<String, dynamic>(), false);
+        items.add((id: id, origin: origin, atom: (atoms[offset] as Map).cast<String, dynamic>(), deleted: false, markRegs: null));
         insertedIds.add(id);
         origin = id;
       }
+      await _insertTextElementsBatch(nodeUuid, items);
       anchors = [
         for (final a in textSplice['prefixAnchors'] as List) ((a[0] as num).toInt(), a[1] as String, (a[2] as num).toInt()),
         ...insertedIds,
@@ -565,12 +642,14 @@ class NodeCacheRepository {
       final insertedIds = <TextElementId>[];
       TextElementId? origin = prefix > 0 ? header.baseAnchors[prefix - 1] : null;
       final added = nextAtoms.sublist(prefix, nextAtoms.length - suffix);
+      final items = <({TextElementId id, TextElementId? origin, TextAtom? atom, bool deleted, MarkRegisterMap? markRegs})>[];
       for (var offset = 0; offset < added.length; offset++) {
         final id = (lamport, replicaId, offset);
-        await _insertTextElement(nodeUuid, id, origin, added[offset], false);
+        items.add((id: id, origin: origin, atom: added[offset], deleted: false, markRegs: null));
         insertedIds.add(id);
         origin = id;
       }
+      await _insertTextElementsBatch(nodeUuid, items);
 
       anchors = <TextElementId>[
         ...header.baseAnchors.sublist(0, prefix),
@@ -1106,25 +1185,49 @@ class NodeCacheRepository {
     Database? snapshotDb;
     try {
       snapshotDb = await snapshotDbOpener(path);
-      final refusal = await verifyCanonicalConnection(snapshotDb);
-      if (refusal != null) {
-        throw StateError('canonical snapshot refused: $refusal');
-      }
-      final restoredNodes = await readNodesFromSnapshotDatabase(snapshotDb, workspaceId);
       final db = await _database.database;
+      final swImport = Stopwatch()..start();
       await importCanonicalSnapshot(db, snapshotDb, workspaceId);
-      await db.runExecutorTransaction((txn) async {
-        await _indexNodesInTxn(
-          txn,
-          restoredNodes.where((n) => !n.isDeleted).toList(),
-        );
-      });
+      SyncMetrics.instance.record('snapshot.import', swImport.elapsedMicroseconds);
+      if (!inBulkReplay) {
+        final swIndex = Stopwatch()..start();
+        await _rebuildSearchFromLocalCacheRows(db);
+        SyncMetrics.instance.record('snapshot.index', swIndex.elapsedMicroseconds);
+      }
       // Closure is rebuilt after the class cache + edges land.
       await rebuildClassHierarchy();
     } finally {
       await snapshotDb?.close();
     }
   }
+
+  Future<void> _rebuildSearchFromLocalCacheRows(Database db) async {
+    await db.transaction((txn) async {
+      await txn.delete('search_index');
+      await txn.delete('search_index_fts');
+      await txn.delete('search_index_fts_docid');
+      var offset = 0;
+      const chunkSize = 500;
+      for (;;) {
+        final rows = await txn.query(
+          'node_cache',
+          orderBy: 'uuid',
+          limit: chunkSize,
+          offset: offset,
+        );
+        if (rows.isEmpty) break;
+        final nodes = <Node>[
+          for (final row in rows)
+            _searchNodeFromLocalRow(row),
+        ];
+        await indexNodesInSearchTxn(txn, nodes, idBatchSize: inClauseBatchSize);
+        offset += rows.length;
+        if (rows.length < chunkSize) break;
+      }
+    });
+  }
+
+  Node _searchNodeFromLocalRow(Map<String, Object?> row) => searchNodeFromCacheRow(row);
 
   /// Reads the snapshot into a [SnapshotRestoreData] bundle.
   ///
@@ -2795,33 +2898,11 @@ class NodeCacheRepository {
   /// Every read surface consults this derivation so a removed element is
   /// invisible everywhere at once (payload projection, effective model,
   /// edge index).
-  Future<List<Map<String, dynamic>>> visiblePropertyValueRows(
-    String? nodeUuid, [
-    String? schemaId,
-  ]) async {
-    final db = await _database.executor;
-    final where = [
-      if (nodeUuid != null) 'node_uuid = ?',
-      if (schemaId != null) 'property_schema_id = ?',
-    ];
-    final whereArgs = [?nodeUuid, ?schemaId];
-    final rows = (await db.query(
-      'property_value',
-      where: where.isEmpty ? null : where.join(' AND '),
-      whereArgs: whereArgs.isEmpty ? null : whereArgs,
-    ))
-        .toList();
-    final slotTombstones = await db.query(
-      'property_value_tombstone',
-      where: where.isEmpty ? null : where.join(' AND '),
-      whereArgs: whereArgs.isEmpty ? null : whereArgs,
-    );
-    final elementTombstones = await db.query(
-      'property_value_element_tombstone',
-      where: nodeUuid == null ? null : 'node_uuid = ?',
-      whereArgs: nodeUuid == null ? null : [nodeUuid],
-    );
-
+  static List<Map<String, dynamic>> _visiblePropertyRowsFrom(
+    List<Map<String, dynamic>> rows,
+    List<Map<String, dynamic>> slotTombstones,
+    List<Map<String, dynamic>> elementTombstones,
+  ) {
     LwwWinner winnerOf(Map<String, dynamic> row) => (
           physical: (row['hlc_physical'] as num?)?.toInt() ?? 0,
           logical: (row['hlc_logical'] as num?)?.toInt() ?? 0,
@@ -2851,6 +2932,69 @@ class NodeCacheRepository {
       }
       return true;
     }).toList();
+  
+}
+
+  Future<List<Map<String, dynamic>>> visiblePropertyValueRows(
+    String? nodeUuid, [
+    String? schemaId,
+  ]) async {
+    final db = await _database.executor;
+    final where = [
+      if (nodeUuid != null) 'node_uuid = ?',
+      if (schemaId != null) 'property_schema_id = ?',
+    ];
+    final whereArgs = [?nodeUuid, ?schemaId];
+    final rows = await db.query(
+      'property_value',
+      where: where.isEmpty ? null : where.join(' AND '),
+      whereArgs: whereArgs.isEmpty ? null : whereArgs,
+    );
+    final slotTombstones = await db.query(
+      'property_value_tombstone',
+      where: where.isEmpty ? null : where.join(' AND '),
+      whereArgs: whereArgs.isEmpty ? null : whereArgs,
+    );
+    final elementTombstones = await db.query(
+      'property_value_element_tombstone',
+      where: nodeUuid == null ? null : 'node_uuid = ?',
+      whereArgs: nodeUuid == null ? null : [nodeUuid],
+    );
+    return _visiblePropertyRowsFrom(rows, slotTombstones, elementTombstones);
+  }
+
+  Future<Map<String, List<Map<String, dynamic>>>>
+      visiblePropertyValueRowsByNodeInTxn(
+    DatabaseExecutor db,
+    List<String> nodeIds,
+  ) async {
+    final out = {for (final id in nodeIds) id: <Map<String, dynamic>>[]};
+    if (nodeIds.isEmpty) return out;
+    for (var i = 0; i < nodeIds.length; i += 400) {
+      final end = i + 400 < nodeIds.length ? i + 400 : nodeIds.length;
+      final slice = nodeIds.sublist(i, end);
+      final ph = List.filled(slice.length, '?').join(',');
+      final rows = await db.rawQuery(
+        'SELECT * FROM property_value WHERE node_uuid IN ($ph)',
+        slice,
+      );
+      final slotT = await db.rawQuery(
+        'SELECT * FROM property_value_tombstone WHERE node_uuid IN ($ph)',
+        slice,
+      );
+      final elemT = await db.rawQuery(
+        'SELECT * FROM property_value_element_tombstone WHERE node_uuid IN ($ph)',
+        slice,
+      );
+      for (final id in slice) {
+        out[id] = _visiblePropertyRowsFrom(
+          [for (final r in rows) if (r['node_uuid'] == id) r],
+          [for (final t in slotT) if (t['node_uuid'] == id) t],
+          [for (final t in elemT) if (t['node_uuid'] == id) t],
+        );
+      }
+    }
+    return out;
   }
 
   /// The visible property values for [nodeUuid], ordered by (schema, idx,
@@ -4754,10 +4898,15 @@ class NodeCacheRepository {
       _buildV2SnapshotToTempFile(workspaceId);
 
   Future<String?> _buildV2SnapshotToTempFile(String workspaceId) async {
-    final tempDir = await getTemporaryDirectory();
+    Directory tempDir;
+    try {
+      tempDir = await getTemporaryDirectory();
+    } on Object {
+      tempDir = Directory.systemTemp;
+    }
     final tempPath = join(
       tempDir.path,
-      'notees_snapshot_build_${DateTime.now().millisecondsSinceEpoch}.db',
+      'notees_snapshot_build_${DateTime.now().microsecondsSinceEpoch}_${_snapshotBuildCounter++}.db',
     );
     final tempFile = File(tempPath);
 
@@ -4810,6 +4959,7 @@ class NodeCacheRepository {
   /// Rows per chunk when copying the local projection into a snapshot
   /// image. Test-tweakable so the chunk boundary itself is pinned.
   static var snapshotBuildBatchSize = 500;
+  static int _snapshotBuildCounter = 0;
 
   Future<void> _populateV2Snapshot(Database db, String workspaceId) async {
     await populateCanonicalSnapshot(db, await _database.executor, workspaceId);
@@ -5445,15 +5595,10 @@ class NodeCacheRepository {
   ///
   /// Edge ids are deterministic (sha256 over source/type/target/verb/
   /// metadata/occurrence), so wipe -> replay converges to identical rows.
-  Future<void> rebuildEdges(String sourceId, {String? at, String? workspaceId}) async {
-    final db = await _database.executor;
-    final node = await getByUuid(sourceId);
-    if (node == null) {
-      // Node gone: drop everything this source ever derived.
-      await db.delete('edge', where: 'source_id = ?', whereArgs: [sourceId]);
-      return;
-    }
-
+  List<_DesiredEdge> _desiredEdgesForNode(
+    Node node,
+    List<Map<String, dynamic>> propRows,
+  ) {
     final desired = <_DesiredEdge>[];
     void walk(List<Map<String, dynamic>> tokens) {
       for (final token in tokens) {
@@ -5507,8 +5652,8 @@ class NodeCacheRepository {
     // edges.ts pushRefEdge): value-shape keyed ({ nodeId } point or
     // { start, end } range slots), date-chain ancestors implied, visible rows
     // sorted by (schema, idx, id), verb = schemaId, causal hlc_physical stamp.
-    final propRows = await visiblePropertyValueRows(sourceId);
-    propRows.sort((a, b) {
+    final sortedPropRows = List<Map<String, dynamic>>.from(propRows);
+    sortedPropRows.sort((a, b) {
       final schemaDelta = (a['property_schema_id'] as String)
           .compareTo(b['property_schema_id'] as String);
       if (schemaDelta != 0) return schemaDelta;
@@ -5554,7 +5699,7 @@ class NodeCacheRepository {
       }
     }
 
-    for (final row in propRows) {
+    for (final row in sortedPropRows) {
       dynamic parsed;
       try {
         parsed = jsonDecode(row['value'] as String);
@@ -5581,24 +5726,37 @@ class NodeCacheRepository {
       }
     }
 
+
+    return desired;
+  }
+
+  int _appendEdgeOpsToBatch(
+    Batch batch,
+    String sourceId,
+    List<_DesiredEdge> desired,
+    List<Map<String, Object?>> existing,
+    String? at,
+    String? workspaceId,
+  ) {
     final desiredIds = <String>{};
     final occurrenceByKey = <String, int>{};
-    final sha = Sha256();
-    final batch = db.batch();
+    final existingCreatedById = <String, String?>{
+      for (final row in existing) row['id'] as String: row['created_at'] as String?,
+    };
+    var ops = 0;
     for (final edge in desired) {
       final key = '${edge.type}\u0000${edge.targetId ?? ''}'
           '\u0000${edge.verb ?? ''}\u0000${edge.metadata ?? ''}';
       final occurrence = occurrenceByKey[key] ?? 0;
       occurrenceByKey[key] = occurrence + 1;
-      final digest = await sha.hash(utf8.encode([
+      final id = crypto.sha256.convert(utf8.encode([
         sourceId,
         edge.type,
         edge.targetId ?? '',
         edge.verb ?? '',
         edge.metadata ?? '',
         '$occurrence',
-      ].join('\u0000')));
-      final id = digest.bytes
+      ].join('\u0000'))).bytes
           .map((b) => b.toRadixString(16).padLeft(2, '0'))
           .join();
       desiredIds.add(id);
@@ -5607,10 +5765,7 @@ class NodeCacheRepository {
               ? DateTime.fromMillisecondsSinceEpoch(edge.hlcPhysical!, isUtc: true).toIso8601String()
               : null)
           : at;
-      final existingCreated = (await db.query('edge', columns: ['created_at'], where: 'id = ?', whereArgs: [id]))
-          .firstOrNull?['created_at'] as String?;
-      // Exact TS `COALESCE(MIN(edge.created_at, excluded.created_at), edge.created_at, excluded.created_at)`:
-      // MIN returns NULL when either side is NULL, then COALESCE picks the non-NULL side.
+      final existingCreated = existingCreatedById[id];
       final String? mergedCreated = (existingCreated != null && newCreated != null)
           ? (existingCreated.compareTo(newCreated) <= 0 ? existingCreated : newCreated)
           : (existingCreated ?? newCreated);
@@ -5628,18 +5783,98 @@ class NodeCacheRepository {
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
+      ops += 1;
     }
-    final existing = await db.query(
-      'edge',
-      columns: ['id'],
-      where: 'source_id = ?',
-      whereArgs: [sourceId],
-    );
     for (final row in existing) {
       if (!desiredIds.contains(row['id'])) {
         batch.delete('edge', where: 'id = ?', whereArgs: [row['id']]);
+        ops += 1;
       }
     }
+    return ops;
+  }
+
+  Future<void> _rebuildDirtyEdgesBatchedInTxn(
+    DatabaseExecutor db,
+    Map<String, ({String? at, String? workspaceId})> dirtyEdges,
+  ) async {
+    if (dirtyEdges.isEmpty) return;
+    final allIds = dirtyEdges.keys.toList()..sort();
+    for (var i = 0; i < allIds.length; i += 200) {
+      final end = i + 200 < allIds.length ? i + 200 : allIds.length;
+      final chunkIds = allIds.sublist(i, end);
+      final ph = List.filled(chunkIds.length, '?').join(',');
+      final nodeRows = await db.rawQuery(
+        'SELECT * FROM node_cache WHERE uuid IN ($ph)',
+        chunkIds,
+      );
+      final nodeById = <String, Node>{
+        for (final r in nodeRows) r['uuid'] as String: decodeCachedNodeRow(r),
+      };
+      final propByNode = await visiblePropertyValueRowsByNodeInTxn(db, chunkIds);
+      final existingRows = await db.rawQuery(
+        'SELECT id, source_id, created_at FROM edge WHERE source_id IN ($ph)',
+        chunkIds,
+      );
+      final existingBySource = <String, List<Map<String, Object?>>>{};
+      for (final r in existingRows) {
+        existingBySource.putIfAbsent(r['source_id'] as String, () => []).add(r);
+      }
+      final batch = db.batch();
+      var ops = 0;
+      for (final sourceId in chunkIds) {
+        final node = nodeById[sourceId];
+        if (node == null) {
+          if ((existingBySource[sourceId] ?? const []).isNotEmpty) {
+            batch.delete('edge', where: 'source_id = ?', whereArgs: [sourceId]);
+            ops += 1;
+          }
+          continue;
+        }
+        final desired = _desiredEdgesForNode(node, propByNode[sourceId] ?? const []);
+        ops += _appendEdgeOpsToBatch(
+          batch,
+          sourceId,
+          desired,
+          existingBySource[sourceId] ?? const [],
+          dirtyEdges[sourceId]?.at,
+          dirtyEdges[sourceId]?.workspaceId,
+        );
+      }
+      if (ops > 0) await batch.commit(noResult: true);
+    }
+  }
+
+  Future<void> rebuildEdges(String sourceId, {String? at, String? workspaceId}) async {
+    if (inBulkReplay) {
+      final prev = _bulkDirtyEdges[sourceId];
+      final prevAt = prev?.at;
+      final mergedAt = prevAt != null && at != null
+          ? (prevAt.compareTo(at) <= 0 ? prevAt : at)
+          : (prevAt ?? at);
+      _bulkDirtyEdges[sourceId] = (
+        at: mergedAt,
+        workspaceId: workspaceId ?? prev?.workspaceId,
+      );
+      return;
+    }
+    final db = await _database.executor;
+    final node = await getByUuid(sourceId);
+    if (node == null) {
+      await db.delete('edge', where: 'source_id = ?', whereArgs: [sourceId]);
+      return;
+    }
+    final propRows = await visiblePropertyValueRows(sourceId);
+    final desired = _desiredEdgesForNode(node, propRows);
+    final existing = await db.query(
+      'edge',
+      columns: ['id', 'created_at'],
+      where: 'source_id = ?',
+      whereArgs: [sourceId],
+    );
+    if (desired.isEmpty && existing.isEmpty) return;
+    final batch = db.batch();
+    _appendEdgeOpsToBatch(batch, sourceId, desired, existing, at, workspaceId);
     await batch.commit(noResult: true);
   }
 
@@ -5731,15 +5966,143 @@ class NodeCacheRepository {
     return rows.map((row) => row['node_uuid'] as String).toList();
   }
 
-  /// Rebuilds the search index from every node currently in [node_cache].
+  /// Rebuilds the search index from every node currently in [node_cache]
+  /// in bounded row chunks inside one transaction.
   Future<void> reindexAll() async {
-    final nodes = await getAll(includeDeleted: false);
     final db = await _database.executor;
     await db.runExecutorTransaction((txn) async {
-      await txn.delete('search_index');
-      await txn.delete('search_index_fts');
-      await txn.delete('search_index_fts_docid');
-      await _indexNodesInTxn(txn, nodes);
+      await rebuildSearchIndexesInTxn(txn);
+    });
+  }
+
+  static int _bulkReplayDepth = 0;
+  static bool get inBulkReplay => _bulkReplayDepth > 0;
+  static bool _bulkDidApply = false;
+  static int? _bulkPrevSynchronous;
+  static String? _bulkPrevJournalMode;
+  static final Map<String, ({String? at, String? workspaceId})> _bulkDirtyEdges =
+      <String, ({String? at, String? workspaceId})>{};
+
+  static void noteBulkApplied() {
+    if (_bulkReplayDepth > 0) _bulkDidApply = true;
+  }
+
+  /// Opens the crash-healed cold-replay bulk window: writes the durable
+  /// open-window marker to `sync_state` BEFORE relaxing durability pragmas,
+  /// then defers search and edge maintenance to [endBulkReplay]'s one-pass
+  /// rebuild. Derived tables are wipe-rebuildable projections.
+  Future<void> beginBulkReplay(Database db) async {
+    if (_bulkReplayDepth > 0) {
+      _bulkReplayDepth += 1;
+      return;
+    }
+    await db.insert('sync_state', {
+      'key': bulkReplayMarkerKey,
+      'value': '1',
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    _bulkReplayDepth = 1;
+    _bulkDidApply = false;
+    _bulkDirtyEdges.clear();
+    try {
+      final syncRows = await db.rawQuery('PRAGMA synchronous');
+      final rawSync = syncRows.isNotEmpty ? syncRows.first.values.first : null;
+      if (rawSync is int) {
+        _bulkPrevSynchronous = rawSync;
+        await db.execute('PRAGMA synchronous = OFF');
+      }
+    } catch (_) {}
+    try {
+      final journalRows = await db.rawQuery('PRAGMA journal_mode');
+      final rawJournal = journalRows.isNotEmpty ? journalRows.first.values.first : null;
+      if (rawJournal is String) {
+        _bulkPrevJournalMode = rawJournal;
+        await db.rawQuery('PRAGMA journal_mode = MEMORY');
+      }
+    } catch (_) {}
+  }
+
+  /// Closes the bulk window: restores normal durability settings BEFORE the
+  /// final index build, rebuilds dirty edges and search indexes in one
+  /// transaction with the marker delete (a crash mid-tail rolls the marker
+  /// back to SET so the next database open heals it).
+  Future<void> endBulkReplay(Database db) async {
+    if (_bulkReplayDepth == 0) return;
+    _bulkReplayDepth -= 1;
+    if (_bulkReplayDepth > 0) return;
+
+    final dirtyEdges = Map<String, ({String? at, String? workspaceId})>.from(
+      _bulkDirtyEdges,
+    );
+    final didApply = _bulkDidApply;
+    _bulkDirtyEdges.clear();
+    _bulkDidApply = false;
+
+    await _restoreBulkPragmas(db);
+
+    if (!didApply && dirtyEdges.isEmpty) {
+      await db.delete(
+        'sync_state',
+        where: 'key = ?',
+        whereArgs: [bulkReplayMarkerKey],
+      );
+      return;
+    }
+    await db.transaction((txn) async {
+      await _rebuildDirtyEdgesBatchedInTxn(txn, dirtyEdges);
+      await rebuildSearchIndexesInTxn(txn);
+      await txn.delete(
+        'sync_state',
+        where: 'key = ?',
+        whereArgs: [bulkReplayMarkerKey],
+      );
+    });
+  }
+
+  static Future<void> _restoreBulkPragmas(Database db) async {
+    final journal = _bulkPrevJournalMode;
+    _bulkPrevJournalMode = null;
+    if (journal != null) {
+      try {
+        await db.rawQuery('PRAGMA journal_mode = $journal');
+      } catch (_) {}
+    }
+    final sync = _bulkPrevSynchronous;
+    _bulkPrevSynchronous = null;
+    if (sync != null) {
+      try {
+        await db.execute('PRAGMA synchronous = $sync');
+      } catch (_) {}
+    }
+  }
+
+  /// Open-time torn-window heal: a bulk marker on disk means a process died
+  /// inside a bulk window before the final index build committed. Rebuilds
+  /// all edges and search indexes plus marker clear in ONE transaction.
+  static Future<void> healBulkReplayWindow(Database db) async {
+    final marked = await db.rawQuery(
+      'SELECT value FROM sync_state WHERE key = ? LIMIT 1',
+      [bulkReplayMarkerKey],
+    );
+    if (marked.isEmpty) return;
+    await db.transaction((txn) async {
+      final sources = <String>{
+        for (final r in await txn.rawQuery('SELECT uuid FROM node_cache'))
+          r['uuid'] as String,
+        for (final r in await txn.rawQuery('SELECT DISTINCT source_id FROM edge'))
+          r['source_id'] as String,
+      };
+      final repo = NodeCacheRepository(AppDatabase());
+      await runWithDatabaseExecutor(txn, () async {
+        for (final id in sources) {
+          await repo.rebuildEdges(id);
+        }
+      });
+      await rebuildSearchIndexesInTxn(txn);
+      await txn.delete(
+        'sync_state',
+        where: 'key = ?',
+        whereArgs: [bulkReplayMarkerKey],
+      );
     });
   }
 
@@ -5818,49 +6181,15 @@ class NodeCacheRepository {
     };
   }
 
-  Node _nodeFromRow(Map<String, dynamic> row) {
-    final payload = row['payload'] as String;
-    return Node.fromJson(jsonDecode(payload) as Map<String, dynamic>);
-  }
+  Node _nodeFromRow(Map<String, dynamic> row) => decodeCachedNodeRow(row);
 
   Future<void> _indexNodeInTxn(DatabaseExecutor txn, Node node) async {
     await _indexNodesInTxn(txn, [node]);
   }
 
   Future<void> _indexNodesInTxn(DatabaseExecutor txn, List<Node> nodes) async {
-    if (nodes.isEmpty) return;
-
-    final uuids = nodes.map((n) => n.uuid).toList();
-    for (final batch in _idBatches(uuids)) {
-      await txn.rawDelete(
-        'DELETE FROM search_index WHERE node_uuid IN (${inClause(batch.length)})',
-        batch,
-      );
-    }
-
-    final batch = txn.batch();
-    for (final node in nodes) {
-      if (node.isDeleted || node.isArchived) continue;
-      for (final row in buildSearchIndexRows(node)) {
-        batch.insert('search_index', row.toMap());
-      }
-    }
-    await batch.commit(noResult: true);
-
-    // The plaintext FTS backend (schema v42 — the query compiler's content
-    // conditions probe): same delete-then-rebuild rhythm as the term index.
-    await _deleteFtsRowsInTxn(txn, uuids);
-    for (final node in nodes) {
-      if (node.isDeleted || node.isArchived) continue;
-      final docid = await txn.insert(
-        'search_index_fts',
-        {'content': searchPlaintextFor(node)},
-      );
-      await txn.insert('search_index_fts_docid', {
-        'node_id': node.uuid,
-        'docid': docid,
-      });
-    }
+    if (inBulkReplay || nodes.isEmpty) return;
+    await indexNodesInSearchTxn(txn, nodes, idBatchSize: inClauseBatchSize);
   }
 
   /// Drops the plaintext FTS rows for [uuids] (the docid map first lookup,

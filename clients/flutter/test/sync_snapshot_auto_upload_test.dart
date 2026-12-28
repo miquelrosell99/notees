@@ -397,6 +397,7 @@ void main() {
       final service = await buildService(relay);
 
       await service.pull();
+      await service.settleCheckpointUploads();
       expect(relay.putCount, 1);
       expect(relay.partCount, 0);
       expect(relay.commitCount, 0);
@@ -413,6 +414,7 @@ void main() {
       // Second pull: the durable watermark (received == uploaded) suppresses
       // the re-upload even against a lagging/absent server checkpoint.
       await service.pull();
+      await service.settleCheckpointUploads();
       expect(relay.putCount, 1);
     });
 
@@ -421,12 +423,14 @@ void main() {
         ..addEnvelope(createEnvelope(node1, 'content'));
       final service = await buildService(relay);
       await service.pull();
+      await service.settleCheckpointUploads();
       expect(relay.putCount, 1);
       final sealedBlob = relay.snapshotBlob!;
 
       // The server checkpoint covers the tip (upToSeq = 1 == cursorSeq): no re-upload.
       relay.snapshotUpToSeq = 1;
       await service.pull();
+      await service.settleCheckpointUploads();
 
       expect(relay.putCount, 1);
       expect(relay.snapshotBlob, sealedBlob);
@@ -442,6 +446,7 @@ void main() {
       final service = await buildService(relay);
 
       await service.pull();
+      await service.settleCheckpointUploads();
       expect(relay.putCount, 1);
       expect(relay.lastPutQuery!['upToSeq'], 1);
     });
@@ -451,6 +456,7 @@ void main() {
         ..addEnvelope(createEnvelope(node1, 'content'));
       final serviceA = await buildService(relay);
       await serviceA.pull();
+      await serviceA.settleCheckpointUploads();
       expect(relay.putCount, 1);
       await serviceA.stopRealtime();
       // The server checkpoint lags (or is gone) again.
@@ -462,6 +468,7 @@ void main() {
       // server gate) suppresses the re-upload.
       final serviceB = await buildService(relay);
       await serviceB.pull();
+      await serviceB.settleCheckpointUploads();
       expect(relay.putCount, 1);
     });
 
@@ -488,6 +495,7 @@ void main() {
       );
 
       await service.pull();
+      await service.settleCheckpointUploads();
       expect(relay.putCount, 0);
       expect(relay.commitCount, 1);
       expect(relay.partCount, greaterThan(1));
@@ -503,6 +511,7 @@ void main() {
       final service = await buildService(relay);
 
       await service.pull();
+      await service.settleCheckpointUploads();
       expect(relay.putCount, 1);
       expect(relay.partCount, 0);
       expect(relay.commitCount, 0);
@@ -525,12 +534,14 @@ void main() {
       addTearDown(() => debugPrint = oldPrint);
 
       await service.pull();
+      await service.settleCheckpointUploads();
       expect(relay.putCount, 0);
       expect(printed.where((m) => m.contains('body cap')), hasLength(1));
 
       // Warn-once: a second pull stays silent (and still uploads nothing).
       printed.clear();
       await service.pull();
+      await service.settleCheckpointUploads();
       expect(relay.putCount, 0);
       expect(printed.where((m) => m.contains('body cap')), isEmpty);
     });
@@ -551,6 +562,7 @@ void main() {
 
       // The pull completes despite the rejected upload.
       await service.pull();
+      await service.settleCheckpointUploads();
       expect(relay.putCount, 1);
       expect(printed.where((m) => m.contains('413')), hasLength(1));
 
@@ -558,6 +570,7 @@ void main() {
       // session already reported — silent.
       printed.clear();
       await service.pull();
+      await service.settleCheckpointUploads();
       expect(relay.putCount, 2);
       expect(printed.where((m) => m.contains('413')), isEmpty);
     });
@@ -569,6 +582,7 @@ void main() {
       final service = await buildService(relay, autoUploadGate: () => false);
 
       await service.pull();
+      await service.settleCheckpointUploads();
       expect(relay.putCount, 0);
       expect(relay.snapshotBlob, isNull);
     });
@@ -583,6 +597,7 @@ void main() {
       );
 
       await service.pull();
+      await service.settleCheckpointUploads();
       expect(relay.putCount, 1);
       final opened = await decryptBytes(workspaceKey, relay.snapshotBlob!);
       expect(
@@ -598,6 +613,7 @@ void main() {
       final service = await buildService(relay);
 
       await service.pull();
+      await service.settleCheckpointUploads();
       expect(relay.putCount, 1);
       expect(snapshotTempFiles(), isEmpty);
     });

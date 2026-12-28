@@ -266,6 +266,7 @@ void main() {
         final progress = <int>[];
         service1.onPullProgress = (p) => progress.add(p.applied);
         await service1.pull();
+        await service1.settleCheckpointUploads();
 
         expect(relay.legacyCalls, 3); // pages of 2 + 2 + 1
         expect(progress.take(3), [2, 4, 5]);
@@ -291,6 +292,7 @@ void main() {
       try {
         final service2 = await buildService(db2, relay);
         await service2.pull();
+        await service2.settleCheckpointUploads();
 
         expect(relay.legacyCalls, callsAfterFirst);
         expect(relay.putCount, 1);
@@ -334,6 +336,8 @@ void main() {
         });
         final service = await buildService(db, relay);
         await service.pull();
+        await service.settleCheckpointUploads();
+      await service.settleCheckpointUploads();
 
         expect(relay.legacyCalls, 0);
         expect(relay.putCount, 0);
@@ -395,6 +399,8 @@ void main() {
           WorkspaceKeyring(activeEpoch: 0, epochKeys: {0: vecKey}),
         );
         await service.pull();
+        await service.settleCheckpointUploads();
+      await service.settleCheckpointUploads();
 
         expect(
           (await service.cache.getByUuid('0192a000-0000-7000-8000-0000000000b1'))

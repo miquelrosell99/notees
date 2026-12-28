@@ -6,9 +6,11 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:dio/dio.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../../core/crypto/crypto_custody.dart';
 import '../../domain/models/relay/asset_crypto.dart';
+import '../../domain/services/sync_metrics.dart';
 import '../../domain/models/relay/operation_payloads.dart';
 import '../../domain/models/relay/payload_crypto.dart'
     show b64uDecode, b64uEncode;
@@ -125,6 +127,7 @@ class AssetRepository {
     final name = originalName ?? p.basename(path);
     final fields = <String, dynamic>{};
     late final MultipartFile part;
+    late final Response<Map<String, dynamic>> response;
     if (sealKey == null) {
       // E2EE is the only mode: uploads always seal. A null key is the
       // unreachable locked/local state (custody refuses before any server
@@ -133,22 +136,45 @@ class AssetRepository {
         'asset upload without a workspace key (E2EE is the only mode)',
       );
     }
-    final plain = await File(path).readAsBytes();
-    final sealed = await encryptAssetBytes(sealKey, plain);
-    fields['encrypted'] = '1';
-    fields['mimeType'] = mime;
-    fields['iv'] = b64uEncode(sealed.iv);
-    fields['keyEpoch'] = '$keyEpoch';
-    part = MultipartFile.fromBytes(
-      sealed.blob,
-      filename: name,
-      contentType: DioMediaType.parse(mime),
+    Directory tempDir;
+    try {
+      tempDir = await getTemporaryDirectory();
+    } on Object {
+      tempDir = Directory.systemTemp;
+    }
+    final sealedPath = p.join(
+      tempDir.path,
+      'notees_asset_seal_${DateTime.now().microsecondsSinceEpoch}_${p.basename(path).hashCode}.sealed',
     );
-    final formData = FormData.fromMap(<String, dynamic>{'file': part, ...fields});
-    final response = await dio.post<Map<String, dynamic>>(
-      '/assets',
-      data: formData,
-    );
+    try {
+      final sealed = await SyncMetrics.instance.measure(
+        'asset.seal',
+        () => sealAssetFileToFile(sealKey, path, sealedPath),
+      );
+      fields['encrypted'] = '1';
+      fields['mimeType'] = mime;
+      fields['iv'] = b64uEncode(sealed.iv);
+      fields['keyEpoch'] = '$keyEpoch';
+      part = await MultipartFile.fromFile(
+        sealedPath,
+        filename: name,
+        contentType: DioMediaType.parse(mime),
+      );
+      final formData = FormData.fromMap(<String, dynamic>{'file': part, ...fields});
+      response = await SyncMetrics.instance.measure(
+        'asset.upload',
+        () => dio.post<Map<String, dynamic>>(
+          '/assets',
+          data: formData,
+        ),
+      );
+    } finally {
+      try {
+        await File(sealedPath).delete();
+      } catch (_) {
+        // Best-effort temp cleanup.
+      }
+    }
     final asset = Asset.fromJson(response.data!);
     if (objectId != null) {
       final sync = syncService;

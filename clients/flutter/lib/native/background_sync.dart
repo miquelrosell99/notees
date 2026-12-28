@@ -1,9 +1,11 @@
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../core/api/api_client.dart';
+import '../core/crypto/crypto_custody.dart';
 import '../core/secure/secure_storage.dart';
 import '../core/utils/client_id.dart';
 import '../data/local/app_database.dart';
@@ -16,6 +18,7 @@ import '../domain/services/offline_queue.dart';
 import '../domain/services/pending_asset_service.dart';
 import '../domain/services/sync_v2_service.dart';
 import '../domain/services/task_dates.dart';
+import '../features/home/providers/connectivity_provider.dart';
 import './reminder_service.dart';
 import './widget_service.dart';
 
@@ -84,6 +87,12 @@ void _backgroundSyncCallback() {
         database: AppDatabase(),
         dio: dio,
         clientId: clientId,
+        autoUploadGate: () async {
+          final p = await SharedPreferences.getInstance();
+          final wifiOnly = p.getBool('upload_snapshots_on_wifi_only') ?? true;
+          final results = await Connectivity().checkConnectivity();
+          return !wifiOnly || ConnectivityProvider.isUnmetered(results);
+        },
       );
 
       if (task == _rescheduleRemindersTask) {
@@ -104,6 +113,15 @@ void _backgroundSyncCallback() {
           syncService: syncService,
         ),
         leases: SyncLeaseRepository(AppDatabase()),
+        ensureCustody: () async {
+          final workspaceId = await syncService.getWorkspaceId();
+          if (workspaceId == null) return false;
+          final resolution = await resolveBackgroundWorkspaceCustody(dio, workspaceId);
+          if (resolution.locked) return false;
+          syncService.workspaceKey = resolution.key;
+          syncService.keyringCrypto = resolution.keyring;
+          return resolution.key != null || syncService.keyringCrypto != null;
+        },
       );
       await _updateWidgetData(prefs);
 
@@ -141,6 +159,7 @@ Future<void> runPeriodicSync({
   required SyncV2Service syncService,
   required PendingAssetService pendingAssets,
   required SyncLeaseRepository leases,
+  Future<bool> Function()? ensureCustody,
 }) async {
   final SyncLease? lease = await leases.acquireBackground();
   if (lease == null) {
@@ -150,30 +169,40 @@ Future<void> runPeriodicSync({
   // Independent outcomes: a failure in one step never suppresses the pull
   // or asset drain. Order preserved: offline queue → flush → asset drain → pull.
   try {
-    try {
-      await queue.process();
-    } on Object catch (e) {
-      debugPrint('Background sync: offline queue process failed: $e');
-    }
-    try {
-      await syncService.flushDetailed();
-    } on Object catch (e) {
-      debugPrint('Background sync: outbox flush failed: $e');
-    }
-    if (await leases.fenceInvalid(lease.fencingToken)) {
-      debugPrint('Background sync: lease invalidated by foreground — stopping before the drain/pull');
+    if (ensureCustody != null && !await ensureCustody()) {
+      debugPrint('Background sync: workspace custody unavailable — deferring');
       return;
     }
-    try {
-      await pendingAssets.drain(background: true);
-    } on Object catch (e) {
-      debugPrint('Background sync: pending asset drain failed: $e');
-    }
-    try {
-      await syncService.pull();
-    } on Object catch (e) {
-      debugPrint('Background sync: pull failed: $e');
-    }
+    await syncService.runCoordinatedCycle(() async {
+      try {
+        await queue.process();
+      } on Object catch (e) {
+        debugPrint('Background sync: offline queue process failed: $e');
+      }
+      try {
+        await syncService.flushDetailed();
+      } on Object catch (e) {
+        debugPrint('Background sync: outbox flush failed: $e');
+      }
+      if (await leases.fenceInvalid(lease.fencingToken)) {
+        debugPrint('Background sync: lease invalidated by foreground — stopping before the drain/pull');
+        return;
+      }
+      try {
+        await pendingAssets.drain(background: true);
+      } on Object catch (e) {
+        debugPrint('Background sync: pending asset drain failed: $e');
+      }
+      if (await leases.fenceInvalid(lease.fencingToken)) {
+        debugPrint('Background sync: lease invalidated by foreground — stopping before pull');
+        return;
+      }
+      try {
+        await syncService.pull();
+      } on Object catch (e) {
+        debugPrint('Background sync: pull failed: $e');
+      }
+    }, refreshLease: false);
   } finally {
     await leases.releaseBackground(lease.fencingToken);
   }

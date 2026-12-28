@@ -206,6 +206,8 @@ void main() {
     await producer.setWorkspaceId(workspaceId);
     producer.workspaceKey = workspaceKey;
     await producer.pull();
+    await producer.settleCheckpointUploads();
+    await producer.settleCheckpointUploads();
     await producerDb.close();
     AppDatabase.reset();
     expect(relay.snapshotUpToSeq, 42);
@@ -239,6 +241,7 @@ void main() {
     try {
       final putsBefore = relay.putCount;
       await consumer.service.pull();
+      await consumer.service.settleCheckpointUploads();
       expect(await consumer.watermarks.getCursorSeq(workspaceId), 45);
       expect(await consumer.watermarks.getVerifiedSeq(workspaceId), 0);
       expect(relay.putCount, putsBefore);
@@ -254,6 +257,7 @@ void main() {
     try {
       final putsBefore = relay.putCount;
       await consumer.service.pull();
+      await consumer.service.settleCheckpointUploads();
       expect(await consumer.watermarks.getVerifiedSeq(workspaceId), 45);
       expect(await consumer.watermarks.getRebuildPending(workspaceId), isFalse);
       expect(relay.putCount, putsBefore + 1);
@@ -262,6 +266,7 @@ void main() {
       final fresh = await openConsumer();
       try {
         await fresh.service.pull();
+      await fresh.service.settleCheckpointUploads();
         expect(await fresh.service.cache.getByUuid(nodeId(45)), isNotNull);
       } finally {
         await fresh.db.close();
@@ -282,6 +287,7 @@ void main() {
     try {
       final putsBefore = relay.putCount;
       await consumer.service.pull();
+      await consumer.service.settleCheckpointUploads();
       expect(await consumer.watermarks.getCursorSeq(workspaceId), 45);
       expect(await consumer.service.cache.getByUuid(nodeId(1)), isNotNull);
       expect(relay.putCount, putsBefore);

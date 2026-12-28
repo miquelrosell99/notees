@@ -17,8 +17,10 @@
  *    server-wide across workspaces) powering oldestSeq / prunedEnvelopeCount.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, linkSync, mkdirSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { rename, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { finished, pipeline } from "node:stream/promises";
 
 import Database from "better-sqlite3";
 import { PROTOCOL_VERSION, type WireEnvelope } from "@notees/protocol";
@@ -512,12 +514,54 @@ export class RelayStorage {
     const path = this.snapshotPath(snapshotId);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, bytes);
+    this.recordSnapshotRow(workspaceId, snapshotId, keyEpoch, upToSeq, bytes.length, storeSchemaVersion);
+  }
+
+  /** Atomic file-based snapshot save: moves a staged image into place without loading it into RAM. */
+  async saveSnapshotFromFile(
+    workspaceId: string,
+    snapshotId: string,
+    keyEpoch: number,
+    upToSeq: number,
+    sourcePath: string,
+    storeSchemaVersion: number | null = null,
+  ): Promise<void> {
+    const info = await stat(sourcePath);
+    if (info.size === 0) {
+      throw new SnapshotGuardError("refusing to save an empty snapshot image");
+    }
+    const path = this.snapshotPath(snapshotId);
+    mkdirSync(dirname(path), { recursive: true });
+    await rename(sourcePath, path);
+    this.recordSnapshotRow(workspaceId, snapshotId, keyEpoch, upToSeq, info.size, storeSchemaVersion);
+  }
+
+  /** Temp staging path inside the snapshot directory (same filesystem as final snapshots). */
+  stagingSnapshotPath(token: string): string {
+    return join(this.snapshotDir, `.staging-${token}.sealed`);
+  }
+
+  /** Path + byte size of a stored snapshot image, or null when missing. */
+  snapshotFileInfo(snapshotId: string): { path: string; size: number } | null {
+    const path = this.snapshotPath(snapshotId);
+    if (!existsSync(path)) return null;
+    return { path, size: statSync(path).size };
+  }
+
+  private recordSnapshotRow(
+    workspaceId: string,
+    snapshotId: string,
+    keyEpoch: number,
+    upToSeq: number,
+    size: number,
+    storeSchemaVersion: number | null,
+  ): void {
     this.db
       .prepare(
         `INSERT INTO snapshot (id, workspace_id, key_epoch, up_to_seq, size, sealed, store_schema_version, created_at)
          VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
       )
-      .run(snapshotId, workspaceId, keyEpoch, upToSeq, bytes.length, storeSchemaVersion, new Date().toISOString());
+      .run(snapshotId, workspaceId, keyEpoch, upToSeq, size, storeSchemaVersion, new Date().toISOString());
     // A sealed checkpoint covering the archived pre-v4 range supersedes those
     // rows: any member client re-checkpointed the workspace, so every future
     // device bootstraps from this checkpoint instead.
@@ -561,12 +605,6 @@ export class RelayStorage {
     return row ?? null;
   }
 
-  readSnapshotData(snapshotId: string): Buffer | null {
-    const path = this.snapshotPath(snapshotId);
-    if (!existsSync(path)) return null;
-    return readFileSync(path);
-  }
-
   snapshotCount(workspaceId: string): number {
     return (
       this.db
@@ -582,10 +620,37 @@ export class RelayStorage {
    * 'wx' flag makes a duplicate index fail loud (EEXIST) — a committed
    * window must never be silently overwritten.
    */
-  saveSnapshotPart(uploadId: string, index: number, bytes: Buffer): void {
+  /** Publishes a fully streamed temp part exclusively (duplicate index fails EEXIST). */
+  publishSnapshotPart(uploadId: string, index: number, tempPath: string): void {
     const dir = join(this.partsDir, uploadId);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, String(index)), bytes, { flag: "wx" });
+    const target = join(dir, String(index));
+    linkSync(tempPath, target);
+  }
+
+  /** Streams parts 0..count-1 sequentially into destinationPath and returns total size. */
+  async concatenateSnapshotPartsToFile(uploadId: string, count: number, destinationPath: string): Promise<number> {
+    const dir = join(this.partsDir, uploadId);
+    if (!existsSync(dir)) throw new Error(`unknown upload ${uploadId}`);
+    const out = createWriteStream(destinationPath);
+    try {
+      for (let index = 0; index < count; index += 1) {
+        const path = join(dir, String(index));
+        if (!existsSync(path)) throw new Error(`missing snapshot part ${index} for upload ${uploadId}`);
+        await pipeline(createReadStream(path), out, { end: false });
+      }
+      out.end();
+      await finished(out);
+    } catch (error) {
+      out.destroy();
+      try {
+        rmSync(destinationPath, { force: true });
+      } catch {
+        // Best-effort partial cleanup.
+      }
+      throw error;
+    }
+    return (await stat(destinationPath)).size;
   }
 
   /** The staged part indexes for an upload (empty when unknown/torn). */
@@ -596,19 +661,6 @@ export class RelayStorage {
       .map((name) => Number(name))
       .filter((n) => Number.isInteger(n) && n >= 0)
       .sort((a, b) => a - b);
-  }
-
-  /** The upload's parts 0..count-1 in order; throws when a part is missing. */
-  readSnapshotParts(uploadId: string, count: number): Buffer[] {
-    const dir = join(this.partsDir, uploadId);
-    if (!existsSync(dir)) throw new Error(`unknown upload ${uploadId}`);
-    const chunks: Buffer[] = [];
-    for (let index = 0; index < count; index += 1) {
-      const path = join(dir, String(index));
-      if (!existsSync(path)) throw new Error(`missing snapshot part ${index} for upload ${uploadId}`);
-      chunks.push(readFileSync(path));
-    }
-    return chunks;
   }
 
   deleteSnapshotParts(uploadId: string): void {

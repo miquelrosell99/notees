@@ -9,6 +9,18 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart' as ffi;
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
 import '../../core/constants/system.dart';
+import '../repositories/node_cache_repository.dart';
+
+const String bulkReplayMarkerKey = 'notees:bulk_window_open';
+
+Future<void> migrateLastSnapshotUploadV55(DatabaseExecutor db) async {
+  final columns = await db.rawQuery('PRAGMA table_info(sync_watermark)');
+  if (!columns.any((c) => c['name'] == 'last_snapshot_upload_at')) {
+    await db.execute(
+      'ALTER TABLE sync_watermark ADD COLUMN last_snapshot_upload_at INTEGER',
+    );
+  }
+}
 
 /// v52 outbox migration — top-level + `DatabaseExecutor` so tests can run it
 /// inside an explicit transaction / repeated entry to prove idempotency.
@@ -264,9 +276,10 @@ class AppDatabase {
       return factory.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 54,
+          version: 55,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
+          onOpen: _onOpen,
         ),
       );
     }
@@ -279,19 +292,25 @@ class AppDatabase {
       return ffi.databaseFactoryFfi.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 54,
+          version: 55,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
+          onOpen: _onOpen,
         ),
       );
     }
     return openDatabase(
       path,
-      version: 54,
+      version: 55,
       password: encryptionPassword,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
+      onOpen: _onOpen,
     );
+  }
+
+  static Future<void> _onOpen(Database db) async {
+    await NodeCacheRepository.healBulkReplayWindow(db);
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -348,6 +367,7 @@ class AppDatabase {
     await _migrateV51(db);
     await _migrateV53(db);
     await createSyncLeaseV54(db);
+    await migrateLastSnapshotUploadV55(db);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -513,6 +533,9 @@ class AppDatabase {
     }
     if (oldVersion < 54) {
       await _migrateV54(db);
+    }
+    if (oldVersion < 55) {
+      await migrateLastSnapshotUploadV55(db);
     }
   }
 
@@ -2328,6 +2351,7 @@ class AppDatabase {
     await _createNodeAsset(db);
     await _migrateV53(db);
     await createSyncLeaseV54(db);
+    await migrateLastSnapshotUploadV55(db);
   }
 
   Future<int> enqueue(String method, String payload) async {

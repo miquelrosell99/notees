@@ -71,6 +71,8 @@ void main() {
   /// into [captured]. Upload answers a camelCase 201 row; download serves
   /// [blob], carrying [ivHeader] as `x-notees-asset-iv` when given; /info
   /// answers [infoIv] (omitted when null).
+  final filePartBytesCache = <MultipartFile, Uint8List>{};
+
   Dio assetDio(
     List<RequestOptions> captured, {
     Uint8List? blob,
@@ -80,8 +82,18 @@ void main() {
     final dio = Dio();
     dio.interceptors.add(
       InterceptorsWrapper(
-        onRequest: (options, handler) {
+        onRequest: (options, handler) async {
           captured.add(options);
+          if (options.path == '/assets' &&
+              options.method == 'POST' &&
+              options.data is FormData) {
+            for (final entry in (options.data! as FormData).files) {
+              final chunks = await entry.value.finalize().toList();
+              filePartBytesCache[entry.value] = Uint8List.fromList(
+                chunks.expand((c) => c).toList(),
+              );
+            }
+          }
           if (options.path == '/assets' && options.method == 'POST') {
             handler.resolve(Response(
               requestOptions: options,
@@ -147,6 +159,8 @@ void main() {
 
   /// Drains a multipart part to bytes (dio 5.7+ finalize is a plain stream).
   Future<Uint8List> readPart(MultipartFile part) async {
+    final cached = filePartBytesCache[part];
+    if (cached != null) return cached;
     final chunks = await part.finalize().toList();
     final total = chunks.fold<int>(0, (sum, chunk) => sum + chunk.length);
     final out = Uint8List(total);

@@ -35,6 +35,9 @@ All notable changes to this project are documented in this file. Add new entries
 - **feat(flutter): add native workflow-rule evaluation.** Fresh state-changing remote envelopes now evaluate enabled rules against the local QueryAST projection, write ordinary sealed `rules-engine` property/class actions through the durable outbox, and upload acknowledged-id run audits with loop, depth, and failure outcomes. Serialized workspace-safe evaluation suppresses duplicate deliveries, historical rebuild replay, and repeated trigger identities, so checkpoint restores cannot duplicate actions. Width-aware offline-banner wrapping removes its collapse-time overflow.
 - Flutter Peek reference cards replace the bottom open-node bar: live read-only node cards dock in a right rail on wide screens and open in a bottom sheet on phones, with Shift+click, Shift+Enter, menu, and Ctrl/Cmd+Shift+P entry points, alias-terminal resolution, and Open in main view that keeps back navigation intact.
 
+- Added a maintained Linux AOT sync benchmark matrix and structured sync stage timings/counters covering cold replay, snapshot restore, 64 MiB decryption, dependency parking, workflow sync, outbox push, and steady-state edits.
+
+
 ### Changed
 
 - Simplified changelog guidance to produce concise, user-focused entries and removed per-change verification sections.
@@ -50,6 +53,12 @@ All notable changes to this project are documented in this file. Add new entries
 
 - **docs(changelog): switch to Keep a Changelog in root `CHANGELOG.md` and summarize fragments.** Retired the per-change fragment system (`docs/changelog/entries/`, generated monthly pages/index, `pnpm changelog:build`, and fragment-sync CI step); historical fragments were condensed into `## YYYY-MM` monthly summary sections below (full original detail remains in git history at pre-fold commit `7652c0808`), with no separate `.archive` files. New entries are written under `## [Unreleased]` in `Added`/`Changed`/`Deprecated`/`Removed`/`Fixed`/`Security` groups and promoted to `## [X.Y.Z] - YYYY-MM-DD` on core `v*` release commits; separately tagged clients keep their `clients/<name>/CHANGELOG.md` version files. `scripts/gates/check-changelog.mjs` is now a Keep a Changelog format gate inside `pnpm docs:check` and CI `docs-and-changelog`.
 - **feat(web): unified node viewer for whiteboard pages and lazy layout tokens.** `whiteboard`-classed pages (and legacy token-bearing pages) default to Freeform view inside the standard page viewer instead of replacing the whole card chrome with a chrome-less canvas: the nodeview top bar, view switcher, header, and panels stay available, and embedded feed entries and hover previews use the bounded scroll-priority mini-canvas. Whiteboard pages and token-less hosts no longer write a `whiteboard` token merely on open — `WhiteboardCanvas` resolves its layout token from `hostId` (optional preferred `tokenIndex`) and upserts on geometry commit.
+
+- Made Flutter cold sync replay more than 5x faster on the Linux AOT benchmark: bounded sub-batch transactions with per-envelope savepoints, crash-healed bulk search and edge deferral, batched CRDT and index writes, and one post-bulk store notification instead of per-batch query fan-out.
+- Made Flutter checkpoint publication follow the six-hour and 50,000-op interval policy with durable upload timestamps and publish detached from interactive pull completion on a coalesced, serialized pipeline.
+- Streamed relay snapshot downloads, uploads, and multipart commit so large checkpoints do not block the relay event loop or concatenate whole-image buffers, and throttled Flutter progress notifications and live-region announcements.
+- Applied acknowledged local Flutter outbox writes once (skipping post-ack derived reapply for known local echoes and repairing only missing echoes), batched workflow candidate matching with IN queries, and switched Flutter status outbox counts to SQL counts.
+
 
 ### Fixed
 
@@ -70,6 +79,14 @@ All notable changes to this project are documented in this file. Add new entries
 - **fix(web): narrow Freeform canvas clipping inside stacked side panels.** On viewports up to 768px, the panelled frame's base `flex: 1` rule overrode its own narrow `flex: none` override by cascade order while PageView's `.nt-page-content` kept its inner `overflow-y: auto` scroller, collapsing the content cell so stacked panel cards covered the Freeform canvas. Scoped overrides under the narrow media query give `.nt-main-frame__content` and `.nt-page-content` `flex: none` and `overflow: visible` on Freeform pages and on panelled pages hosting a live embedded whiteboard canvas (`.nt-wb-embedded` via `:has`), so the frame's outer body is the single vertical scroller and embedded whiteboards in outline rows also render uncollided. Shared `MainContentFrame` behavior for other hosts is unchanged.
 - Fixed Flutter editor route changes via declarative `go()` reusing editor state across node IDs, which could write one node's blocks into another page or discard unsaved edits made inside the autosave debounce window.
 - Fixed the web right-rail "Collapse others" card action collapsing only the selected card and expanding all others; it now collapses every other peek card while keeping the chosen card expanded.
+
+- Moved password scrypt derivation, snapshot AES-GCM file seal/decrypt, and asset file sealing onto worker isolates so large key and snapshot operations no longer freeze the UI while keeping wire and asset formats unchanged.
+- Fixed Flutter catch-up sequence metadata parsing so exact relay sequence numbers, including cross-workspace and pruned-log gaps, are used instead of invented sequential values.
+- Added a 30-second idle-chunk watchdog with bounded retries and partial-file cleanup to Flutter snapshot downloads so stalled connections cannot leave initial sync pending indefinitely.
+- Made Flutter snapshot import stream bounded batched chunks without retaining duplicate whole tables and rebuild search without leaving stale plaintext FTS rows.
+- Stopped Flutter initial history and checkpoint-restore tails from firing historical workflow rule actions, while live post-bootstrap reconnect pulls still apply genuinely new matches once.
+- Resolved workspace key custody before Android Workmanager background flush and pull, shared the metered-network checkpoint gate and a single-flight foreground/background cycle with lease refresh, and deferred startup widget refreshes until initial pull settles.
+
 
 ## 2026-12
 

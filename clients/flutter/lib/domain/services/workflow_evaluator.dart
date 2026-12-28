@@ -6,6 +6,7 @@ import '../models/relay/operation_envelope.dart';
 import '../query/query_ast.dart';
 import '../query/query_compiler.dart';
 import 'workflow_rule_validation.dart';
+import 'sync_metrics.dart';
 
 const rulesEngineClient = 'rules-engine';
 const workflowMaxDepth = 1;
@@ -83,6 +84,15 @@ class WorkflowEvaluator {
   }
 
   Future<void> evaluate(List<OperationEnvelope> batch) async {
+    final sw = Stopwatch()..start();
+    try {
+      await _evaluateBatch(batch);
+    } finally {
+      SyncMetrics.instance.record('workflow.evaluate', sw.elapsedMicroseconds, items: batch.length);
+    }
+  }
+
+  Future<void> _evaluateBatch(List<OperationEnvelope> batch) async {
     late final List<WorkflowRule> rules;
     try {
       rules = (await _rules()).where((rule) => rule.enabled).toList();
@@ -102,19 +112,35 @@ class WorkflowEvaluator {
     for (final envelope in batch) {
       final inherited = _causedChains.remove(envelope.id) ?? <String>{};
       final depth = envelope.client == rulesEngineClient ? 1 : 0;
+      final candidates = _affectedNodeCandidates(envelope);
+      if (candidates.isEmpty) continue;
       for (final entry in compiled) {
         if (!_triggerMatches(entry.rule.triggerOpType, envelope)) continue;
-        for (final nodeId in _affectedNodeCandidates(envelope)) {
-          var matched = false;
+        final pending = <String>[
+          for (final nodeId in candidates)
+            if (!_completedTriggers.contains('${entry.rule.id}:${envelope.id}:$nodeId'))
+              nodeId,
+        ];
+        if (pending.isEmpty) continue;
+        final matchedIds = <String>{};
+        for (var i = 0; i < pending.length; i += 400) {
+          final end = i + 400 < pending.length ? i + 400 : pending.length;
+          final slice = pending.sublist(i, end);
+          final ph = slice.map((_) => '?').join(',');
           try {
-            final db = await _database.database;
+            final db = await _database.executor;
+            SyncMetrics.instance.increment('workflow.match_queries');
             final rows = await db.rawQuery(
-              'SELECT 1 FROM (${entry.query.sql}) q WHERE q.uuid = ?',
-              [...entry.query.params, nodeId],
+              'SELECT q.uuid FROM (${entry.query.sql}) q WHERE q.uuid IN ($ph)',
+              [...entry.query.params, ...slice],
             );
-            matched = rows.isNotEmpty;
+            for (final r in rows) {
+              matchedIds.add(r['uuid'] as String);
+            }
           } catch (_) {}
-          if (!matched) continue;
+        }
+        for (final nodeId in pending) {
+          if (!matchedIds.contains(nodeId)) continue;
           final triggerIdentity = '${entry.rule.id}:${envelope.id}:$nodeId';
           if (!_completedTriggers.add(triggerIdentity)) continue;
           final fired = await _fire(

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -7,6 +8,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:pointycastle/key_derivators/api.dart' show ScryptParameters;
 import 'package:pointycastle/key_derivators/scrypt.dart' show Scrypt;
 
+import '../../services/sync_metrics.dart';
 import './hlc.dart';
 import './operation_envelope.dart';
 
@@ -143,6 +145,29 @@ Uint8List deriveScryptKeyBytes(
   return out;
 }
 
+/// Off-isolate [deriveScryptKeyBytes] for login/unlock paths: pointycastle
+/// scrypt is synchronous pure Dart (~128 MiB scratch at N=131072), so running
+/// it on a worker isolate keeps the UI event loop responsive.
+Future<Uint8List> deriveScryptKeyBytesAsync(
+  String password,
+  List<int> salt, {
+  int? n,
+  int? r,
+  int? p,
+}) async {
+  // Unit/widget tests run FakeAsync zones where un-pumped isolate ports stall;
+  // production and AOT drive probes run on a worker isolate off the UI thread.
+  if (Platform.environment['FLUTTER_TEST'] == 'true') {
+    return deriveScryptKeyBytes(password, salt, n: n, r: r, p: p);
+  }
+  final sw = Stopwatch()..start();
+  return Isolate.run(
+    () => deriveScryptKeyBytes(password, salt, n: n, r: r, p: p),
+  ).whenComplete(() {
+    SyncMetrics.instance.record('auth.scrypt', sw.elapsedMicroseconds);
+  });
+}
+
 /// `keyVerifierOf` in crypto.ts: HMAC-SHA256(derivedKey, "notees-key-check").
 Future<List<int>> keyVerifierBytes(List<int> derivedKeyBytes) async {
   final mac = await Hmac.sha256().calculateMac(
@@ -159,7 +184,7 @@ SecretKey generateMasterKey() => SecretKey(randomBytes(32));
 /// (`createKdfRecord` in crypto.ts).
 Future<KdfRecord> createKdfRecord(SecretKey masterKey, String password) async {
   final salt = randomBytes(16);
-  final wrapKeyBytes = deriveScryptKeyBytes(password, salt);
+  final wrapKeyBytes = await deriveScryptKeyBytesAsync(password, salt);
   final iv = randomBytes(12);
   final box = await AesGcm.with256bits().encrypt(
     await masterKey.extractBytes(),
@@ -189,8 +214,13 @@ Future<KdfRecord> createKdfRecord(SecretKey masterKey, String password) async {
 Future<SecretKey> unwrapMasterKey(String password, KdfRecord record) async {
   final salt = b64uDecode(record.salt);
   final params = _scryptParamsFromRecord(record);
-  final wrapKeyBytes =
-      deriveScryptKeyBytes(password, salt, n: params.n, r: params.r, p: params.p);
+  final wrapKeyBytes = await deriveScryptKeyBytesAsync(
+    password,
+    salt,
+    n: params.n,
+    r: params.r,
+    p: params.p,
+  );
   final expected = b64uDecode(record.keyVerifier);
   final actual = await keyVerifierBytes(wrapKeyBytes);
   if (!_constantTimeEqual(actual, expected)) {
@@ -354,42 +384,25 @@ Future<Uint8List> decryptBytes(
   return Uint8List.fromList(plain);
 }
 
-/// File-based counterpart of [encryptBytes] for the snapshot pipeline
-/// (mirrors [decryptBytesToFile]): reads the plaintext image from
-/// [sourcePath] once, seals it `iv(12) ‖ tag(16) ‖ ct`, and writes the
-/// sealed blob to [destinationPath]. The output is assembled into one
-/// fresh buffer; the cipher's ciphertext/mac buffers are copied in place.
-Future<void> encryptBytesToFile(
-  SecretKey workspaceKey,
-  String sourcePath,
-  String destinationPath,
-) async {
+Future<void> _encryptFileWorker((List<int>, String, String) args) async {
+  final (keyBytes, sourcePath, destinationPath) = args;
   final bytes = await File(sourcePath).readAsBytes();
   final iv = randomBytes(12);
   final box = await AesGcm.with256bits().encrypt(
     bytes,
-    secretKey: workspaceKey,
+    secretKey: SecretKey(keyBytes),
     nonce: iv,
   );
-  final out = Uint8List(28 + box.cipherText.length);
-  out.setRange(0, 12, iv);
-  out.setRange(12, 28, box.mac.bytes);
-  out.setRange(28, out.length, box.cipherText);
-  await File(destinationPath).writeAsBytes(out, flush: true);
+  final sink = File(destinationPath).openWrite();
+  sink.add(iv);
+  sink.add(box.mac.bytes);
+  sink.add(box.cipherText);
+  await sink.flush();
+  await sink.close();
 }
 
-/// File-based inverse of [encryptBytes] for the snapshot pipeline: reads
-/// the sealed blob from [sourcePath] ONCE, decrypts single-shot (AES-256-GCM
-/// is not streamable — the wire format would have to change), and writes the
-/// plaintext to [destinationPath]. Zero-copy where possible: the SecretBox is
-/// built from sublist VIEWS of the read buffer (no `sublist` copies) and the
-/// cipher's output buffer is reused when it is already a [Uint8List].
-/// Lets [SecretBoxAuthenticationError] propagate on a wrong key or tampering.
-Future<void> decryptBytesToFile(
-  SecretKey workspaceKey,
-  String sourcePath,
-  String destinationPath,
-) async {
+Future<void> _decryptFileWorker((List<int>, String, String) args) async {
+  final (keyBytes, sourcePath, destinationPath) = args;
   final bytes = await File(sourcePath).readAsBytes();
   if (bytes.length < 12 + 16 + 1) {
     throw const FormatException('sealed blob is too short');
@@ -401,10 +414,47 @@ Future<void> decryptBytesToFile(
   );
   final plain = await AesGcm.with256bits().decrypt(
     box,
-    secretKey: workspaceKey,
+    secretKey: SecretKey(keyBytes),
   );
   final Uint8List out = plain is Uint8List ? plain : Uint8List.fromList(plain);
-  await File(destinationPath).writeAsBytes(out, flush: true);
+  final sink = File(destinationPath).openWrite();
+  sink.add(out);
+  await sink.flush();
+  await sink.close();
+}
+
+/// File-based counterpart of [encryptBytes]: seals `iv(12) ‖ tag(16) ‖ ct`
+/// on a worker isolate in app/profile runs (only the 32-byte raw key crosses;
+/// zero ciphertext/plaintext buffers on the UI isolate). Wire format unchanged.
+Future<void> encryptBytesToFile(
+  SecretKey workspaceKey,
+  String sourcePath,
+  String destinationPath,
+) async {
+  final keyBytes = await exportWorkspaceKey(workspaceKey);
+  final args = (keyBytes, sourcePath, destinationPath);
+  if (Platform.environment['FLUTTER_TEST'] == 'true') {
+    await _encryptFileWorker(args);
+    return;
+  }
+  await Isolate.run(() => _encryptFileWorker(args));
+}
+
+/// File-based inverse of [encryptBytes]: single-shot AES-256-GCM (wire format
+/// unchanged) on a worker isolate in app/profile runs; authentication errors
+/// propagate on wrong key or tampering.
+Future<void> decryptBytesToFile(
+  SecretKey workspaceKey,
+  String sourcePath,
+  String destinationPath,
+) async {
+  final keyBytes = await exportWorkspaceKey(workspaceKey);
+  final args = (keyBytes, sourcePath, destinationPath);
+  if (Platform.environment['FLUTTER_TEST'] == 'true') {
+    await _decryptFileWorker(args);
+    return;
+  }
+  await Isolate.run(() => _decryptFileWorker(args));
 }
 
 /// The raw 32-byte key behind a [SecretKey] (`exportWorkspaceKey` in

@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import '../../data/repositories/relay_client.dart';
 import '../../domain/models/relay/payload_crypto.dart';
 import '../../domain/services/keyring_crypto.dart';
+import '../../domain/services/sync_metrics.dart';
 import '../secure/secure_storage.dart';
 
 /// Crypto custody — client-side key custody for the E2EE boundary
@@ -510,6 +511,24 @@ Future<KeyringCrypto?> resolveWorkspaceKeyring(Dio dio, String workspaceId) asyn
 /// Flutter sessions are always user (session-token) sessions; the web's
 /// API-key-session arm (the workspaces listing's `encrypted` flag, the key
 /// route being user custody) has no counterpart sign-in mode here.
+Future<WorkspaceKeyResolution> resolveBackgroundWorkspaceCustody(
+  Dio dio,
+  String workspaceId,
+) {
+  return SyncMetrics.instance.measure('auth.background_custody', () async {
+    await restoreMasterKeyFromStorage();
+    noteActiveWorkspace(workspaceId);
+    final resolution = await resolveWorkspaceKey(dio, workspaceId);
+    final keyring = resolution.keyring;
+    if (keyring != null) {
+      adoptWorkspaceKeyring(workspaceId, keyring);
+    } else if (resolution.key != null) {
+      cacheWorkspaceKey(workspaceId, resolution.key!);
+    }
+    return resolution;
+  });
+}
+
 Future<WorkspaceKeyResolution> resolveWorkspaceKey(
   Dio dio,
   String workspaceId,

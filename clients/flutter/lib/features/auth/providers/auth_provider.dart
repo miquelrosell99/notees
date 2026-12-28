@@ -395,6 +395,12 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  Future<void>? _lastWorkspacePull;
+
+  /// Most recent workspace-entry pull flight (used to sequence non-urgent
+  /// startup reads such as widget snapshots after the pull settles).
+  Future<void>? get lastWorkspacePull => _lastWorkspacePull;
+
   /// Fire-and-forget convergence pull after entering a workspace (the web
   /// client's connect() syncs on entry). Sync runs in the BACKGROUND: the
   /// shell is already interactive — [SyncStatusProvider] drives the thin top
@@ -439,26 +445,26 @@ class AuthProvider extends ChangeNotifier {
       );
     };
     status.syncStarted();
-    unawaited(
-      sync.pull().then((_) async {
-        if (status.isDisposed) return;
-        final pending = await sync.pendingOutboxCount();
-        final health = await sync.projectionHealth();
-        final remoteQ = await sync.remoteQuarantinedCount();
-        final remoteD = await sync.remoteDeferredCount();
-        if (status.isDisposed) return;
-        status.syncCompleted(
-          pendingCount: pending,
-          projectionHealth: health,
-          remoteQuarantined: remoteQ,
-          remoteDeferred: remoteD,
-        );
-      }).catchError((Object e) {
-        debugPrint('AuthProvider: workspace pull failed: $e');
-        if (status.isDisposed) return;
-        status.syncFailed(e);
-      }),
-    );
+    final pullFlight = sync.pull().then((_) async {
+      if (status.isDisposed) return;
+      final pending = await sync.pendingOutboxCount();
+      final health = await sync.projectionHealth();
+      final remoteQ = await sync.remoteQuarantinedCount();
+      final remoteD = await sync.remoteDeferredCount();
+      if (status.isDisposed) return;
+      status.syncCompleted(
+        pendingCount: pending,
+        projectionHealth: health,
+        remoteQuarantined: remoteQ,
+        remoteDeferred: remoteD,
+      );
+    }).catchError((Object e) {
+      debugPrint('AuthProvider: workspace pull failed: $e');
+      if (status.isDisposed) return;
+      status.syncFailed(e);
+    });
+    _lastWorkspacePull = pullFlight;
+    unawaited(pullFlight);
   }
 
   /// Re-runs the workspace-entry pull after a surfaced failure (the error

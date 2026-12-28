@@ -128,9 +128,39 @@ walk.
 
 **sqflite rule:** repositories use `AppDatabase.executor` (zone override from
 `runWithDatabaseExecutor`) and `runExecutorTransaction` — inside a remote unit
-always wrap work in `rootDb.transaction((txn) => runWithDatabaseExecutor(txn, ...))`
-and NEVER touch `_database.database` or `db.batch()` inside it (root handle locks
-and `Database.batch` emits `BEGIN IMMEDIATE`; use `Transaction` executor). Local
+always wrap ALL writes (both `appliers.apply` AND `relay_operations` recorders)
+in `rootDb.transaction((txn) => runWithDatabaseExecutor(txn, () => ...))`
+and NEVER touch `_database.database` or root `db.batch()` inside it (root handle locks
+and `Database.batch` emits `BEGIN IMMEDIATE`; use `Transaction` executor).
+Per-envelope SAVEPOINTs must run via `txn.rawQuery('SAVEPOINT ...' / 'ROLLBACK TO
+SAVEPOINT ...' / 'RELEASE SAVEPOINT ...')` — NEVER `txn.execute` on `ROLLBACK ...`,
+which sqflite's `getSqlInTransactionArgument` flags as transaction exit.
+
+**Flutter sync bulk window, FakeAsync yields, and checkpoint policy:**
+- Cold pulls (`cursorSeq == 0 && verifiedSeq == 0`) wrap `_pullGeneration` in
+  `_withBulkReplayWindow` (`NodeCacheRepository.beginBulkReplay` / `endBulkReplay`):
+  marker `notees:bulk_window_open` in `sync_state` commits before `synchronous=OFF`
+  / `journal_mode=MEMORY`; search and edge maintenance defer and rebuild once at
+  `endBulkReplay` (pragmas restored before rebuild); `AppDatabase._onOpen` heals a
+  torn marker via `healBulkReplayWindow` before reads. Bus notifications during
+  bulk coalesce to one post-bulk notify.
+- `applyBatch` chunks root transactions at `subBatchSize` (default 100) with
+  per-envelope `rawQuery` savepoints and an in-memory `_DrainContext` refreshed at
+  park time; `SyncV2Service._applySubBatchSize` defaults to 100. Use
+  `syncYieldEventLoop()` for chunk yields: raw `Future.delayed(Duration.zero)`
+  timers deadlock un-pumped `testWidgets` FakeAsync zones.
+- Off-isolate scrypt / snapshot file AES-GCM / asset file sealing use `Isolate.run`
+  in app/profile builds but fall back inline when `Platform.environment['FLUTTER_TEST']
+  == 'true'` — `Isolate.run` ports inside `testWidgets` FakeAsync zones also stall
+  without `tester.runAsync`. `flutter drive -d linux` does NOT set `FLUTTER_TEST`,
+  so AOT probes exercise the real `Isolate.run` path.
+- Auto-checkpoint gates run inline in `_maybeAutoUploadSnapshot`; heavy build/seal/
+  upload schedules detached on `_scheduleCheckpointPipeline` (serialized by
+  `_snapshotPipelineMutex`) with 6h/50k throttle (`last_snapshot_upload_at`, DB v55).
+  Tests asserting upload counts after `pull()` must `await service.settleCheckpointUploads()`.
+- Workflow evaluation on Flutter suppresses `suppressWorkflows` (initial cursor-zero
+  bootstrap + snapshot-restore tail) separately from `replaying` (which controls
+  `verifiedSeq` promotion — never set `replaying = true` on snapshot restore). Local
 outbox quarantine and remote quarantine (`remoteQuarantinedCount()`) are separate
 counts. `SyncStatusProvider` exposes `SyncPhase.degraded` + explicit non-clean
 headlines whenever `projectionHealth != fresh`. Shared cross-client vectors live

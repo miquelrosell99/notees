@@ -90,9 +90,13 @@ class _OfflineSyncState extends State<OfflineSync> with WidgetsBindingObserver {
       return;
     }
 
-    final errors = await _queue.process();
-
-    {
+    final errors = <String>[];
+    await sync.runCoordinatedCycle(() async {
+      try {
+        errors.addAll(await _queue.process());
+      } catch (e) {
+        errors.add('Offline queue error: $e');
+      }
       try {
         final syncErrors = (await sync.flushDetailed()).errors;
         errors.addAll(syncErrors);
@@ -117,7 +121,7 @@ class _OfflineSyncState extends State<OfflineSync> with WidgetsBindingObserver {
       } catch (e) {
         errors.add('Pull error: $e');
       }
-    }
+    });
 
     if (errors.isNotEmpty && mounted) {
       // This widget sits above MaterialApp, so its own context has no

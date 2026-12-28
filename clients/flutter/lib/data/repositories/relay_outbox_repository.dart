@@ -201,6 +201,18 @@ class RelayOutboxRepository {
 
   /// `in_flight` is a lease, never a resting state: reset persisted leases to
   /// `pending` on service open (crash / process kill recovery). Returns count.
+  Future<int> pendingCount({DateTime? before}) async {
+    final db = await _database.database;
+    final now = before ?? DateTime.now();
+    final rows = await db.rawQuery(
+      "SELECT COUNT(*) AS n FROM relay_outbox "
+      "WHERE state IN ('pending', 'failed') AND "
+      '(next_retry_at IS NULL OR next_retry_at <= ?)',
+      [now.millisecondsSinceEpoch],
+    );
+    return (rows.first['n'] as num).toInt();
+  }
+
   Future<int> recoverInFlightLeases() async {
     final db = await _database.database;
     return db.update(

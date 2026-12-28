@@ -39,7 +39,7 @@ void main() {
     final db = AppDatabase();
     final database = await db.database;
     final version = await database.rawQuery('PRAGMA user_version');
-    expect(version.single['user_version'], 54);
+    expect(version.single['user_version'], 55);
 
     // Tables from the far end of the create ladder — every step ran.
     final tables = await database.rawQuery(

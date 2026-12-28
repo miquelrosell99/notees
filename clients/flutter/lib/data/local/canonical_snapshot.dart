@@ -424,75 +424,126 @@ Future<void> populateCanonicalSnapshot(Database buildDb, DatabaseExecutor local,
 }
 
 /// Replace Flutter's local semantic tables from a verified canonical [snap]
-/// in ONE transaction. Outbox (`relay_outbox`) and sync cursors
-/// (`sync_watermark`) are never touched.
+/// in ONE transaction. Tables stream from [snap] in bounded chunks and insert
+/// in bounded batches — no whole-table Dart lists are retained. Outbox
+/// (`relay_outbox`) and sync cursors (`sync_watermark`) are never touched.
 Future<void> importCanonicalSnapshot(Database local, Database snap, String workspaceId) async {
   final refusal = await verifyCanonicalConnection(snap);
   if (refusal != null) throw StateError(refusal);
   final remoteWs = {
-    for (final r in await snap.rawQuery('SELECT DISTINCT workspace_id FROM node')) r['workspace_id'] as String,
+    for (final r in await snap.rawQuery('SELECT DISTINCT workspace_id FROM node'))
+      r['workspace_id'] as String,
   };
   if (remoteWs.length != 1 || !remoteWs.contains(workspaceId)) {
     throw StateError('snapshot image is not a single workspace');
   }
 
-  final nodeRows = await snap.rawQuery('SELECT * FROM node ORDER BY id');
-  final childOrder = await snap.rawQuery('SELECT * FROM node_child_order');
-  final positionByChild = {for (final r in childOrder) r['child_id'] as String: r['position'] as String};
-  final trashedIds = {for (final r in await snap.rawQuery('SELECT node_id FROM trash')) r['node_id'] as String};
-  final classes = await snap.rawQuery('SELECT * FROM class ORDER BY id');
-  final schemas = await snap.rawQuery('SELECT * FROM property_schema ORDER BY id');
-  final bindings = await snap.rawQuery('SELECT * FROM class_property ORDER BY class_id, property_schema_id');
-  final appMeta = await snap.rawQuery('SELECT key, value FROM app_meta');
-  final applied = await snap.rawQuery('SELECT id, applied_at FROM applied_envelope ORDER BY seq');
-  final subtrees = await snap.rawQuery('SELECT * FROM subtree_capability');
-
   final manifest = loadCanonicalManifest();
-  final sharedCopies = <String, List<Map<String, Object?>>>{};
-  for (final table in manifest['tables'] as List<dynamic>) {
-    final name = (table as Map<String, dynamic>)['name'] as String;
-    if (const {
-      'node',
-      'node_child_order',
-      'class',
-      'class_extends',
-      'class_hierarchy',
-      'class_member_set',
-      'tag_member_set',
-      'property_schema',
-      'class_property',
-      'property_value',
-      'property_value_tombstone',
-      'property_value_element_tombstone',
-      'node_property',
-      'collection_member',
-      'node_asset',
-      'trash',
-      'app_meta',
-      'applied_envelope',
-      'quarantined_envelope',
-      'subtree_capability',
-      'node_link',
-      'edge',
-    }.contains(name)) {
-      continue;
-    }
-    sharedCopies[name] = await snap.rawQuery('SELECT * FROM ${quoteIdent(name)}');
+  final manifestTables = [
+    for (final t in manifest['tables'] as List<dynamic>)
+      (t as Map<String, dynamic>)['name'] as String,
+  ];
+
+  const sharedHandledSeparately = {
+    'node',
+    'node_child_order',
+    'class',
+    'class_extends',
+    'class_hierarchy',
+    'class_member_set',
+    'tag_member_set',
+    'property_schema',
+    'class_property',
+    'property_value',
+    'property_value_tombstone',
+    'property_value_element_tombstone',
+    'node_property',
+    'collection_member',
+    'node_asset',
+    'trash',
+    'app_meta',
+    'applied_envelope',
+    'quarantined_envelope',
+    'subtree_capability',
+    'node_link',
+    'edge',
+  };
+
+  final existsLocal = <String, bool>{};
+  final columnsLocal = <String, Set<String>>{};
+  for (final table in {
+    'node_cache',
+    'class_cache',
+    'property_schema',
+    'class_property',
+    'class_member_set',
+    'tag_member_set',
+    'class_extends',
+    'property_value',
+    'property_value_tombstone',
+    'property_value_element_tombstone',
+    'node_property',
+    'collection_member',
+    'node_asset',
+    'trash_root',
+    'edge',
+    'relay_operations',
+    'sync_state',
+    ...manifestTables,
+  }) {
+    final exists = await _tableExists(local, table);
+    existsLocal[table] = exists;
+    if (exists) columnsLocal[table] = await _columnsOf(local, table);
   }
-  final classMembers = await snap.rawQuery('SELECT * FROM class_member_set ORDER BY node_id, class_id');
-  final classExtends = await snap.rawQuery('SELECT * FROM class_extends ORDER BY class_id, parent_class_id');
-  final propValues = await snap.rawQuery('SELECT * FROM property_value ORDER BY id');
-  final propTombstones = await snap.rawQuery('SELECT * FROM property_value_tombstone ORDER BY node_id, property_schema_id, idx');
-  final elemTombstones = await snap.rawQuery('SELECT * FROM property_value_element_tombstone ORDER BY element_id');
-  final nodeProps = await snap.rawQuery('SELECT * FROM node_property ORDER BY node_id, property_schema_id');
-  final collections = await snap.rawQuery('SELECT * FROM collection_member ORDER BY collection_id, object_id');
-  final assets = await snap.rawQuery('SELECT * FROM node_asset ORDER BY node_id, asset_id');
-  final trashRows = await snap.rawQuery('SELECT * FROM trash ORDER BY node_id');
+
+  Future<void> readSnapChunks(
+    String sql,
+    List<Object?> args,
+    int chunkSize,
+    Future<void> Function(List<Map<String, Object?>> chunk) onChunk,
+  ) async {
+    var offset = 0;
+    for (;;) {
+      final rows = await snap.rawQuery('$sql LIMIT ? OFFSET ?', [...args, chunkSize, offset]);
+      if (rows.isEmpty) break;
+      await onChunk(rows);
+      offset += rows.length;
+      if (rows.length < chunkSize) break;
+    }
+  }
 
   await local.transaction((txn) async {
+    Future<void> insertMappedChunk(
+      String table,
+      List<Map<String, Object?>> chunk,
+      Map<String, Object?> Function(Map<String, Object?>) map, {
+      ConflictAlgorithm? conflictAlgorithm,
+      bool filterLocalColumns = false,
+    }) async {
+      if (chunk.isEmpty || !(existsLocal[table] ?? false)) return;
+      final cols = columnsLocal[table];
+      for (var i = 0; i < chunk.length; i += 500) {
+        final end = i + 500 < chunk.length ? i + 500 : chunk.length;
+        final batch = txn.batch();
+        for (final raw in chunk.sublist(i, end)) {
+          final mapped = map(raw);
+          batch.insert(
+            table,
+            filterLocalColumns && cols != null
+                ? {for (final e in mapped.entries) if (cols.contains(e.key)) e.key: e.value}
+                : mapped,
+            conflictAlgorithm: conflictAlgorithm,
+          );
+        }
+        await batch.commit(noResult: true);
+      }
+    }
+
+
     for (final table in [
       'node_cache',
       'search_index',
+      'search_index_fts',
       'search_index_fts_docid',
       'class_cache',
       'property_schema',
@@ -520,31 +571,42 @@ Future<void> importCanonicalSnapshot(Database local, Database snap, String works
       'pending_dependency',
       'quarantined_envelope',
     ]) {
-      if (await _tableExists(txn, table)) await txn.delete(table);
+      if (existsLocal[table] ?? await _tableExists(txn, table)) await txn.delete(table);
     }
-    if (await _tableExists(txn, 'relay_operations')) {
+    if (existsLocal['relay_operations'] ?? false) {
       await txn.delete('relay_operations', where: 'is_local = 0');
     }
-    for (final table in sharedCopies.keys) {
-      if (!await _tableExists(txn, table)) continue;
-      final rows = sharedCopies[table]!;
-      if (rows.isEmpty) continue;
-      final localCols = await _columnsOf(txn, table);
-      final batch = txn.batch();
-      for (final row in rows) {
-        batch.insert(table, {for (final e in row.entries) if (localCols.contains(e.key)) e.key: e.value});
-      }
-      await batch.commit(noResult: true);
+
+    for (final name in manifestTables) {
+      if (sharedHandledSeparately.contains(name)) continue;
+      await readSnapChunks(
+        'SELECT * FROM ${quoteIdent(name)}',
+        const [],
+        1000,
+        (chunk) => insertMappedChunk(name, chunk, (r) => r, filterLocalColumns: true),
+      );
     }
 
-    final nodeBatch = txn.batch();
-    for (final row in nodeRows) {
-      final id = row['id'] as String;
-      final isTrashed = trashedIds.contains(id);
-      final inactive = (row['is_active'] as int? ?? 1) == 0;
-      nodeBatch.insert(
-        'node_cache',
-        {
+    await readSnapChunks('SELECT * FROM node ORDER BY id', const [], 400, (nodeRows) async {
+      final ids = [for (final r in nodeRows) r['id'] as String];
+      final ph = List.filled(ids.length, '?').join(', ');
+      final positions = await snap.rawQuery(
+        'SELECT child_id, position FROM node_child_order WHERE child_id IN ($ph)',
+        ids,
+      );
+      final positionByChild = <String, String>{
+        for (final r in positions) r['child_id'] as String: r['position'] as String,
+      };
+      final trashed = await snap.rawQuery(
+        'SELECT node_id FROM trash WHERE node_id IN ($ph)',
+        ids,
+      );
+      final trashedIds = {for (final r in trashed) r['node_id'] as String};
+      await insertMappedChunk('node_cache', nodeRows, (row) {
+        final id = row['id'] as String;
+        final isTrashed = trashedIds.contains(id);
+        final inactive = (row['is_active'] as int? ?? 1) == 0;
+        return {
           'uuid': id,
           'name': row['content'],
           'parent_uuid': row['parent_id'],
@@ -590,74 +652,71 @@ Future<void> importCanonicalSnapshot(Database local, Database snap, String works
           'aliased_node_id': row['aliased_node_id'],
           'description': row['description'],
           'list_style': row['list_style'],
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
+        };
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+
+    await readSnapChunks('SELECT * FROM class ORDER BY id', const [], 500, (classes) {
+      return insertMappedChunk('class_cache', classes, (r) => {
+            'uuid': r['id'],
+            'name': r['name'],
+            'icon': r['icon'],
+            'color': r['color'],
+            'description': r['description'],
+            'parentless_role': r['parentless_role'],
+            'display_template': r['display_template'],
+            'extends_uuid': '[]',
+            'active': r['active'],
+            'created_at': r['created_at'],
+            'updated_at': r['updated_at'],
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+
+    await readSnapChunks('SELECT * FROM property_schema ORDER BY id', const [], 500, (schemas) {
+      return insertMappedChunk('property_schema', schemas, (r) => {
+            'uuid': r['id'],
+            'workspace_id': r['workspace_id'],
+            'name': r['name'],
+            'icon': r['icon'],
+            'type': r['type'],
+            'multi': r['multi'],
+            'is_system': 0,
+            'scope': 'global',
+            'scope_class_ids': r['scope_class_ids'],
+            'validation_rules': r['validation_rules'],
+            'hide_when_empty': r['hide_when_empty'] ?? 0,
+            'default_value': r['default_value'],
+            'class_filter_uuids': r['target_class_filter'] ?? '[]',
+            'options': r['options'],
+            'date_precision': r['date_precision'],
+            'date_qualified': r['date_qualified'],
+            'number_pad': r['number_pad'],
+            'number_decimals': r['number_decimals'],
+            'number_rounding': r['number_rounding'],
+            'display': r['display'],
+            'active': r['active'],
+            'created_at': r['created_at'],
+            'updated_at': r['updated_at'],
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+
+    Map<String, Object?> identity(Map<String, Object?> r) => r;
+
+    Future<void> copyMapped(
+      String snapTable,
+      String localTable,
+      String orderBy,
+      Map<String, Object?> Function(Map<String, Object?>) map,
+    ) {
+      return readSnapChunks(
+        'SELECT * FROM ${quoteIdent(snapTable)}$orderBy',
+        const [],
+        1000,
+        (chunk) => insertMappedChunk(localTable, chunk, map, conflictAlgorithm: ConflictAlgorithm.replace),
       );
     }
-    await nodeBatch.commit(noResult: true);
 
-    final classBatch = txn.batch();
-    for (final r in classes) {
-      classBatch.insert(
-        'class_cache',
-        {
-          'uuid': r['id'],
-          'name': r['name'],
-          'icon': r['icon'],
-          'color': r['color'],
-          'description': r['description'],
-          'parentless_role': r['parentless_role'],
-          'display_template': r['display_template'],
-          'extends_uuid': '[]',
-          'active': r['active'],
-          'created_at': r['created_at'],
-          'updated_at': r['updated_at'],
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    }
-    await classBatch.commit(noResult: true);
-
-    final schemaBatch = txn.batch();
-    for (final r in schemas) {
-      schemaBatch.insert('property_schema', {
-        'uuid': r['id'],
-        'workspace_id': r['workspace_id'],
-        'name': r['name'],
-        'icon': r['icon'],
-        'type': r['type'],
-        'multi': r['multi'],
-        'is_system': 0,
-        'scope': 'global',
-        'scope_class_ids': r['scope_class_ids'],
-        'validation_rules': r['validation_rules'],
-        'hide_when_empty': r['hide_when_empty'] ?? 0,
-        'default_value': r['default_value'],
-        'class_filter_uuids': r['target_class_filter'] ?? '[]',
-        'options': r['options'],
-        'date_precision': r['date_precision'],
-        'date_qualified': r['date_qualified'],
-        'number_pad': r['number_pad'],
-        'number_decimals': r['number_decimals'],
-        'number_rounding': r['number_rounding'],
-        'display': r['display'],
-        'active': r['active'],
-        'created_at': r['created_at'],
-        'updated_at': r['updated_at'],
-      });
-    }
-    await schemaBatch.commit(noResult: true);
-
-    Future<void> insertAll(String table, List<Map<String, Object?>> rows, Map<String, Object?> Function(Map<String, Object?>) map) async {
-      if (rows.isEmpty || !await _tableExists(txn, table)) return;
-      final batch = txn.batch();
-      for (final row in rows) {
-        batch.insert(table, map(row), conflictAlgorithm: ConflictAlgorithm.replace);
-      }
-      await batch.commit(noResult: true);
-    }
-
-    await insertAll('class_property', bindings, (r) => {
+    await copyMapped('class_property', 'class_property', ' ORDER BY class_id, property_schema_id', (r) => {
           'class_id': r['class_id'],
           'property_schema_id': r['property_schema_id'],
           'active': r['active'],
@@ -667,34 +726,35 @@ Future<void> importCanonicalSnapshot(Database local, Database snap, String works
           'hlc_logical': r['hlc_logical'],
           'actor_id': r['actor_id'],
         });
-    await insertAll('class_member_set', classMembers, _toLocalNodeUuid);
-    await insertAll('tag_member_set', await snap.rawQuery('SELECT * FROM tag_member_set'), _toLocalNodeUuid);
-    await insertAll('class_extends', classExtends, (r) => r);
-    await insertAll('property_value', propValues, _toLocalNodeUuid);
-    await insertAll('property_value_tombstone', propTombstones, _toLocalNodeUuid);
-    await insertAll('property_value_element_tombstone', elemTombstones, _toLocalNodeUuid);
-    await insertAll('node_property', nodeProps, _toLocalNodeUuid);
-    await insertAll('collection_member', collections, (r) => r);
-    await insertAll('node_asset', assets, (r) => r);
-    await insertAll('trash_root', trashRows, (r) => r);
-    for (final r in await snap.rawQuery('SELECT * FROM edge')) {
-      if (await _tableExists(txn, 'edge')) {
-        await txn.insert('edge', {
-          'id': r['id'],
-          'workspace_id': r['workspace_id'],
-          'source_id': r['source_id'],
-          'target_id': r['resolved_target_id'] ?? r['target_id'],
-          'type': r['type'],
-          'verb': r['verb'],
-          'metadata': r['metadata'],
-          'is_embedded': r['is_embedded'],
-          'created_at': r['created_at'],
-        });
-      }
-    }
+    await copyMapped('class_member_set', 'class_member_set', ' ORDER BY node_id, class_id', _toLocalNodeUuid);
+    await copyMapped('tag_member_set', 'tag_member_set', '', _toLocalNodeUuid);
+    await copyMapped('class_extends', 'class_extends', ' ORDER BY class_id, parent_class_id', identity);
+    await copyMapped('property_value', 'property_value', ' ORDER BY id', _toLocalNodeUuid);
+    await copyMapped('property_value_tombstone', 'property_value_tombstone', ' ORDER BY node_id, property_schema_id, idx', _toLocalNodeUuid);
+    await copyMapped('property_value_element_tombstone', 'property_value_element_tombstone', ' ORDER BY element_id', _toLocalNodeUuid);
+    await copyMapped('node_property', 'node_property', ' ORDER BY node_id, property_schema_id', _toLocalNodeUuid);
+    await copyMapped('collection_member', 'collection_member', ' ORDER BY collection_id, object_id', identity);
+    await copyMapped('node_asset', 'node_asset', ' ORDER BY node_id, asset_id', identity);
+    await copyMapped('trash', 'trash_root', ' ORDER BY node_id', identity);
+
+    await readSnapChunks('SELECT * FROM edge ORDER BY id', const [], 500, (edges) {
+      return insertMappedChunk('edge', edges, (r) => {
+            'id': r['id'],
+            'workspace_id': r['workspace_id'],
+            'source_id': r['source_id'],
+            'target_id': r['resolved_target_id'] ?? r['target_id'],
+            'type': r['type'],
+            'verb': r['verb'],
+            'metadata': r['metadata'],
+            'is_embedded': r['is_embedded'],
+            'created_at': r['created_at'],
+          });
+    });
+
+    final appMeta = await snap.rawQuery('SELECT key, value FROM app_meta ORDER BY key');
     for (final row in appMeta) {
       final key = row['key'] as String;
-      if (key == 'workspace:$workspaceId:activeKeyEpoch') {
+      if (key == 'workspace:$workspaceId:activeKeyEpoch' && (existsLocal['sync_state'] ?? false)) {
         final parsed = jsonDecode(row['value'] as String) as Map<String, dynamic>;
         await txn.insert(
           'sync_state',
@@ -708,39 +768,44 @@ Future<void> importCanonicalSnapshot(Database local, Database snap, String works
         );
       }
     }
-    for (final r in subtrees) {
-      await txn.insert(
-        'sync_state',
-        {
-          'key': 'subtree_capability.$workspaceId.${r['key_id']}',
-          'value': jsonEncode({
-            'rootNodeId': r['root_node_id'],
-            'role': r['role'],
-            'hlc': {'physical': r['hlc_physical'], 'logical': r['hlc_logical']},
-            'actorId': r['actor_id'],
-          }),
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    }
-    for (final r in applied) {
-      await txn.insert(
-        'relay_operations',
-        {
-          'id': r['id'],
-          'workspace_id': workspaceId,
-          'actor_id': '',
-          'hlc_physical': 0,
-          'hlc_logical': 0,
-          'affected_node_ids': '[]',
-          'op_type': 'snapshot.applied',
-          'payload': '{}',
-          'timestamp': r['applied_at'],
-          'is_local': 0,
-        },
-        conflictAlgorithm: ConflictAlgorithm.ignore,
-      );
-    }
+    await readSnapChunks('SELECT * FROM subtree_capability', const [], 500, (subtrees) async {
+      if (!(existsLocal['sync_state'] ?? false)) return;
+      final batch = txn.batch();
+      for (final r in subtrees) {
+        batch.insert(
+          'sync_state',
+          {
+            'key': 'subtree_capability.$workspaceId.${r['key_id']}',
+            'value': jsonEncode({
+              'rootNodeId': r['root_node_id'],
+              'role': r['role'],
+              'hlc': {'physical': r['hlc_physical'], 'logical': r['hlc_logical']},
+              'actorId': r['actor_id'],
+            }),
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+
+    await readSnapChunks(
+      'SELECT id, applied_at FROM applied_envelope ORDER BY seq',
+      const [],
+      1000,
+      (applied) => insertMappedChunk('relay_operations', applied, (r) => {
+            'id': r['id'],
+            'workspace_id': workspaceId,
+            'actor_id': '',
+            'hlc_physical': 0,
+            'hlc_logical': 0,
+            'affected_node_ids': '[]',
+            'op_type': 'snapshot.applied',
+            'payload': '{}',
+            'timestamp': r['applied_at'],
+            'is_local': 0,
+          }, conflictAlgorithm: ConflictAlgorithm.ignore),
+    );
   });
 }
 

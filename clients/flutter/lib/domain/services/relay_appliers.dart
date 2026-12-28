@@ -15,6 +15,7 @@ import '../models/relay/operation_payloads.dart';
 import '../models/relay/property_value_shapes.dart';
 import '../models/relay/store_errors.dart';
 import '../models/relay/workspace_features.dart';
+import 'sync_metrics.dart';
 
 /// Applies relay operation envelopes to the local derived state, porting
 /// `packages/store/src/appliers.ts` semantics:
@@ -159,7 +160,11 @@ class RelayAppliers {
 
   /// Applies [envelope], returning true when it changed derived state and
   /// false when it was dropped by a LWW guard or first-create-wins rule.
-  Future<bool> apply(OperationEnvelope envelope) async {
+  Future<bool> apply(
+    OperationEnvelope envelope, {
+    Set<String>? knownAbsentObjectIds,
+  }) async {
+    SyncMetrics.instance.increment('derived.apply');
     final payload = envelope.payload;
     // Class/property/collection operations identify their target via
     // `classId`, `propertySchemaId`, or `collectionId`, not `objectId`.
@@ -206,7 +211,12 @@ class RelayAppliers {
 
     switch (envelope.opType) {
       case 'object.create':
-        return _applyCreate(envelope, objectId, payload);
+        return _applyCreate(
+          envelope,
+          objectId,
+          payload,
+          knownAbsentObjectIds: knownAbsentObjectIds,
+        );
       case 'object.update':
         return _applyUpdate(envelope, objectId, payload);
       case 'object.text.merge':
@@ -380,8 +390,9 @@ List<String> _contentClassLinkIds(dynamic tokens) {
   Future<bool> _applyCreate(
     OperationEnvelope envelope,
     String objectId,
-    Map<String, dynamic> payload,
-  ) async {
+    Map<String, dynamic> payload, {
+    Set<String>? knownAbsentObjectIds,
+  }) async {
     final opType = envelope.opType;
     final parentId = payload['parentId'] as String?;
     final afterId = payload['afterId'] as String?;
@@ -500,7 +511,9 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     // First create wins for the tree: re-issuing object.create on an
     // existing id must not move the node or revert later edits (the legacy
     // dual-parent corruption class this op replaces).
-    if (await _cache.getByUuid(objectId) != null) {
+    final preConfirmedAbsent =
+        knownAbsentObjectIds != null && knownAbsentObjectIds.contains(objectId);
+    if (!preConfirmedAbsent && await _cache.getByUuid(objectId) != null) {
       if (classIds.isNotEmpty || linkClassIds.isNotEmpty) {
         await _cache.recomputeClassIds(objectId);
       }
@@ -581,6 +594,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     await _cache.seedTextCrdtIfMissing(
       objectId,
       (jsonDecode(name) as List).map((e) => (e as Map).cast<String, dynamic>()).toList(),
+      knownMissing: true,
     );
     if (classIds.isNotEmpty || linkClassIds.isNotEmpty) {
       await _cache.recomputeClassIds(objectId);

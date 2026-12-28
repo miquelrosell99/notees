@@ -24,6 +24,8 @@ class SyncStatusProvider extends ChangeNotifier {
   SyncStatusProvider({
     this.activityDelay = const Duration(milliseconds: 400),
     this.promoteDelay = const Duration(seconds: 5),
+    this.progressNotifyInterval = const Duration(milliseconds: 120),
+    this.announcementInterval = const Duration(seconds: 2),
   });
 
   /// How long a sync must run before the progress bar appears — the
@@ -36,6 +38,14 @@ class SyncStatusProvider extends ChangeNotifier {
   /// ("Downloading snapshot… 45/163 MB") because a user watching an
   /// anonymous bar creep for minutes reasonably wonders what it is.
   final Duration promoteDelay;
+
+  /// Minimum gap between visual progress notifications. State fields
+  /// update synchronously; only the widget rebuild fan-out is coalesced.
+  final Duration progressNotifyInterval;
+
+  /// Minimum gap between live-region announcement label changes so screen
+  /// readers are not re-announced on every received download chunk.
+  final Duration announcementInterval;
 
   SyncPhase _phase = SyncPhase.upToDate;
   bool _syncInFlight = false;
@@ -53,6 +63,14 @@ class SyncStatusProvider extends ChangeNotifier {
   int _remoteDeferred = 0;
   String? _statusLine;
   Object? _rawError;
+  Timer? _progressNotifyTimer;
+  DateTime? _lastProgressNotifyAt;
+  DateTime? _lastAnnouncementAt;
+  String? _announcementLabel;
+
+  /// Live-region label for screen readers, refreshed at most once per
+  /// [announcementInterval] (and reset on completion/start).
+  String get announcementLabel => _announcementLabel ?? barLabel ?? 'Syncing';
 
   SyncPhase get phase => _phase;
 
@@ -110,7 +128,8 @@ class SyncStatusProvider extends ChangeNotifier {
     int remoteQuarantined = 0,
     int remoteDeferred = 0,
   }) {
-    final changed = health != _projectionHealth ||
+    final changed =
+        health != _projectionHealth ||
         remoteQuarantined != _remoteQuarantined ||
         remoteDeferred != _remoteDeferred;
     _projectionHealth = health;
@@ -212,6 +231,11 @@ class SyncStatusProvider extends ChangeNotifier {
     _statusLine = null;
     _phase = SyncPhase.syncing;
     _promoted = false;
+    _progressNotifyTimer?.cancel();
+    _progressNotifyTimer = null;
+    _lastProgressNotifyAt = null;
+    _lastAnnouncementAt = null;
+    _announcementLabel = null;
     _activityTimer?.cancel();
     _activityTimer = Timer(activityDelay, () {
       _barVisible = true;
@@ -235,8 +259,9 @@ class SyncStatusProvider extends ChangeNotifier {
     String? statusLine,
   }) {
     if (!_syncInFlight) return;
-    final next =
-        fraction == null || fraction.isNaN ? null : fraction.clamp(0.0, 1.0);
+    final next = fraction == null || fraction.isNaN
+        ? null
+        : fraction.clamp(0.0, 1.0);
     // High-water mark per run: a multi-phase sync (snapshot download →
     // catch-up) never jumps backward or restarts from 0 after hitting 100%.
     // An explicit null still switches the bar back to indeterminate.
@@ -248,7 +273,33 @@ class SyncStatusProvider extends ChangeNotifier {
     _applied = applied;
     _total = total;
     _statusLine = statusLine;
-    notifyListeners();
+    final now = DateTime.now();
+    final lastAnn = _lastAnnouncementAt;
+    if (lastAnn == null || now.difference(lastAnn) >= announcementInterval) {
+      _lastAnnouncementAt = now;
+      _announcementLabel = barLabel ?? 'Syncing';
+    }
+    final lastNotify = _lastProgressNotifyAt;
+    if (lastNotify == null ||
+        now.difference(lastNotify) >= progressNotifyInterval ||
+        progressNotifyInterval <= Duration.zero) {
+      _progressNotifyTimer?.cancel();
+      _progressNotifyTimer = null;
+      _lastProgressNotifyAt = now;
+      notifyListeners();
+    } else {
+      _progressNotifyTimer ??= Timer(progressNotifyInterval, () {
+        _progressNotifyTimer = null;
+        if (_disposed || !_syncInFlight) return;
+        _lastProgressNotifyAt = DateTime.now();
+        notifyListeners();
+      });
+    }
+  }
+
+  void _cancelProgressTimer() {
+    _progressNotifyTimer?.cancel();
+    _progressNotifyTimer = null;
   }
 
   /// The kicked sync finished. [pendingCount] refreshes the queued-changes
@@ -259,6 +310,7 @@ class SyncStatusProvider extends ChangeNotifier {
     int? remoteQuarantined,
     int? remoteDeferred,
   }) {
+    _cancelProgressTimer();
     _pendingCount = pendingCount;
     if (projectionHealth != null) _projectionHealth = projectionHealth;
     if (remoteQuarantined != null) _remoteQuarantined = remoteQuarantined;
@@ -281,6 +333,7 @@ class SyncStatusProvider extends ChangeNotifier {
   /// never a blocking surface. The error stays until the user dismisses it
   /// or a new sync starts.
   void syncFailed(Object error) {
+    _cancelProgressTimer();
     _rawError = error;
     _syncInFlight = false;
     _barVisible = false;
@@ -306,6 +359,7 @@ class SyncStatusProvider extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _cancelProgressTimer();
     _activityTimer?.cancel();
     _promoteTimer?.cancel();
     super.dispose();

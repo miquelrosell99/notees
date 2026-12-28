@@ -175,6 +175,32 @@ class SyncWatermarkRepository {
     return (rows.first['rebuild_pending'] as int? ?? 0) != 0;
   }
 
+  Future<int?> getLastSnapshotUploadAt(String workspaceId) async {
+    final db = await _database.database;
+    final rows = await db.query(
+      'sync_watermark',
+      columns: ['last_snapshot_upload_at'],
+      where: 'workspace_id = ?',
+      whereArgs: [workspaceId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['last_snapshot_upload_at'] as int?;
+  }
+
+  Future<void> setLastSnapshotUploadAt(String workspaceId, int millis) async {
+    final db = await _database.database;
+    await db.rawInsert(
+      'INSERT INTO sync_watermark ('
+      'workspace_id, hlc_physical, hlc_logical, restore_epoch, cursor_seq, '
+      'last_snapshot_upload_at) '
+      'VALUES (?, 0, 0, 0, 0, ?) '
+      'ON CONFLICT(workspace_id) DO UPDATE SET '
+      'last_snapshot_upload_at = excluded.last_snapshot_upload_at',
+      [workspaceId, millis],
+    );
+  }
+
   Future<void> setRebuildPending(String workspaceId, bool pending) async {
     final db = await _database.database;
     await db.rawInsert(

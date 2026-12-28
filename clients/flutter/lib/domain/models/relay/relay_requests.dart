@@ -82,19 +82,40 @@ class CatchUpResponse {
   /// Additive per-envelope server seq map (`WIRE.md` `/catch-up` `seqs`).
   final Map<String, int> seqs;
 
-  factory CatchUpResponse.fromJson(Map<String, dynamic> json) => CatchUpResponse(
-        envelopes: (json['envelopes'] as List<dynamic>? ?? const [])
-            .map((e) => WireEnvelope.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        nextAfterSeq: (json['nextAfterSeq'] as num?)?.toInt(),
-        hasMore: json['hasMore'] as bool? ?? false,
-        restoreEpoch: (json['restoreEpoch'] as num?)?.toInt() ?? 0,
-        totalRemaining: (json['totalRemaining'] as num?)?.toInt() ?? 0,
-      );
+  factory CatchUpResponse.fromJson(Map<String, dynamic> json) {
+    return CatchUpResponse(
+      envelopes: (json['envelopes'] as List<dynamic>? ?? const [])
+          .map((e) => WireEnvelope.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      nextAfterSeq: (json['nextAfterSeq'] as num?)?.toInt(),
+      hasMore: json['hasMore'] as bool? ?? false,
+      restoreEpoch: (json['restoreEpoch'] as num?)?.toInt() ?? 0,
+      totalRemaining: (json['totalRemaining'] as num?)?.toInt() ?? 0,
+      seqs: _parseSeqs(json['seqs']),
+    );
+  }
+
+  static Map<String, int> _parseSeqs(Object? raw) {
+    if (raw == null) return const {};
+    if (raw is! Map) {
+      throw const FormatException('catch-up seqs must be an object');
+    }
+    final out = <String, int>{};
+    for (final entry in raw.entries) {
+      final key = entry.key;
+      final value = entry.value;
+      if (key is! String ||
+          value is! num ||
+          value != value.roundToDouble() ||
+          value < 0) {
+        throw FormatException('invalid catch-up seq entry: $key=$value');
+      }
+      out[key] = value.toInt();
+    }
+    return out;
+  }
 }
 
-/// Response body for `GET /api/relay/v2/snapshot` (metadata only — the blob
-/// is served as a raw binary body by `GET /api/relay/v2/snapshot/data`).
 class LatestSnapshotResponse {
   const LatestSnapshotResponse({
     required this.snapshotId,

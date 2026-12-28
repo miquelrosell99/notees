@@ -1,8 +1,10 @@
+import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 
-import './payload_crypto.dart' show randomBytes;
+import './payload_crypto.dart' show exportWorkspaceKey, randomBytes;
 
 /// CAS asset-byte sealing (`encryptAssetBytes`/`decryptAssetBytes` in the
 /// monorepo's crypto module) — AES-256-GCM via
@@ -37,6 +39,32 @@ Future<({Uint8List iv, Uint8List blob})> encryptAssetBytes(
     iv: Uint8List.fromList(iv),
     blob: Uint8List.fromList([...box.mac.bytes, ...box.cipherText]),
   );
+}
+
+/// Seals the file at [sourcePath] to `tag‖ct` at [destinationPath] on a worker
+/// isolate, returning the external 12-byte IV and sealed byte length. Only the
+/// 32-byte key crosses to the worker — no plaintext or ciphertext buffers are
+/// allocated on the UI isolate. Layout matches [encryptAssetBytes] exactly.
+Future<({Uint8List iv, int size})> _sealAssetWorker(
+  (List<int>, String, String) args,
+) async {
+  final (keyBytes, sourcePath, destinationPath) = args;
+  final plain = await File(sourcePath).readAsBytes();
+  final sealed = await encryptAssetBytes(SecretKey(keyBytes), plain);
+  await File(destinationPath).writeAsBytes(sealed.blob, flush: true);
+  return (iv: sealed.iv, size: sealed.blob.length);
+}
+
+Future<({Uint8List iv, int size})> sealAssetFileToFile(
+  SecretKey workspaceKey,
+  String sourcePath,
+  String destinationPath,
+) async {
+  final args = (await exportWorkspaceKey(workspaceKey), sourcePath, destinationPath);
+  if (Platform.environment['FLUTTER_TEST'] == 'true') {
+    return _sealAssetWorker(args);
+  }
+  return Isolate.run(() => _sealAssetWorker(args));
 }
 
 /// Inverse of [encryptAssetBytes]: opens a tag-first [blob] with the

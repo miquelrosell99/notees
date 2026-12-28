@@ -93,16 +93,28 @@ class WidgetService {
   ///
   /// Best effort: each snapshot is independent and failures are logged, not
   /// rethrown, so a locked or empty local cache never breaks the caller.
+  static Future<void>? _refreshFlight;
+
   static Future<void> refreshSnapshots(NodeRepository repo) async {
+    final existing = _refreshFlight;
+    if (existing != null) return existing;
+    final flight = () async {
+      try {
+        await saveFavorites(await loadFavoritesFromRepo(repo));
+      } catch (e, stack) {
+        debugPrint('Favorites widget refresh failed: $e\n$stack');
+      }
+      try {
+        await saveInboxBlocks(await loadInboxBlocksFromRepo(repo));
+      } catch (e, stack) {
+        debugPrint('Inbox widget refresh failed: $e\n$stack');
+      }
+    }();
+    _refreshFlight = flight;
     try {
-      await saveFavorites(await loadFavoritesFromRepo(repo));
-    } catch (e, stack) {
-      debugPrint('Favorites widget refresh failed: $e\n$stack');
-    }
-    try {
-      await saveInboxBlocks(await loadInboxBlocksFromRepo(repo));
-    } catch (e, stack) {
-      debugPrint('Inbox widget refresh failed: $e\n$stack');
+      await flight;
+    } finally {
+      if (identical(_refreshFlight, flight)) _refreshFlight = null;
     }
   }
 

@@ -429,6 +429,7 @@ void main() {
       Future<void> doPull() async {
         try {
           await session.service.pull(ignoreSnapshot: ignoreSnapshot);
+          await session.service.settleCheckpointUploads();
           pullError = null;
           lastPullCompleted = true;
         } catch (err) {

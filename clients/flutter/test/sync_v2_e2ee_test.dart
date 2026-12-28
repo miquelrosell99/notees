@@ -678,6 +678,7 @@ void main() {
       );
       await service.flush();
       await service.pull();
+      await service.settleCheckpointUploads();
       await service.uploadSnapshot();
 
       // No single-PUT: the blob arrived through staged parts + commit.

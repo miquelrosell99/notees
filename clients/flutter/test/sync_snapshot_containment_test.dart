@@ -280,6 +280,7 @@ void main() {
 
       expect(service.snapshotUploadEnabled, isFalse);
       await service.pull();
+      await service.settleCheckpointUploads();
       expect(await service.cache.getByUuid(nodeA), isNotNull);
       expect(relay.putCount, 0);
       expect(relay.partCount, 0);
@@ -321,6 +322,7 @@ void main() {
 
       expect(service.snapshotUploadEnabled, isTrue);
       await service.pull();
+      await service.settleCheckpointUploads();
       expect(await service.cache.getByUuid(nodeA), isNotNull);
       expect(await service.projectionHealth(targetSeq: 1), ProjectionHealth.fresh);
       expect(relay.putCount, 1);
@@ -341,6 +343,7 @@ void main() {
       expect(relay.putCount, 1);
 
       await service.pull();
+      await service.settleCheckpointUploads();
       expect(relay.putCount, 1);
 
       final errors = await service.flush();
@@ -472,6 +475,7 @@ void main() {
       // unversioned image (the snapshot-only phantom never reaches the
       // consumer; the log never held it).
       await consumer.pull();
+      await consumer.settleCheckpointUploads();
       expect(await watermarks.getCursorSeq(workspaceId), 1);
       expect(await consumer.cache.getByUuid(nodeA), isNotNull);
       expect(await consumer.cache.getByUuid(nodeB), isNull);
@@ -494,6 +498,7 @@ void main() {
       producer.workspaceKey = workspaceKey;
       await producer.setWorkspaceId(workspaceId);
       await producer.pull();
+      await producer.settleCheckpointUploads();
       expect(await producer.cache.getByUuid(nodeA), isNotNull);
       final snapPath =
           await NodeCacheRepository(producerDb).buildV2SnapshotFile(workspaceId);
@@ -517,6 +522,7 @@ void main() {
       consumer.workspaceKey = workspaceKey;
       await consumer.setWorkspaceId(workspaceId);
       await consumer.pull();
+      await consumer.settleCheckpointUploads();
 
       expect(await consumer.cache.getByUuid(nodeA), isNotNull);
       expect(await SyncWatermarkRepository(consumerDb).getCursorSeq(workspaceId), 1);

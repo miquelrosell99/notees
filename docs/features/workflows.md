@@ -10,6 +10,8 @@ A rule's effects are evaluated once more, but a match there is recorded as `skip
 
 The native Flutter surface creates and edits rules with strict local QueryAST and action validation, pauses/resumes them, shows the newest run outcome, refreshes the audit, and confirms deletion. Flutter evaluates freshly applied remote envelopes on-device, writes actions through its durable outbox with `rules-engine` provenance, enforces the same loop/depth policy, and uploads acknowledged-action run rows.
 
+On Flutter, only **live** post-bootstrap envelopes are eligible for rule evaluation: a fresh device's initial from-zero history pull and a checkpoint restore plus its catch-up tail are treated as replay and fire **zero** historical rule actions. After bootstrap finishes, a later incremental pull (for example after reconnecting offline) evaluates genuinely new matching remote envelopes once, while duplicate deliveries and rebuild replays stay suppressed.
+
 Example — flag every new Paper for review:
 
 ```bash

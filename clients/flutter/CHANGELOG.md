@@ -12,6 +12,16 @@ lives in git history.
 
 - **fix(editor): prevent draft corruption or loss on declarative route changes.** Editor pages are keyed by concrete node UUID and handle in-place UUID changes by flushing and reloading, and dirty editor state flushes on disposal before controllers are torn down. Switching away from an editor within the autosave debounce window no longer drops edits, and declarative `go()` navigation can no longer leave one node's blocks attached to another node's route and save target.
 
+## 2026-12-28
+
+- **perf(sync): make cold replay, snapshot restore, and steady-state edits fast and UI-responsive.** Cold pulls run in a crash-healed bulk window with 100-envelope savepoint sub-batches, deferred batched search and edge indexing, batched multi-row CRDT element writes, in-memory drain target-skip context, and exact relay `seqs`; acknowledged local writes are not re-applied on push ack; local echo applies run in per-envelope transactions with coalesced change notifications; CRDT origin-chain materialization reads all rows in one query instead of per-tombstone queries; `reindexAll` streams bounded row chunks.
+- **perf(crypto): move scrypt, snapshot seal/decrypt, and asset sealing off the UI isolate.** Worker isolates perform file read, AES-GCM, and file write without allocating whole buffers on the UI isolate; formats and vectors are unchanged.
+- **perf(checkpoints): throttle auto checkpoints and publish after interactive pull.** Durable 6-hour minimum interval and 50,000-op escape policy (plus missing-server-checkpoint escape), detached coalesced publication on a serialized pipeline, metered Wi-Fi-only gate shared with background sync, and 30-second idle-chunk download watchdog with bounded retries and partial cleanup.
+- **perf(snapshot): stream relay checkpoint I/O and import bounded chunks.** Relay snapshot GET/PUT/part/commit stream to and from disk with async gzip and atomic file moves; Flutter canonical import streams bounded batches including `applied_envelope` and rebuilds search from local rows in chunks without retaining whole tables.
+- **fix(workflows): suppress historical automation on initial bootstrap and checkpoint tail.** Fresh installs and snapshot restores author zero historical rule actions, candidate matching uses batched `IN` queries, and live post-bootstrap reconnect pulls evaluate new matching envelopes once.
+- **fix(background-sync): install key custody before Workmanager flush and pull.** Background runs restore the persisted master key and workspace keyring before any DB-writing phase, share one coordinated foreground/background cycle and lease, and use SQL outbox counts for status.
+
+
 ## 2026-12-25
 
 - **fix(sharing): render shared images offline and preserve cold-start intake.** Local asset metadata is now saved before node creation and attachment, so shared images render immediately without waiting for a server round trip. Failed writes restore the previous metadata and remove orphaned bytes. Incoming shares also wait for authentication loading and onboarding redirects before opening the capture sheet.

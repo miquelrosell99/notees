@@ -43,8 +43,17 @@ batch. Idempotent replays, historical wipe/rebuild replay, and envelopes
 ignored by the applier are excluded, so duplicate delivery cannot re-fire a
 rule. Flutter additionally keeps a session-scoped rule/trigger-envelope/node
 identity set to prevent repeat execution when a checkpoint restore re-presents
-the same match. Each enabled rule is compiled once per batch. A criteria
-non-match writes nothing and records no run.
+the same match. Flutter also treats initial cursor-zero cold replay
+(`cursorAtGenerationStart == 0`) and any generation that restored a snapshot
+(including its catch-up tail, tracked via the separate `suppressWorkflows`
+flag — never the `verifiedSeq`-promotion `replaying` flag) as replay and skips
+scheduling workflow evaluation for them; reconnect pulls on an established
+cursor > 0 evaluate newly arriving matching envelopes once. Each enabled rule
+is compiled once per batch, and candidate node ids per `(envelope, rule)` pair
+are matched with batched `WHERE q.uuid IN (...)` SQL probes (chunked at 400
+placeholders, `workflow.match_queries` counter) instead of one SQL probe per
+candidate — per-candidate `_fire` order, loop/depth guards, and run-audit
+outcomes stay unchanged. A criteria non-match writes nothing and records no run.
 
 Evaluation is per device: multiple devices may author equivalent actions for
 the same trigger. Property writes converge by the normal LWW rules and class

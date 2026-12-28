@@ -15,7 +15,10 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { uuidv7 } from "uuidv7";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { createReadStream, createWriteStream, rmSync } from "node:fs";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { createGunzip, createGzip } from "node:zlib";
 import type { WebSocket } from "ws";
 
 import { presenceClientFrameSchema, type WireEnvelope } from "@notees/protocol";
@@ -90,6 +93,60 @@ function encodingHeaderHasGzip(header: unknown): boolean {
  * route keeps the global limit untouched.
  */
 const SNAPSHOT_PUT_BODY_LIMIT = 512 * 1024 * 1024;
+
+async function streamBodyToStagingFile(
+  request: FastifyRequest,
+  stagingPath: string,
+  maxBytes: number,
+): Promise<number> {
+  const rawBody = request.body as Readable | Buffer | null;
+  if (rawBody === null || rawBody === undefined) {
+    throw new AppError(422, "validation_failed", "snapshot data must be a non-empty binary body");
+  }
+  const contentLengthHeader = request.headers["content-length"];
+  const contentLength = contentLengthHeader !== undefined ? Number(contentLengthHeader) : NaN;
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    throw Object.assign(new Error("snapshot body exceeds the size limit"), { statusCode: 413 });
+  }
+  const input: Readable = Buffer.isBuffer(rawBody) ? Readable.from(rawBody) : rawBody;
+  let written = 0;
+  const counter = new Transform({
+    transform(chunk: Buffer, _enc, callback) {
+      written += chunk.length;
+      if (written > maxBytes) {
+        callback(Object.assign(new Error("snapshot body exceeds the size limit"), { statusCode: 413 }));
+        return;
+      }
+      callback(null, chunk);
+    },
+  });
+  const out = createWriteStream(stagingPath);
+  try {
+    if (encodingHeaderHasGzip(request.headers["content-encoding"])) {
+      try {
+        await pipeline(input, createGunzip(), counter, out);
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+        const code = (error as NodeJS.ErrnoException | undefined)?.code;
+        if (typeof code === "string" && code.startsWith("Z_")) {
+          throw new AppError(
+            400,
+            "validation_failed",
+            "request carries Content-Encoding: gzip but the body is not valid gzip data",
+          );
+        }
+        throw error;
+      }
+    } else {
+      await pipeline(input, counter, out);
+    }
+  } catch (error) {
+    rmSync(stagingPath, { force: true });
+    throw error;
+  }
+  return written;
+}
+
 
 /**
  * Resolves the request credential (throws 401 when absent/invalid) and
@@ -190,6 +247,13 @@ function recordActorClaims(ctx: ServerContext, principal: Principal, request: Fa
 }
 
 export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): void {
+  // Snapshot octet-stream bodies stream to staging files on disk instead of
+  // buffering whole images into Buffer memory (Fastify only auto-buffers when
+  // `parseAs` is set). Scoped to this plugin context only.
+  app.addContentTypeParser("application/octet-stream", { bodyLimit: SNAPSHOT_PUT_BODY_LIMIT }, (_request, payload, done) => {
+    done(null, payload);
+  });
+
   app.post("/batch", async (request) => {
     const principal = requireCredential(ctx, request);
     let envelopes: WireEnvelope[];
@@ -303,10 +367,6 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       throw new AppError(422, "validation_failed", "workspaceId (uuid) query parameter required");
     }
     requireCredential(ctx, request, parsed.data.workspaceId, "read");
-    // Optional snapshotId pin: serve THAT image or 404 (superseded by
-    // retention or an epoch bump — the caller retries from a fresh meta).
-    // Without it the latest image rides; the row only moves forward, so an
-    // unpinned fetch can be newer than the caller's meta, never older.
     const snapshot =
       parsed.data.snapshotId !== undefined
         ? ctx.relay.snapshotById(parsed.data.snapshotId)
@@ -314,21 +374,17 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     if (snapshot === null || snapshot.workspace_id !== parsed.data.workspaceId) {
       throw new AppError(404, "not_found", "no snapshot for this workspace");
     }
-    const bytes = ctx.relay.readSnapshotData(snapshot.id);
-    if (bytes === null) {
+    const file = ctx.relay.snapshotFileInfo(snapshot.id);
+    if (file === null) {
       throw new AppError(404, "not_found", "snapshot blob missing on disk");
     }
-    // Content-Encoding negotiation (transfer only, no wire change): gzip when
-    // the client advertises it (browsers always do and decompress
-    // transparently), identity otherwise — Flutter clients parse the
-    // body themselves and keep receiving the raw blob.
+    const source = createReadStream(file.path);
     if (encodingHeaderHasGzip(request.headers["accept-encoding"])) {
-      return reply
-        .header("content-type", "application/octet-stream")
-        .header("content-encoding", "gzip")
-        .send(gzipSync(bytes));
+      reply.header("content-type", "application/octet-stream").header("content-encoding", "gzip");
+      return reply.send(source.pipe(createGzip()));
     }
-    return reply.header("content-type", "application/octet-stream").send(bytes);
+    reply.header("content-type", "application/octet-stream").header("content-length", file.size);
+    return reply.send(source);
   });
 
   app.put("/snapshot/data", { bodyLimit: SNAPSHOT_PUT_BODY_LIMIT }, async (request, reply) => {
@@ -339,11 +395,6 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     const { workspaceId, upToSeq, keyEpoch } = parsed.data;
     requireCredential(ctx, request, workspaceId, "write");
     if ("mode" in (request.query as Record<string, unknown>)) {
-      // mode=import is RETIRED with the E2EE-only removal: the branch
-      // installed a PLAINTEXT derived image by construction — exactly what a
-      // sealed log's server cannot honestly accept. The refusal delegates to
-      // the client-side sealed import flows (a keyed client's import/clone
-      // surfaces write sealed envelopes through the boundary).
       throw new AppError(
         404,
         "not_found",
@@ -351,35 +402,6 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
           "Import through a keyed client (the web client's import flows, the CLI's sealed import).",
       );
     }
-    const rawBody = request.body;
-    if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
-      throw new AppError(422, "validation_failed", "snapshot data must be a non-empty binary body");
-    }
-    // Content-Encoding negotiation (transfer only): a gzipped upload is
-    // decompressed HERE — before the sanity gates, the mode=import install
-    // path, and saveSnapshot — so every downstream check and the stored blob
-    // see the original image exactly as an identity upload would (the route's
-    // 512 MiB cap bounds the COMPRESSED body, which is the intended effect).
-    // A client that sends gzip it cannot produce correctly fails loud instead
-    // of storing corrupt bytes.
-    let body = rawBody;
-    if (encodingHeaderHasGzip(request.headers["content-encoding"])) {
-      try {
-        body = gunzipSync(rawBody);
-      } catch {
-        throw new AppError(
-          400,
-          "validation_failed",
-          "request carries Content-Encoding: gzip but the body is not valid gzip data",
-        );
-      }
-    }
-    if (body.length === 0) {
-      throw new AppError(422, "validation_failed", "snapshot data must be a non-empty image");
-    }
-    // The checkpoint is SEALED by construction — the server stores opaque
-    // bytes and checks only that the declared watermark does not run ahead
-    // of the relay's log.
     const latestSeq = ctx.relay.latestSeq(workspaceId);
     if (upToSeq > latestSeq) {
       throw new AppError(
@@ -388,53 +410,47 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
         `snapshot upToSeq ${upToSeq} exceeds the relay's latest seq ${latestSeq}`,
       );
     }
-    const snapshotId = uuidv7();
     const { storeSchemaVersion } = parsed.data;
+    const snapshotId = uuidv7();
+    const stagingPath = ctx.relay.stagingSnapshotPath(snapshotId);
     try {
-      ctx.relay.saveSnapshot(workspaceId, snapshotId, keyEpoch, upToSeq, body, storeSchemaVersion ?? null);
+      const size = await streamBodyToStagingFile(request, stagingPath, SNAPSHOT_PUT_BODY_LIMIT);
+      if (size === 0) {
+        throw new AppError(422, "validation_failed", "snapshot data must be a non-empty image");
+      }
+      await ctx.relay.saveSnapshotFromFile(workspaceId, snapshotId, keyEpoch, upToSeq, stagingPath, storeSchemaVersion ?? null);
     } catch (error) {
       if (error instanceof SnapshotGuardError) {
         throw new AppError(422, "validation_failed", error.message);
       }
       throw error;
+    } finally {
+      rmSync(stagingPath, { force: true });
     }
     reply.code(201);
     return { snapshotId, workspaceId, upToSeq, keyEpoch, storeSchemaVersion: storeSchemaVersion ?? null };
   });
 
-  app.put("/snapshot/data/part", async (request, reply) => {
+  app.put("/snapshot/data/part", { bodyLimit: SNAPSHOT_PUT_BODY_LIMIT }, async (request, reply) => {
     const parsed = snapshotPartPutQuerySchema.safeParse(request.query);
     if (!parsed.success) {
       throw new AppError(422, "validation_failed", "workspaceId (uuid), upload (uuid) and index (int) query parameters required");
     }
     const { workspaceId, upload, index } = parsed.data;
     requireCredential(ctx, request, workspaceId, "write");
-    const rawBody = request.body;
-    if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
-      throw new AppError(422, "validation_failed", "snapshot part must be a non-empty binary body");
-    }
-    // Transfer-only gzip, mirroring the single PUT: decompressed BEFORE the
-    // part lands in staging, so the committed bytes reassemble exactly.
-    let body = rawBody;
-    if (encodingHeaderHasGzip(request.headers["content-encoding"])) {
-      try {
-        body = gunzipSync(rawBody);
-      } catch {
-        throw new AppError(
-          400,
-          "validation_failed",
-          "request carries Content-Encoding: gzip but the body is not valid gzip data",
-        );
-      }
-    }
+    const stagingPath = ctx.relay.stagingSnapshotPath(uuidv7());
     try {
-      ctx.relay.saveSnapshotPart(upload, index, body);
-    } catch {
-      throw new AppError(
-        422,
-        "validation_failed",
-        `duplicate snapshot part ${index} for upload ${upload}`,
-      );
+      const size = await streamBodyToStagingFile(request, stagingPath, SNAPSHOT_PUT_BODY_LIMIT);
+      if (size === 0) {
+        throw new AppError(422, "validation_failed", "snapshot part must be a non-empty binary body");
+      }
+      try {
+        ctx.relay.publishSnapshotPart(upload, index, stagingPath);
+      } catch {
+        throw new AppError(422, "validation_failed", `duplicate snapshot part ${index} for upload ${upload}`);
+      }
+    } finally {
+      rmSync(stagingPath, { force: true });
     }
     reply.code(201);
     return { upload, index };
@@ -458,10 +474,6 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
         `parts mismatch: commit declares ${parts} part(s) but the upload holds indexes ${stored.join(", ")}`,
       );
     }
-    const body = Buffer.concat(ctx.relay.readSnapshotParts(upload, parts));
-    if (body.length === 0) {
-      throw new AppError(422, "validation_failed", "snapshot data must be a non-empty image");
-    }
     const latestSeq = ctx.relay.latestSeq(workspaceId);
     if (upToSeq > latestSeq) {
       throw new AppError(
@@ -471,15 +483,24 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       );
     }
     const snapshotId = uuidv7();
+    const stagingPath = ctx.relay.stagingSnapshotPath(snapshotId);
     try {
-      ctx.relay.saveSnapshot(workspaceId, snapshotId, keyEpoch, upToSeq, body, storeSchemaVersion ?? null);
-    } catch (error) {
-      if (error instanceof SnapshotGuardError) {
-        throw new AppError(422, "validation_failed", error.message);
+      const size = await ctx.relay.concatenateSnapshotPartsToFile(upload, parts, stagingPath);
+      if (size === 0) {
+        throw new AppError(422, "validation_failed", "snapshot data must be a non-empty image");
       }
-      throw error;
+      try {
+        await ctx.relay.saveSnapshotFromFile(workspaceId, snapshotId, keyEpoch, upToSeq, stagingPath, storeSchemaVersion ?? null);
+      } catch (error) {
+        if (error instanceof SnapshotGuardError) {
+          throw new AppError(422, "validation_failed", error.message);
+        }
+        throw error;
+      }
+      ctx.relay.deleteSnapshotParts(upload);
+    } finally {
+      rmSync(stagingPath, { force: true });
     }
-    ctx.relay.deleteSnapshotParts(upload);
     reply.code(201);
     return { snapshotId, workspaceId, upToSeq, keyEpoch, storeSchemaVersion: storeSchemaVersion ?? null };
   });

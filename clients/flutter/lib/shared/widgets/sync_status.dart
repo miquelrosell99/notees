@@ -66,7 +66,7 @@ class SyncProgressBar extends StatelessWidget {
       child: status.showProgressBar
           ? Semantics(
               liveRegion: true,
-              label: label ?? 'Syncing',
+              label: status.announcementLabel,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () {

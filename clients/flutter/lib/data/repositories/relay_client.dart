@@ -414,6 +414,33 @@ class RelayClient {
     required String workspaceId,
     required String destinationPath,
     void Function(int received, int? total)? onProgress,
+    Duration idleTimeout = const Duration(seconds: 30),
+    int maxStallRetries = 2,
+  }) async {
+    for (var attempt = 0;; attempt++) {
+      try {
+        await _downloadSnapshotOnce(
+          workspaceId: workspaceId,
+          destinationPath: destinationPath,
+          onProgress: onProgress,
+          idleTimeout: idleTimeout,
+        );
+        return;
+      } on SnapshotDownloadStalledException {
+        try {
+          final partial = File(destinationPath);
+          if (await partial.exists()) await partial.delete();
+        } catch (_) {}
+        if (attempt >= maxStallRetries) rethrow;
+      }
+    }
+  }
+
+  Future<void> _downloadSnapshotOnce({
+    required String workspaceId,
+    required String destinationPath,
+    void Function(int received, int? total)? onProgress,
+    required Duration idleTimeout,
   }) async {
     final Response<dynamic> response;
     try {
@@ -465,7 +492,9 @@ class RelayClient {
       // length — the strict equality check is only meaningful on identity
       // transfers (the download asks for identity, but a proxy may re-encode
       // anyway; the restore itself validates the image).
-      if (_contentEncodingOf(data.headers) != null) return _drainToFile(stream, destinationPath);
+      if (_contentEncodingOf(data.headers) != null) {
+        return _drainToFile(stream, destinationPath, idleTimeout: idleTimeout);
+      }
     } else if (data is Stream<Uint8List>) {
       stream = data;
       contentLength = null;
@@ -476,7 +505,12 @@ class RelayClient {
       );
     }
 
-    await _drainToFile(stream, destinationPath, expectedLength: contentLength);
+    await _drainToFile(
+      stream,
+      destinationPath,
+      expectedLength: contentLength,
+      idleTimeout: idleTimeout,
+    );
   }
 
   static String? _contentEncodingOf(Map<String, List<String>> headers) {
@@ -494,12 +528,24 @@ class RelayClient {
     Stream<Uint8List> stream,
     String destinationPath, {
     int? expectedLength,
+    Duration idleTimeout = const Duration(seconds: 30),
   }) async {
     final file = File(destinationPath);
     final raf = await file.open(mode: FileMode.write);
     var written = 0;
+    final guardedStream = idleTimeout > Duration.zero
+        ? stream.timeout(
+            idleTimeout,
+            onTimeout: (sink) {
+              sink.addError(const SnapshotDownloadStalledException(
+                'snapshot download stalled: no bytes arrived before the idle timeout',
+              ));
+              sink.close();
+            },
+          )
+        : stream;
     try {
-      await for (final chunk in stream) {
+      await for (final chunk in guardedStream) {
         await raf.writeFrom(chunk);
         written += chunk.length;
       }
@@ -530,6 +576,13 @@ class RelayClient {
     }
     return null;
   }
+}
+
+/// Thrown when a streaming snapshot download receives no bytes within the
+/// idle-chunk timeout — retried with a fresh GET (bounded), never a total
+/// transfer deadline.
+class SnapshotDownloadStalledException extends RelayException {
+  const SnapshotDownloadStalledException(super.message);
 }
 
 class RelayException implements Exception {

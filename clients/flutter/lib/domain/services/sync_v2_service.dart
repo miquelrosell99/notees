@@ -38,6 +38,7 @@ import './keyring_crypto.dart';
 import './relay_appliers.dart';
 import './remote_deterministic_apply.dart';
 import './store_change_bus.dart';
+import './sync_metrics.dart';
 import './undo_capture.dart';
 import './undo_journal.dart';
 import './workflow_evaluator.dart';
@@ -84,8 +85,11 @@ class SyncV2Service {
     int? snapshotUploadLimit,
     int? snapshotCompactThreshold,
     int? snapshotSelfHealBehindOps,
-    bool Function()? autoUploadGate,
+    FutureOr<bool> Function()? autoUploadGate,
     this.snapshotUploadEnabled = true,
+    int? snapshotUploadMinIntervalMs,
+    int? snapshotUploadBehindOps,
+    int Function()? now,
     this.onKeyEpochRotate,
     this.onDiagnostic,
     double Function()? outboxJitter,
@@ -93,7 +97,7 @@ class SyncV2Service {
   })  : _leases = leases ?? SyncLeaseRepository(database),
        _database = database,
        _catchUpLimit = catchUpLimit ?? 1000,
-       _applySubBatchSize = applySubBatchSize ?? 0,
+       _applySubBatchSize = applySubBatchSize ?? 100,
        _outbox = RelayOutboxRepository(database, jitter: outboxJitter),
        _watermarks = SyncWatermarkRepository(database),
        _cache = NodeCacheRepository(database),
@@ -103,6 +107,11 @@ class SyncV2Service {
        _snapshotPartSize = snapshotPartSize ?? 64 * 1024 * 1024,
        _snapshotUploadLimit = snapshotUploadLimit ?? 256 * 1024 * 1024,
        _snapshotSelfHealBehindOps = snapshotSelfHealBehindOps ?? 10000,
+       _snapshotUploadMinIntervalMs =
+           snapshotUploadMinIntervalMs ?? snapshotUploadMinIntervalMsDefault,
+       _snapshotUploadBehindOps =
+           snapshotUploadBehindOps ?? snapshotUploadBehindOpsDefault,
+       _now = now ?? (() => DateTime.now().millisecondsSinceEpoch),
        _autoUploadGate = autoUploadGate ?? _allowAutoUpload;
 
   final SyncLeaseRepository _leases;
@@ -119,6 +128,9 @@ class SyncV2Service {
   final String _clientId;
   final int _catchUpLimit;
   final int _applySubBatchSize;
+  final int _snapshotUploadMinIntervalMs;
+  final int _snapshotUploadBehindOps;
+  final int Function() _now;
 
   /// Optional catch-up progress listener, invoked once per catch-up page
   /// with the envelopes applied so far and the total expected
@@ -135,7 +147,7 @@ class SyncV2Service {
   /// surface's "changes waiting to send" count).
   Future<int> pendingOutboxCount() async {
     await _ensureOutboxReady();
-    return (await _outbox.pending()).length;
+    return _outbox.pendingCount();
   }
 
   /// Test hook: overrides the WS connector used by [startRealtime] so tests
@@ -306,6 +318,18 @@ class SyncV2Service {
 
   static const _workspaceIdKey = 'current_workspace_id';
   static const _pushChunkSize = 100;
+  static int _tempFileCounter = 0;
+  static int _nextTempStamp() => DateTime.now().microsecondsSinceEpoch * 1000 + (_tempFileCounter++ % 1000);
+
+  final AsyncMutex _snapshotPipelineMutex = AsyncMutex();
+
+  /// Minimum interval between automatic checkpoint uploads when the relay
+  /// already has a checkpoint and the head has not moved by [snapshotUploadBehindOpsDefault]
+  /// (`SNAPSHOT_UPLOAD_MIN_INTERVAL_MS` in `@notees/sync`).
+  static const int snapshotUploadMinIntervalMsDefault = 6 * 60 * 60 * 1000;
+
+  /// Escape op-count threshold for the checkpoint min-interval throttle.
+  static const int snapshotUploadBehindOpsDefault = 50000;
 
   Future<void> setWorkspaceId(String workspaceId) async {
     final inFlight = _pullFlight;
@@ -402,7 +426,15 @@ class SyncV2Service {
   /// The local derived store changed (a batch applied or a snapshot
   /// restored): notify the change bus so live query views re-run
   /// (StoreChangeBus — the web workspace client's subscribe notify twin).
-  void _notifyStoreChanged() => StoreChangeBus.instance.notify();
+  bool _storeChangePendingAfterBulk = false;
+
+  void _notifyStoreChanged() {
+    if (NodeCacheRepository.inBulkReplay) {
+      _storeChangePendingAfterBulk = true;
+      return;
+    }
+    StoreChangeBus.instance.notify();
+  }
 
   WorkflowEvaluator _workflowEvaluatorFor(String workspaceId) {
     final existing = _workflowEvaluator;
@@ -453,7 +485,9 @@ class SyncV2Service {
     for (final envelope in envelopes) {
       OperationPayloads.validatePayload(envelope.opType, envelope.payload);
       await _outbox.enqueue(envelope);
-      await _applyAndRecordLocal([envelope]);
+    }
+    if (envelopes.isNotEmpty) {
+      await _applyAndRecordLocal(envelopes);
     }
     final report = await flushDetailed();
     final acknowledged = report.acknowledgedIds.toSet();
@@ -660,6 +694,7 @@ class SyncV2Service {
     final redo = <UndoOpSpec>[];
     final affected = <String>{};
     var invertible = false;
+    final built = <OperationEnvelope>[];
     for (final op in ops) {
       final envelope = await _buildEnvelope(
         opType: op.opType,
@@ -673,9 +708,10 @@ class SyncV2Service {
         redo.addAll(inverse.redo);
       }
       await _outbox.enqueue(envelope);
-      await _applyAndRecordLocal([envelope]);
+      built.add(envelope);
       affected.addAll(op.affectedNodeIds);
     }
+    if (built.isNotEmpty) await _applyAndRecordLocal(built);
     if (invertible) {
       undoJournal.record(
         UndoEntry(
@@ -693,8 +729,8 @@ class SyncV2Service {
   /// The enqueue-time local echo: applies locally produced envelopes to the
   /// derived cache and records them as locally applied — WITHOUT touching
   /// the push watermark (that advances only when the server acks, in
-  /// [_applyLocalAndRecord]). Idempotent, so the post-push re-apply and the
-  /// server echo (recorded via replace) stay harmless.
+  /// [_applyLocalAndRecord]). Each envelope's apply + record runs in one
+  /// executor transaction with one change notification per batch.
   ///
   /// Fail-loud local guard authoring (the interactive write path): a
   /// [StoreError] from the local applier is recorded on the durable outbox
@@ -705,18 +741,30 @@ class SyncV2Service {
   /// in the outbox and the next flush pushes it (the relay ack path re-applies
   /// with its own bookkeeping guards).
   Future<void> _applyAndRecordLocal(List<OperationEnvelope> envelopes) async {
+    if (envelopes.isEmpty) return;
     await _remoteApplyMutex.run(() async {
       final appliers = RelayAppliers(_cache);
+      final db = await _database.executor;
+      var appliedAny = false;
       for (final envelope in envelopes) {
         try {
-          await appliers.apply(envelope);
-          await _recordOperations([envelope], isLocal: true, seqSource: 'local');
+          await db.runExecutorTransaction((txn) async {
+            await runWithDatabaseExecutor(txn, () async {
+              await appliers.apply(envelope);
+              await _recordOperations(
+                [envelope],
+                isLocal: true,
+                seqSource: 'local',
+              );
+            });
+          });
+          appliedAny = true;
         } on StoreError catch (e) {
           await _outbox.markLocalGuardFailed(envelope.id, e.toString());
           rethrow;
         }
       }
-      _notifyStoreChanged();
+      if (appliedAny) _notifyStoreChanged();
     });
   }
 
@@ -806,12 +854,41 @@ class SyncV2Service {
   /// Foreground sync activity refreshes the S5 mutual-exclusion lease, so a
   /// Workmanager background isolate holding a run sees its fence invalidate
   /// and stops before the next DB-writing phase.
-  Future<SyncV2CycleResult> syncCycle() async {
+  Future<Object?>? _coordinatedCycleFlight;
+
+  /// Refreshes the foreground sync lease best-effort.
+  Future<void> refreshForegroundLease() async {
     try {
       await _leases.refreshForeground();
     } on Object {
       // Lease refresh is advisory — a broken lease table must never block sync.
     }
+  }
+
+  /// Single-flight scheduler shared by foreground lifecycle/connectivity
+  /// triggers, `syncCycle`, and background queue/asset drains: concurrent
+  /// callers coalesce onto one active flight instead of duplicating work.
+  Future<T> runCoordinatedCycle<T>(
+    Future<T> Function() body, {
+    bool refreshLease = true,
+  }) async {
+    final existing = _coordinatedCycleFlight;
+    if (existing != null) return await existing as T;
+    final future = () async {
+      if (refreshLease) await refreshForegroundLease();
+      return await body();
+    }();
+    _coordinatedCycleFlight = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_coordinatedCycleFlight, future)) {
+        _coordinatedCycleFlight = null;
+      }
+    }
+  }
+
+  Future<SyncV2CycleResult> syncCycle() => runCoordinatedCycle(() async {
     OutboxFlushReport pushReport;
     try {
       pushReport = await flushDetailed();
@@ -844,7 +921,7 @@ class SyncV2Service {
       push: pushReport,
       cursorSeq: cursorSeq,
     );
-  }
+  });
 
   Future<OutboxFlushReport> _runFlushLoop() async {
     await _ensureOutboxReady();
@@ -896,7 +973,7 @@ class SyncV2Service {
         (_flushAgain || (await _outbox.pending()).isNotEmpty) &&
         passes < 50);
 
-    if (await _cache.shouldReindexSearch()) {
+    if (!NodeCacheRepository.inBulkReplay && await _cache.shouldReindexSearch()) {
       await _cache.reindexAll();
     }
 
@@ -1030,18 +1107,45 @@ class SyncV2Service {
     }
   }
 
-  /// Applies locally produced envelopes to the cache right away so local
-  /// edits (page titles, new pages) are visible without waiting for the next
-  /// pull echo, and records them as locally applied. Re-application of the
-  /// echo is safe: appliers are row-LWW / first-create-wins idempotent.
+  /// Post-ack bookkeeping: local envelopes were already applied at enqueue
+  /// (`_applyAndRecordLocal`), so an already-recorded id skips derived reapply
+  /// and only advances push watermark / acknowledgement bookkeeping. Rows
+  /// missing their local echo (legacy outbox rows) still repair through the
+  /// local applier once.
   Future<void> _applyLocalAndRecord(List<OperationEnvelope> envelopes) async {
-    final appliers = RelayAppliers(_cache);
-    for (final envelope in envelopes) {
-      await appliers.apply(envelope);
+    if (envelopes.isEmpty) return;
+    final db = await _database.executor;
+    final recordedIds = <String>{};
+    for (var i = 0; i < envelopes.length; i += 400) {
+      final end = i + 400 < envelopes.length ? i + 400 : envelopes.length;
+      final slice = envelopes.sublist(i, end);
+      final ph = slice.map((_) => '?').join(', ');
+      final rows = await db.rawQuery(
+        'SELECT id FROM relay_operations WHERE id IN ($ph)',
+        [for (final e in slice) e.id],
+      );
+      for (final r in rows) {
+        recordedIds.add(r['id'] as String);
+      }
     }
-    await _recordOperations(envelopes, isLocal: true);
+    final missing = [
+      for (final e in envelopes)
+        if (!recordedIds.contains(e.id)) e,
+    ];
+    if (missing.isNotEmpty) {
+      await _remoteApplyMutex.run(() async {
+        final appliers = RelayAppliers(_cache);
+        for (final envelope in missing) {
+          await appliers.apply(envelope);
+        }
+      });
+      await _recordOperations(missing, isLocal: true);
+      _notifyStoreChanged();
+    }
+    if (recordedIds.isNotEmpty) {
+      SyncMetrics.instance.increment('outbox.ack_skipped_reapply', recordedIds.length);
+    }
     await _updatePushWatermark(envelopes);
-    _notifyStoreChanged();
   }
 
   /// Pulls server-side relay envelopes since the last pull and applies them
@@ -1073,7 +1177,7 @@ class SyncV2Service {
       final workspaceId = await getWorkspaceId();
       if (workspaceId == null) return;
       final pulled = await _pullGeneration(workspaceId, requeuePending: true, ignoreSnapshot: ignoreSnapshot);
-      await _maybeAutoUploadSnapshot(pulled.meta, pulled.received);
+      await _maybeAutoUploadSnapshot(pulled.meta);
       if (_rebuildRequested) {
         await runVerifiedRebuild();
       }
@@ -1093,8 +1197,63 @@ class SyncV2Service {
     required bool requeuePending,
     bool ignoreSnapshot = false,
     int depth = 0,
+  }) {
+    return _withBulkReplayWindow(
+      workspaceId,
+      () => _pullGenerationBody(
+        workspaceId,
+        requeuePending: requeuePending,
+        ignoreSnapshot: ignoreSnapshot,
+        depth: depth,
+      ),
+    );
+  }
+
+  Future<T> _withBulkReplayWindow<T>(
+    String workspaceId,
+    Future<T> Function() body,
+  ) async {
+    final cursorSeq = await _watermarks.getCursorSeq(workspaceId);
+    final verifiedSeq = await _watermarks.getVerifiedSeq(workspaceId);
+    final openWindow = cursorSeq == 0 &&
+        verifiedSeq == 0 &&
+        !NodeCacheRepository.inBulkReplay;
+    if (!openWindow) return await body();
+
+    final rootDb = await _database.database;
+    await _cache.beginBulkReplay(rootDb);
+    var closed = false;
+    Future<void> closeWindow() async {
+      if (closed) return;
+      closed = true;
+      final sw = Stopwatch()..start();
+      await _cache.endBulkReplay(rootDb);
+      SyncMetrics.instance.record('bulk.index_rebuild', sw.elapsedMicroseconds);
+      if (_storeChangePendingAfterBulk) {
+        _storeChangePendingAfterBulk = false;
+        StoreChangeBus.instance.notify();
+      }
+    }
+
+    try {
+      final result = await body();
+      await closeWindow();
+      return result;
+    } finally {
+      await closeWindow();
+    }
+  }
+
+  Future<({LatestSnapshotResponse meta, Hlc received})> _pullGenerationBody(
+    String workspaceId, {
+    required bool requeuePending,
+    bool ignoreSnapshot = false,
+    int depth = 0,
   }) async {
-    final snapshot = await _relay.latestSnapshot(workspaceId);
+    final snapshot = await SyncMetrics.instance.measure(
+      'snapshot.meta',
+      () => _relay.latestSnapshot(workspaceId),
+    );
     _lastObservedRestoreEpoch = snapshot.restoreEpoch;
     if (snapshot.latestSeq != null) {
       final ls = snapshot.latestSeq!;
@@ -1139,10 +1298,12 @@ class SyncV2Service {
       _rebuildRequested = false;
       _reportPrunedRebuildSkipped(snapshot);
     }
+    final cursorAtGenerationStart = await _watermarks.getCursorSeq(workspaceId);
     final replaying =
         depth > 0 ||
         resynced ||
         await _watermarks.getRebuildPending(workspaceId);
+    var suppressWorkflows = replaying || cursorAtGenerationStart == 0;
 
     var cursorSeq = await _watermarks.getCursorSeq(workspaceId);
     var verifiedSeq = await _watermarks.getVerifiedSeq(workspaceId);
@@ -1203,17 +1364,17 @@ class SyncV2Service {
         }
       }
       final tempDir = await getTemporaryDirectory();
-      final stamp = DateTime.now().millisecondsSinceEpoch;
+      final stamp = _nextTempStamp();
       final sealedPath = join(tempDir.path, 'notees_snapshot_$stamp.sealed');
       final plainPath = join(tempDir.path, 'notees_snapshot_$stamp.db');
       if (checkpointRefusal == null) {
         try {
-          await _relay.downloadSnapshotData(
+          await SyncMetrics.instance.measure('snapshot.download', () => _relay.downloadSnapshotData(
             workspaceId: workspaceId,
             destinationPath: sealedPath,
             onProgress: (received, total) =>
                 onSnapshotProgress?.call(received, total),
-          );
+          ));
           final length = await File(sealedPath).length();
           if (length == 0) {
             // Nothing stored after all — behave as if the blob were absent
@@ -1239,7 +1400,7 @@ class SyncV2Service {
               final snapshotKey =
                   _keyringCrypto?.keyring.epochKeys[snapshot.keyEpoch] ??
                   _workspaceKey!;
-              await decryptBytesToFile(snapshotKey, sealedPath, plainPath);
+              await SyncMetrics.instance.measure('snapshot.decrypt', () => decryptBytesToFile(snapshotKey, sealedPath, plainPath));
             } on SecretBoxAuthenticationError catch (e) {
               throw SyncV2Exception(
                 'snapshot decryption failed: wrong workspace key or '
@@ -1259,9 +1420,9 @@ class SyncV2Service {
               // Best-effort; the finally cleanup retries.
             }
 
-            final rejection = await _snapshotImageRejectionReason(
-              plainPath,
-              snapshot.storeSchemaVersion,
+            final rejection = await SyncMetrics.instance.measure(
+              'snapshot.preflight',
+              () => _snapshotImageRejectionReason(plainPath, snapshot.storeSchemaVersion),
             );
             if (rejection != null) {
               debugPrint(
@@ -1271,6 +1432,7 @@ class SyncV2Service {
               _restoreInProgress = true;
               try {
                 await _cache.restoreFromSnapshotFile(plainPath, workspaceId);
+                suppressWorkflows = true;
               } finally {
                 _restoreInProgress = false;
               }
@@ -1330,7 +1492,7 @@ class SyncV2Service {
           final stats = await _applyRemoteBatchDeterministic(
             opened,
             seqs: legacySeqs,
-            replay: replaying,
+            replay: suppressWorkflows,
           );
           appliedOps += stats.applied;
           if (stats.maxHlc.compareTo(maxHlc) > 0) maxHlc = stats.maxHlc;
@@ -1396,30 +1558,41 @@ class SyncV2Service {
       if (response.envelopes.isNotEmpty) {
         final List<OperationEnvelope> plainPage;
         try {
-          plainPage = await _decryptWireForApply(response.envelopes);
+          plainPage = await SyncMetrics.instance.measure(
+            'page.decrypt',
+            () => _decryptWireForApply(response.envelopes),
+            items: response.envelopes.length,
+          );
         } on SecretBoxAuthenticationError catch (e) {
           throw RemotePullHaltException('decrypt_failed', 'envelope decryption failed: $e');
         } on FormatException catch (e) {
           throw RemotePullHaltException('decrypt_failed', 'sealed envelope open failed: $e');
         }
+        final swValidate = Stopwatch()..start();
         for (final e in plainPage) {
           validateRemoteEnvelopePreflight(e);
         }
+        SyncMetrics.instance.record('page.validate', swValidate.elapsedMicroseconds, items: plainPage.length);
         final pageSeqs = <String, int>{
           for (var i = 0; i < plainPage.length; i++)
             plainPage[i].id: response.seqs[response.envelopes[i].id] ?? (cursorSeq + 1 + i),
         };
         final subSize = _applySubBatchSize > 1 ? _applySubBatchSize : plainPage.length;
         for (var start = 0; start < plainPage.length; start += subSize) {
+          if (start > 0) await syncYieldEventLoop();
           final end = start + subSize < plainPage.length ? start + subSize : plainPage.length;
           final subPlain = plainPage.sublist(start, end);
           final subSeqs = <String, int>{
             for (final e in subPlain) e.id: pageSeqs[e.id]!,
           };
-          final stats = await _applyRemoteBatchDeterministic(
-            subPlain,
-            seqs: subSeqs,
-            replay: replaying,
+          final stats = await SyncMetrics.instance.measure(
+            'page.apply',
+            () => _applyRemoteBatchDeterministic(
+              subPlain,
+              seqs: subSeqs,
+              replay: suppressWorkflows,
+            ),
+            items: subPlain.length,
           );
           appliedOps += stats.applied;
           if (stats.maxHlc.compareTo(maxHlc) > 0) maxHlc = stats.maxHlc;
@@ -1452,6 +1625,7 @@ class SyncV2Service {
         cursorSeq: cursorSeq,
       );
       if (!response.hasMore || next == null) break;
+      await syncYieldEventLoop();
     }
     _clock.update(maxHlc);
 
@@ -1485,7 +1659,7 @@ class SyncV2Service {
       await _watermarks.setRebuildPending(workspaceId, false);
     }
 
-    if (await _cache.shouldReindexSearch()) {
+    if (!NodeCacheRepository.inBulkReplay && await _cache.shouldReindexSearch()) {
       await _cache.reindexAll();
     }
 
@@ -1633,10 +1807,19 @@ class SyncV2Service {
       );
     }
     final keyring = _keyringCrypto;
-    if (keyring != null) {
-      return Future.wait(envelopes.map((e) => keyring.decryptEnvelope(e)));
+    final out = <OperationEnvelope>[];
+    const chunk = 64;
+    for (var start = 0; start < envelopes.length; start += chunk) {
+      if (start > 0) await syncYieldEventLoop();
+      final end = start + chunk < envelopes.length ? start + chunk : envelopes.length;
+      final slice = envelopes.sublist(start, end);
+      out.addAll(await Future.wait(
+        keyring != null
+            ? slice.map((e) => keyring.decryptEnvelope(e))
+            : slice.map((e) => decryptEnvelope(key, e)),
+      ));
     }
-    return Future.wait(envelopes.map((e) => decryptEnvelope(key, e)));
+    return out;
   }
 
   /// Opens archived pre-v4 rows from `POST /legacy-catch-up` under the legacy
@@ -1929,7 +2112,7 @@ class SyncV2Service {
     final pulled = await _pullGeneration(workspaceId, requeuePending: true);
     // Web parity: the resync pull is a normal pull, including the
     // best-effort snapshot auto-upload the wiped relay needs to re-cover.
-    await _maybeAutoUploadSnapshot(pulled.meta, pulled.received);
+    await _maybeAutoUploadSnapshot(pulled.meta);
   }
 
   void _onRemoteOps(
@@ -2178,7 +2361,7 @@ class SyncV2Service {
         requeuePending: true,
         ignoreSnapshot: true,
       );
-      await _maybeAutoUploadSnapshot(pulled.meta, pulled.received);
+      await _maybeAutoUploadSnapshot(pulled.meta);
     } finally {
       final cursor = await _watermarks.getCursorSeq(workspaceId);
       final verified = await _watermarks.getVerifiedSeq(workspaceId);
@@ -2218,7 +2401,81 @@ class SyncV2Service {
     final uploaded = await _uploadSnapshotPipeline(workspaceId, upToSeq);
     if (!uploaded) return false;
     await _watermarks.setUploadedSnapshotSeq(workspaceId, upToSeq);
+    await _watermarks.setLastSnapshotUploadAt(workspaceId, _now());
     return true;
+  }
+
+  ({String workspaceId, int cursorSeq})? _pendingCheckpointTarget;
+  Future<void>? _checkpointPipelineFlight;
+
+  /// Runs heavy checkpoint build/seal/upload on a detached, coalesced flight
+  /// so interactive `pull()` completion never waits for publication.
+  void _scheduleCheckpointPipeline(String workspaceId, int cursorSeq) {
+    _pendingCheckpointTarget = (workspaceId: workspaceId, cursorSeq: cursorSeq);
+    if (_checkpointPipelineFlight != null) return;
+    late final Future<void> flight;
+    flight = Future<void>(() async {
+      try {
+        await syncYieldEventLoop();
+        while (_pendingCheckpointTarget != null) {
+          final target = _pendingCheckpointTarget!;
+          _pendingCheckpointTarget = null;
+          if (!snapshotUploadEnabled ||
+              _restoreInProgress ||
+              _rebuildRequested ||
+              _database.isExplicitlyClosed) {
+            continue;
+          }
+          await _runScheduledCheckpointUpload(target.workspaceId, target.cursorSeq);
+        }
+      } catch (e) {
+        debugPrint('SyncV2Service: checkpoint publication skipped: $e');
+      } finally {
+        if (identical(_checkpointPipelineFlight, flight)) {
+          _checkpointPipelineFlight = null;
+        }
+      }
+    });
+    _checkpointPipelineFlight = flight;
+  }
+
+  Future<void> _runScheduledCheckpointUpload(String workspaceId, int cursorSeq) async {
+    try {
+      final uploaded = await SyncMetrics.instance.measure(
+        'checkpoint.upload_pipeline',
+        () => _uploadSnapshotPipeline(workspaceId, cursorSeq),
+      );
+      if (!uploaded || _database.isExplicitlyClosed) return;
+      await _watermarks.setUploadedSnapshotSeq(workspaceId, cursorSeq);
+      await _watermarks.setLastSnapshotUploadAt(workspaceId, _now());
+      // sync-engine.ts parity: the warn-once flags reset on success.
+      _snapshotOversizeReported = false;
+      _snapshotQuarantineReported = false;
+      _snapshotUnverifiedReported = false;
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 413) {
+        if (!_snapshotOversizeReported) {
+          _snapshotOversizeReported = true;
+          debugPrint(
+            'SyncV2Service: snapshot upload rejected: the local projection '
+            'exceeds the relay\'s size cap (413). A server-side snapshot '
+            'covers restore; the client upload stays skipped this session.',
+          );
+        }
+      } else {
+        debugPrint('SyncV2Service: snapshot auto-upload failed: $e');
+      }
+    } catch (e) {
+      // Best-effort: a failed upload must not fail sync.
+      debugPrint('SyncV2Service: snapshot auto-upload failed: $e');
+    }
+  }
+
+  /// Awaits any in-flight or queued best-effort checkpoint publication.
+  Future<void> settleCheckpointUploads() async {
+    while (_checkpointPipelineFlight != null) {
+      await _checkpointPipelineFlight;
+    }
   }
 
   bool _snapshotUploadDisabledReported = false;
@@ -2238,13 +2495,12 @@ class SyncV2Service {
   /// durable uploaded-snapshot watermark.
   Future<void> _maybeAutoUploadSnapshot(
     LatestSnapshotResponse meta,
-    Hlc receivedHlc,
   ) async {
     if (!snapshotUploadEnabled) {
       _reportSnapshotUploadDisabledOnce();
       return;
     }
-    if (serverless) return;
+    if (serverless || _database.isExplicitlyClosed) return;
     final workspaceId = await getWorkspaceId();
     if (workspaceId == null) return;
     final health = await projectionHealth();
@@ -2286,32 +2542,17 @@ class SyncV2Service {
     final uploaded = await _watermarks.getUploadedSnapshotSeq(workspaceId);
     final newerThanUploaded = uploaded == null || cursorSeq > uploaded;
     if (!newerThanServer || !newerThanUploaded) return;
-    if (!_autoUploadGate()) return;
-    try {
-      final uploaded = await _uploadSnapshotPipeline(workspaceId, cursorSeq);
-      if (!uploaded) return; // size-rule skip: no watermark, flags stay.
-      await _watermarks.setUploadedSnapshotSeq(workspaceId, cursorSeq);
-      // sync-engine.ts parity: the warn-once flags reset on success.
-      _snapshotOversizeReported = false;
-      _snapshotQuarantineReported = false;
-      _snapshotUnverifiedReported = false;
-    } on DioException catch (e) {
-      if (e.response?.statusCode == 413) {
-        if (!_snapshotOversizeReported) {
-          _snapshotOversizeReported = true;
-          debugPrint(
-            'SyncV2Service: snapshot upload rejected: the local projection '
-            'exceeds the relay\'s size cap (413). A server-side snapshot '
-            'covers restore; the client upload stays skipped this session.',
-          );
-        }
-      } else {
-        debugPrint('SyncV2Service: snapshot auto-upload failed: $e');
-      }
-    } catch (e) {
-      // Best-effort: a failed upload must not fail sync.
-      debugPrint('SyncV2Service: snapshot auto-upload failed: $e');
+    final lastUploadAt = await _watermarks.getLastSnapshotUploadAt(workspaceId);
+    if (_snapshotUploadMinIntervalMs > 0 &&
+        lastUploadAt != null &&
+        meta.hasSnapshot &&
+        _now() - lastUploadAt < _snapshotUploadMinIntervalMs) {
+      final upTo = meta.upToSeq;
+      final behind = upTo == null ? (1 << 62) : cursorSeq - upTo;
+      if (behind < _snapshotUploadBehindOps) return;
     }
+    if (!await _autoUploadGate()) return;
+    _scheduleCheckpointPipeline(workspaceId, cursorSeq);
   }
 
   /// The file-based upload pipeline shared by the explicit trigger and the
@@ -2322,15 +2563,21 @@ class SyncV2Service {
   /// size, not ~3× the image. Returns whether an upload actually happened
   /// (a size-rule skip returns false so the caller does not advance the
   /// watermark).
-  Future<bool> _uploadSnapshotPipeline(String workspaceId, int upToSeq) async {
+  Future<bool> _uploadSnapshotPipeline(String workspaceId, int upToSeq) =>
+      _snapshotPipelineMutex.run(() => _uploadSnapshotPipelineLocked(workspaceId, upToSeq));
+
+  Future<bool> _uploadSnapshotPipelineLocked(String workspaceId, int upToSeq) async {
     final tempDir = await getTemporaryDirectory();
-    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final stamp = _nextTempStamp();
     final sealedPath = join(
       tempDir.path,
       'notees_snapshot_upload_$stamp.sealed',
     );
     try {
-      final buildPath = await _cache.buildV2SnapshotFile(workspaceId);
+      final buildPath = await SyncMetrics.instance.measure(
+        'checkpoint.build',
+        () => _cache.buildV2SnapshotFile(workspaceId),
+      );
       if (buildPath == null) return false;
       try {
         // buildV2SnapshotFile already wrote a VACUUMed canonical image on a
@@ -2341,7 +2588,10 @@ class SyncV2Service {
             'snapshot upload without a workspace key (E2EE is the only mode)',
           );
         }
-        await encryptBytesToFile(_workspaceKey!, buildPath, sealedPath);
+        await SyncMetrics.instance.measure(
+          'checkpoint.seal',
+          () => encryptBytesToFile(_workspaceKey!, buildPath, sealedPath),
+        );
         final wirePath = sealedPath;
         final wireSize = await File(wirePath).length();
         // sync-engine.ts parity: SNAPSHOT_UPLOAD_BODY_LIMIT — the pre-flight
@@ -2505,7 +2755,7 @@ class SyncV2Service {
   /// this is the plan's mobile extension): the Settings "Wi-Fi only" switch
   /// composed with the unmetered heuristic, wired by the app layer. The
   /// explicit Settings trigger bypasses it.
-  final bool Function() _autoUploadGate;
+  final FutureOr<bool> Function() _autoUploadGate;
 
   /// Serverless flush: applies pending envelopes to the local derived cache
   /// without pushing them anywhere.

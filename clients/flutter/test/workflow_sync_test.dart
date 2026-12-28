@@ -81,7 +81,19 @@ void main() {
           ],
         ),
       );
+      final liveNodeId = '60000000-0000-4000-8000-000000000099';
+      final liveTrigger = envelope(
+        'object.create',
+        OperationPayloads.objectCreate(
+          objectId: liveNodeId,
+          classIds: [classId],
+          contentAst: const [
+            {'type': 'text', 'text': 'Live paper'},
+          ],
+        ),
+      );
       final sealedTrigger = await encryptEnvelope(key, trigger);
+      final sealedLiveTrigger = await encryptEnvelope(key, liveTrigger);
       final pushed = <WireEnvelope>[];
       final uploadedRuns = <Map<String, dynamic>>[];
       final runPosted = Completer<void>();
@@ -97,16 +109,34 @@ void main() {
                 'upToSeq': null,
                 'sealed': true,
                 'storeSchemaVersion': 1,
-                'latestSeq': 1,
+                'latestSeq': 2,
               },
-              ('POST', '/relay/v2/catch-up') => {
-                'envelopes': [sealedTrigger.toJson()],
-                'seqs': {sealedTrigger.id: 1},
-                'nextAfterSeq': 1,
-                'hasMore': false,
-                'restoreEpoch': 0,
-                'totalRemaining': 1,
-              },
+              ('POST', '/relay/v2/catch-up') => (options.data as Map)['afterSeq'] == 0
+                ? {
+                    'envelopes': [sealedTrigger.toJson()],
+                    'seqs': {sealedTrigger.id: 1},
+                    'nextAfterSeq': 1,
+                    'hasMore': false,
+                    'restoreEpoch': 0,
+                    'totalRemaining': 1,
+                  }
+                : (options.data as Map)['afterSeq'] == 1
+                ? {
+                    'envelopes': [sealedLiveTrigger.toJson()],
+                    'seqs': {sealedLiveTrigger.id: 2},
+                    'nextAfterSeq': 2,
+                    'hasMore': false,
+                    'restoreEpoch': 0,
+                    'totalRemaining': 1,
+                  }
+                : {
+                    'envelopes': <dynamic>[],
+                    'seqs': <String, int>{},
+                    'nextAfterSeq': null,
+                    'hasMore': false,
+                    'restoreEpoch': 0,
+                    'totalRemaining': 0,
+                  },
               ('GET', '/workflows') => {
                 'rules': [
                   {
@@ -190,6 +220,16 @@ void main() {
 
       await sync.pull();
       await sync.settleWorkflowEvaluations();
+      await pumpEventQueue();
+      expect(
+        pushed,
+        isEmpty,
+        reason: 'cursor-zero initial bootstrap history must not fire rules',
+      );
+      expect(uploadedRuns, isEmpty);
+
+      await sync.pull();
+      await sync.settleWorkflowEvaluations();
       await runPosted.future.timeout(const Duration(seconds: 5));
 
       expect(pushed, hasLength(1));
@@ -197,21 +237,21 @@ void main() {
       expect(action.client, rulesEngineClient);
       expect(action.opType, 'property.set');
       expect(action.payload, {
-        'objectId': nodeId,
+        'objectId': liveNodeId,
         'propertySchemaId': schemaId,
         'value': 'review',
         'idx': 0,
       });
       expect(uploadedRuns.single, {
-        'triggerEnvelopeId': trigger.id,
-        'nodeId': nodeId,
+        'triggerEnvelopeId': liveTrigger.id,
+        'nodeId': liveNodeId,
         'actionsWritten': [
           {'opType': 'property.set', 'envelopeId': action.id},
         ],
         'outcome': 'actions_written',
         'detail': null,
       });
-      final properties = await cache.getEffectiveProperties(nodeId);
+      final properties = await cache.getEffectiveProperties(liveNodeId);
       final review = properties.singleWhere(
         (row) => row.propertySchemaId == schemaId,
       );

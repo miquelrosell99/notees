@@ -159,11 +159,17 @@ class _NoteesAppBodyState extends State<_NoteesAppBody> {
       }
 
       if (auth.isAuthenticated && auth.dio != null) {
-        // Best effort: keeps the favorites and Inbox home-screen widget
-        // snapshots fresh on every app start.
-        await WidgetService.refreshSnapshots(
-          NodeRepository(dio: auth.dio!, syncService: auth.syncService),
-        );
+        // Coalesce widget refresh after the initial pull settles instead of
+        // racing cold catch-up with duplicate local queries at startup.
+        final dio = auth.dio!;
+        unawaited(() async {
+          try {
+            await auth.lastWorkspacePull;
+          } catch (_) {}
+          await WidgetService.refreshSnapshots(
+            NodeRepository(dio: dio, syncService: auth.syncService),
+          );
+        }());
       }
 
       if (settings.floatingCaptureBubbleEnabled && Platform.isAndroid) {
