@@ -54,7 +54,7 @@ prefix).
 
 ## Linux desktop (pacman)
 
-- `packaging/arch/PKGBUILD` is the canonical pacman source for the Linux
+- `clients/flutter/packaging/arch/PKGBUILD` is the canonical pacman source for the Linux
   desktop client; it sources the `flutter-v$pkgver` tag tarball from
   `miquelrosell99/notees` and builds with `cd` into `clients/flutter`
   (`pkgver` + `sha256sums` pinned per release).

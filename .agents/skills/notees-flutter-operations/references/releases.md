@@ -20,7 +20,7 @@
 
 ## Linux desktop package (pacman)
 
-- `packaging/arch/PKGBUILD` is the canonical pacman source for the Linux
+- `clients/flutter/packaging/arch/PKGBUILD` is the canonical pacman source for the Linux
   desktop client. It sources the `flutter-v$pkgver` tag tarball from
   `miquelrosell99/notees` (`pkgver` + `sha256sums` pinned per release), builds
   with `cd` into `clients/flutter`, and produces a
@@ -29,7 +29,7 @@
   bundle's `DT_NEEDED`).
 - Built and installed **locally** — never CI (no runner has the Flutter
   Linux toolchain) and not submitted to AUR:
-  `cd packaging/arch && makepkg -s && sudo pacman -U notees-<ver>-1-x86_64.pkg.tar.zst`
+  `cd clients/flutter/packaging/arch && makepkg -s && sudo pacman -U notees-<ver>-1-x86_64.pkg.tar.zst`
 - The build needs a locally installed Flutter SDK (`~/flutter`; override
   with `FLUTTER_ROOT`) — Arch has no `flutter` package.
 - Release flow: the tag tarball only exists once the tag is pushed, so the
@@ -58,7 +58,7 @@ this file in sync if they change.
 - Release APKs build in CI only. Do not run `flutter build apk --release`
   locally for distribution; use `flutter build apk --debug` for local
   installs. (The Linux pacman package is the one thing that builds
-  locally — from `packaging/arch/`, never CI.)
+  locally — from `clients/flutter/packaging/arch/`, never CI.)
 - Never re-tag. A tag is immutable version identity; cut the next number.
 - Always commit + push before expecting something in a CI APK.
 - `./trigger-ci-build.sh` — dispatches `flutter-android.yml` + prints the
@@ -71,7 +71,7 @@ this file in sync if they change.
 
 - No Google Play / AAB pipeline, no AUR submission, no docker image, no
   server deployment. The pacman package builds locally from
-  `packaging/arch/PKGBUILD` (see above). The Notees server the app talks
+  `clients/flutter/packaging/arch/PKGBUILD` (see above). The Notees server the app talks
   to is deployed from this monorepo's root (docker compose stack; see the
   `notees-operations` skill and `docs/developers/deployment.md` at the repo
   root).
