@@ -162,6 +162,7 @@ built-in Kotlin releases.
 
 Common issues that break the Android build:
 
+- **`sqflite_common` version pin**: pinned to `2.5.7` in `pubspec.yaml` (`dependency_overrides`) with `sqflite_common_ffi: 2.4.0+3`. `sqflite_common` 2.5.8+ unsafely casts open options to `SqfliteOpenDatabaseOptions` during open-transaction recovery and downgrade-delete, throwing a type-cast error against `sqflite_sqlcipher`'s options (`Offline queue error` on reconnect/resume). Never bump `sqflite_common` past `2.5.7` unless `sqflite_sqlcipher` options subclass `SqfliteOpenDatabaseOptions`.
 - **Map literal types**: deduplicating lists into a map must use `<int, Node>{...}`, not `<Node>{...}`. The latter creates a `Set<Node>` and `.values` is undefined.
 - **Parameter shadowing**: don't name a parameter the same as a static helper. For example, `String text` shadows `AstBuilder.text()`, causing `The method 'call' isn't defined for the type 'String'`.
 - **Async `BuildContext` use**: capture `context.read<...>()` before the first `await`, or guard post-async context use with `if (mounted)`.

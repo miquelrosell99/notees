@@ -10,13 +10,13 @@ import 'package:provider/provider.dart';
 import '../../../core/constants/capture_types.dart';
 import '../../../native/bubble_service.dart';
 import '../../../core/routing/router.dart';
-import '../../../core/theme/generated/fleet_theme.g.dart';
 import '../../../core/theme/theme_builder.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../../core/secure/encryption_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../auth/providers/biometric_provider.dart';
 import '../providers/settings_provider.dart';
+import '../widgets/accent_picker_row.dart';
 import '../widgets/pending_uploads_tile.dart';
 import '../widgets/rebuild_local_tile.dart';
 import '../widgets/sources_settings_section.dart';
@@ -280,7 +280,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 _ThemeRow(mode: theme.themeMode, onChanged: theme.setThemeMode),
                 const Divider(height: 1),
-                _AccentRow(accent: theme.accent, onChanged: theme.setAccent),
+                AccentPickerRow(accent: theme.accent, onChanged: theme.setAccent),
                 const Divider(height: 1),
                 _PureBlackRow(
                   value: theme.pureBlack,
@@ -1108,163 +1108,6 @@ class _ThemeButton extends StatelessWidget {
               color: selected
                   ? colors.onPrimaryContainer
                   : colors.onSurfaceVariant,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AccentRow extends StatelessWidget {
-  const _AccentRow({required this.accent, required this.onChanged});
-
-  final AppAccent accent;
-  final ValueChanged<AppAccent> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    // The labeled picker row (law: picker swatches wear labels). Fleet
-    // accents from the generated identity table in table order, dynamic
-    // color last. Monochrome previews the current mode's ink; Dynamic wears
-    // the Material icon.
-    final brightness = Theme.of(context).brightness;
-    final entries = <_AccentChoice>[
-      for (final id in fleetAccentIds())
-        _AccentChoice(
-          label: fleetAccentName(id),
-          selected: accent.name == id,
-          swatch:
-              fleetAccentSwatch(id, brightness) ??
-              Theme.of(context).colorScheme.onSurface,
-          onTap: () => onChanged(AppAccent.values.byName(id)),
-        ),
-      _AccentChoice(
-        label: 'Dynamic',
-        selected: accent == AppAccent.dynamicColor,
-        swatch: null,
-        onTap: () => onChanged(AppAccent.dynamicColor),
-      ),
-    ];
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      // Unlabeled swatch circles (the OS convention) with the SELECTED
-      // accent's name beside the row — every accent still carries a display
-      // name in the identity data for tooltips/a11y, but six captions under
-      // a phone-width row are clutter (law: names are data, captions are a
-      // presentation choice).
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(
-                'Accent Color',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                accent == AppAccent.dynamicColor
-                    ? 'Dynamic'
-                    : fleetAccentName(accent.name),
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  color: Theme.of(context).colorScheme.primary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final e in entries)
-                _AccentSwatch(
-                  color: e.swatch,
-                  selected: e.selected,
-                  label: e.label,
-                  onTap: e.onTap,
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AccentChoice {
-  const _AccentChoice({
-    required this.label,
-    required this.selected,
-    required this.swatch,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final Color? swatch;
-  final VoidCallback onTap;
-}
-
-class _AccentSwatch extends StatelessWidget {
-  const _AccentSwatch({
-    required this.color,
-    required this.selected,
-    required this.label,
-    required this.onTap,
-  });
-
-  final Color? color;
-  final bool selected;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    // The label is a11y-only (tooltip + semantics) — the visible caption
-    // under every swatch was retired with the Moss rename: unlabeled
-    // circles + the selected name in the row header is the fleet pattern.
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-      child: Tooltip(
-        message: label,
-        child: Semantics(
-          label: label,
-          button: true,
-          selected: selected,
-          child: InkWell(
-            onTap: () {
-              HapticFeedback.lightImpact();
-              onTap();
-            },
-            customBorder: const CircleBorder(),
-            child: Center(
-              child: Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: color ?? colors.primaryContainer,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: selected
-                        ? colors.primary
-                        : colors.outline.withAlpha((0.2 * 255).round()),
-                    width: selected ? 2.5 : 1,
-                  ),
-                ),
-                child: color == null
-                    ? Icon(
-                        MdiIcons.android,
-                        size: 14,
-                        color: colors.onPrimaryContainer,
-                      )
-                    : null,
-              ),
             ),
           ),
         ),

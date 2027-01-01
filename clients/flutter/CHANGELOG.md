@@ -6,6 +6,11 @@ is where history goes; those stay static guidance. Before implementing a
 change, skim this file for recent related work. Anything before 2026-10-06
 lives in git history.
 
+## 2027-01-01
+
+- **fix(sync): pin `sqflite_common` to 2.5.7 so offline-queue and outbox opens stop crashing with a type-cast error.** `sqflite_common` 2.5.8+ casts the open options to `SqfliteOpenDatabaseOptions` when recovering a native database with an open transaction or deleting on downgrade; `sqflite_sqlcipher` passes its own options class, so recovery failed and sync surfaced "Could not sync just now: Offline queue error ...". `sqflite_common_ffi` pins to `2.4.0+3` to stay compatible with 2.5.7.
+- **fix(settings): render Accent Color swatches as one horizontal row of circles.** The Appearance accent picker now places all six unlabeled circles in a single evenly spaced horizontal row directly below the Accent Color title at every phone width instead of wrapping onto extra lines.
+
 ## 2026-12-28 (flutter-v3.1.3)
 
 - **feat(peek): replace the bottom open-node shelve with Peek reference cards.** The shelve's bottom chip bar is retired in favor of live read-only content cards that mirror the web's peek stack: a right-hand rail on wide layouts and a bottom sheet on phones with a Peek count button and Ctrl/Cmd+Shift+P shortcut. Peek links, class pills, or blocks from menus or Shift+click, and palette rows with Shift+Enter or Shift+click. Alias links resolve to their target page; titles and icons stay live from the local store and deleted or archived nodes drop out. Each card offers collapse, close / close others / close all (never navigating), and Open in main view (navigates via push and removes the card). Peek order persists per workspace and never writes an operation, and sheets no longer add bottom padding for the old bar.

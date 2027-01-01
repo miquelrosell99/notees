@@ -62,6 +62,7 @@ All notable changes to this project are documented in this file. Add new entries
 
 ### Fixed
 
+- Fixed the Flutter offline-queue and sync crash (`SqfliteSqlCipherOpenDatabaseOptions` type-cast error) by pinning `sqflite_common` to 2.5.7, and made the Flutter Settings accent picker show all color circles in one horizontal row below the Accent Color title.
 
 
 - Fixed the CI gates-selftests job to build workspace package dists before running the TypeScript source gate suites.
