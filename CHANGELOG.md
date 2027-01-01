@@ -63,6 +63,8 @@ All notable changes to this project are documented in this file. Add new entries
 ### Fixed
 
 - Fixed the Flutter offline-queue and sync crash (`SqfliteSqlCipherOpenDatabaseOptions` type-cast error) by pinning `sqflite_common` to 2.5.7, and made the Flutter Settings accent picker show all color circles in one horizontal row below the Accent Color title.
+- Flutter block editing now matches the web client's chrome and exit behavior: a 2px primary edit thread follows the parent bullet path with no outline or background fill on the active block, and tapping outside, Escape, and Android Back exit edit mode before navigating away.
+- Flutter background sync no longer raises recurring reconnect/resume error snackbars or top error banners; sync state and failures surface quietly through the sync indicator and detail sheet.
 
 
 - Fixed the CI gates-selftests job to build workspace package dists before running the TypeScript source gate suites.

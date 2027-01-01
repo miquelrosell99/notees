@@ -213,10 +213,8 @@ void main() {
     await tester.pumpWidget(host(root));
     await tester.tap(richTextContaining('Alpha'));
     await tester.pump();
-    final keyboard = tester.widget<KeyboardListener>(
-      find.byType(KeyboardListener),
-    );
-    expect(keyboard.focusNode.hasFocus, isTrue);
+    final editable = tester.widget<EditableText>(find.byType(EditableText));
+    expect(editable.focusNode.hasFocus, isTrue);
   });
 
   test(

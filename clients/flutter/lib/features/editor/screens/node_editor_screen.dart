@@ -1546,12 +1546,19 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   }
 
   void _onFocus(BlockNode? block) {
+    if (!mounted) return;
     if (!identical(_focusedBlock, block)) {
       _focusedBlock?.controller.removeListener(_publishCaret);
       block?.controller.addListener(_publishCaret);
+      setState(() => _focusedBlock = block);
     }
-    setState(() => _focusedBlock = block);
     _publishCaret();
+  }
+
+  void _exitBlockEdit() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    _onFocus(null);
+    if (_dirty) unawaited(_save());
   }
 
   void _jumpToBlock(BlockNode block) {
@@ -2556,7 +2563,16 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       builder: (context, _, child) => PopScope<void>(
         canPop: _allowPop,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) unawaited(_popAfterSave());
+          if (didPop) return;
+          if (_focusedBlock != null) {
+            _exitBlockEdit();
+            return;
+          }
+          if (_selectionMode) {
+            _exitSelection();
+            return;
+          }
+          unawaited(_popAfterSave());
         },
         child: child!,
       ),

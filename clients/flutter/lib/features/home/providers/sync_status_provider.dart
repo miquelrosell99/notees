@@ -63,6 +63,7 @@ class SyncStatusProvider extends ChangeNotifier {
   int _remoteDeferred = 0;
   String? _statusLine;
   Object? _rawError;
+  bool _showErrorBanner = false;
   Timer? _progressNotifyTimer;
   DateTime? _lastProgressNotifyAt;
   DateTime? _lastAnnouncementAt;
@@ -162,6 +163,11 @@ class SyncStatusProvider extends ChangeNotifier {
 
   bool get hasError => _rawError != null;
 
+  /// Whether the top retry banner should appear. Background cycles set the
+  /// attention state without raising a top banner (Settings dot + sheet
+  /// carry them, matching web's badge-only sync failures).
+  bool get showErrorBanner => _showErrorBanner && _rawError != null;
+
   /// The web SyncStatusHero headline, one per derived state.
   String get headline {
     if (_rawError != null) return 'Sync needs attention';
@@ -224,6 +230,7 @@ class SyncStatusProvider extends ChangeNotifier {
   /// clears any previous error, arms the delay-gated bar.
   void syncStarted() {
     _rawError = null;
+    _showErrorBanner = false;
     _syncInFlight = true;
     _fraction = null;
     _applied = 0;
@@ -323,6 +330,7 @@ class SyncStatusProvider extends ChangeNotifier {
     _fraction = null;
     _statusLine = null;
     _rawError = null;
+    _showErrorBanner = false;
     _phase = _idlePhase();
     _activityTimer?.cancel();
     _activityTimer = null;
@@ -332,9 +340,10 @@ class SyncStatusProvider extends ChangeNotifier {
   /// The kicked sync failed: the slim attention banner (with retry) —
   /// never a blocking surface. The error stays until the user dismisses it
   /// or a new sync starts.
-  void syncFailed(Object error) {
+  void syncFailed(Object error, {bool background = false}) {
     _cancelProgressTimer();
     _rawError = error;
+    _showErrorBanner = !background;
     _syncInFlight = false;
     _barVisible = false;
     _promoted = false;
@@ -352,6 +361,7 @@ class SyncStatusProvider extends ChangeNotifier {
   void dismissError() {
     if (_rawError == null) return;
     _rawError = null;
+    _showErrorBanner = false;
     _phase = _idlePhase();
     notifyListeners();
   }

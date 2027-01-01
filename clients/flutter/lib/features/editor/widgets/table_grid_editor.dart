@@ -238,10 +238,15 @@ class _TableGridEditorState extends State<TableGridEditor> {
         ),
       );
     } else {
-      field = KeyboardListener(
-        focusNode: widget.focusNodeFor(cell),
-        onKeyEvent: (event) => widget.onEditorKey(cell, event),
+      field = Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: (focus, event) {
+          widget.onEditorKey(cell, event);
+          return KeyEventResult.handled;
+        },
         child: TextField(
+          focusNode: widget.focusNodeFor(cell),
           controller: cell.controller,
           maxLines: null,
           minLines: 1,

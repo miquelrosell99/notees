@@ -218,6 +218,7 @@ class _NoteesAppBodyState extends State<_NoteesAppBody> {
                         child: OfflineSync(
                           dio: auth.dio ?? Dio(),
                           syncService: auth.syncService,
+                          syncStatus: auth.syncStatus,
                           child: ReminderListener(
                             child: FloatingCaptureBubble(
                               child: SyncStatusHost(

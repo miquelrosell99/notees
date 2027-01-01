@@ -418,6 +418,7 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
   BlockNode? _dragging;
   final _focusNodes = <BlockNode, FocusNode>{};
   final _rowKeys = <BlockNode, GlobalKey>{};
+  final _bulletKeys = <BlockNode, GlobalKey>{};
   final _queryPreviews = <String, Object?>{};
   final _previewingQueries = <String>{};
 
@@ -483,17 +484,108 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
     // realizes a real block on tap. Hidden in multi-select mode so it can
     // never interfere with selection.
     final showGhost = widget.onGhostRealize != null && !widget.selectionMode;
+    final editing =
+        !widget.selectionMode && widget.bodyMode == EditorBodyMode.outline
+        ? widget.focusedNode
+        : null;
+    final threadChain = editing == null
+        ? const <BlockNode>[]
+        : _editChain(editing, rows);
+    _lastThreadChain = threadChain;
+    if (!_threadMeasureScheduled) {
+      _threadMeasureScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _threadMeasureScheduled = false;
+        _measureEditThread();
+      });
+    }
 
-    return ListView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: rows.length + (showGhost ? 1 : 0),
-      itemBuilder: (context, index) {
-        if (index == rows.length) return _buildGhostRow();
-        final row = rows[index];
-        return _buildRow(row, rows, index);
-      },
+    return Stack(
+      key: _treeStackKey,
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: CustomPaint(
+              painter: EditThreadPainter(
+                points: _threadPoints ?? const <Offset>[],
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            ),
+          ),
+        ),
+        ListView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: rows.length + (showGhost ? 1 : 0),
+          itemBuilder: (context, index) {
+            if (index == rows.length) return _buildGhostRow();
+            final row = rows[index];
+            return _buildRow(row, rows, index);
+          },
+        ),
+      ],
     );
+  }
+
+  final GlobalKey _treeStackKey = GlobalKey();
+  List<BlockNode> _lastThreadChain = const <BlockNode>[];
+  List<Offset>? _threadPoints;
+  bool _threadMeasureScheduled = false;
+
+  GlobalKey _bulletKeyFor(BlockNode node) =>
+      _bulletKeys.putIfAbsent(node, GlobalKey.new);
+
+  /// Top-down visible ancestor chain ending at [editing], or empty when the
+  /// editing block has no visible ancestor bullet (web `points.length >= 2`).
+  List<BlockNode> _editChain(BlockNode editing, List<_VisibleRow> rows) {
+    final visible = rows.map((r) => r.node).toSet();
+    final chain = <BlockNode>[editing];
+    var current = editing.parent;
+    while (current != null) {
+      if (!visible.contains(current)) return const <BlockNode>[];
+      chain.add(current);
+      current = current.parent;
+    }
+    return chain.reversed.toList(growable: false);
+  }
+
+  void _measureEditThread() {
+    if (!mounted) return;
+    final chain = _lastThreadChain;
+    final stackBox =
+        _treeStackKey.currentContext?.findRenderObject() as RenderBox?;
+    if (chain.length < 2 || stackBox == null || !stackBox.attached) {
+      if (_threadPoints != null) setState(() => _threadPoints = null);
+      return;
+    }
+    final points = <Offset>[];
+    for (final block in chain) {
+      final key = _bulletKeys[block];
+      final box = key?.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null ||
+          !box.attached ||
+          box.size.width == 0 ||
+          box.size.height == 0) {
+        if (_threadPoints != null) setState(() => _threadPoints = null);
+        return;
+      }
+      final centerGlobal = box.localToGlobal(
+        Offset(box.size.width / 2, box.size.height / 2),
+      );
+      points.add(stackBox.globalToLocal(centerGlobal));
+    }
+    final next = List<Offset>.unmodifiable(points);
+    final prev = _threadPoints;
+    final same =
+        prev != null &&
+        prev.length == next.length &&
+        List.generate(
+          prev.length,
+          (i) => prev[i] == next[i],
+        ).every((equal) => equal);
+    if (!same) {
+      setState(() => _threadPoints = next);
+    }
   }
 
   void _flatten(
@@ -547,10 +639,12 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
               height: 48,
               child: Center(
                 child: Container(
-                  width: 8,
-                  height: 8,
+                  width: 6,
+                  height: 6,
                   decoration: BoxDecoration(
-                    color: ghostColor,
+                    color: colors.onSurfaceVariant.withAlpha(
+                      (0.3 * 255).round(),
+                    ),
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -561,7 +655,7 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
                 '+ Add block',
                 style: Theme.of(
                   context,
-                ).textTheme.bodyLarge?.copyWith(color: ghostColor),
+                ).textTheme.bodyMedium?.copyWith(color: ghostColor),
               ),
             ),
           ],
@@ -609,10 +703,12 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
         ),
       );
     } else if (isFocused) {
-      field = KeyboardListener(
-        focusNode: _focusFor(node),
-        onKeyEvent: (event) => _handleEditorKey(node, event),
+      field = Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: (focus, event) => _handleEditorKey(node, event),
         child: TextField(
+          focusNode: _focusFor(node),
           controller: node.controller,
           maxLines: null,
           minLines: 1,
@@ -628,10 +724,14 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
           decoration: InputDecoration(
             hintText: _hintForBlock(node),
             border: InputBorder.none,
-            contentPadding: const EdgeInsets.symmetric(vertical: 10),
+            contentPadding: const EdgeInsets.symmetric(vertical: 4),
             isDense: true,
           ),
           onTap: () => widget.onFocus(node),
+          onTapOutside: (_) {
+            _focusFor(node).unfocus();
+            widget.onFocus(null);
+          },
           onChanged: (value) {
             if (widget.focusedNode != node) {
               widget.onFocus(node);
@@ -712,25 +812,30 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
             onPressed: () => widget.onToggleCollapse(node),
           ),
         if (widget.bodyMode == EditorBodyMode.outline)
-          _DragHandle(
-            session: _dragSessionFor(node),
-            onDragStarted: () => setState(() => _dragging = node),
-            onDragEnded: () => setState(() => _dragging = null),
-            onIndent: () => widget.onIndent(node),
-            onOutdent: () => widget.onOutdent(node),
-            child: isTask
-                ? _TaskCheckbox(
-                    done: isTaskDone,
-                    onToggle: () => widget.onToggleTask?.call(node),
-                    colors: colors,
-                  )
-                : _Bullet(
-                    collapsed: node.collapsed,
-                    hasChildren: node.children.isNotEmpty,
-                    onToggleCollapse: () => widget.onToggleCollapse(node),
-                    colors: colors,
-                    marker: _listMarker(node, rows, index),
-                  ),
+          KeyedSubtree(
+            key: _bulletKeyFor(node),
+            child: _DragHandle(
+              session: _dragSessionFor(node),
+              onDragStarted: () => setState(() => _dragging = node),
+              onDragEnded: () => setState(() => _dragging = null),
+              onIndent: () => widget.onIndent(node),
+              onOutdent: () => widget.onOutdent(node),
+              child: isTask
+                  ? _TaskCheckbox(
+                      done: isTaskDone,
+                      onToggle: () => widget.onToggleTask?.call(node),
+                      colors: colors,
+                    )
+                  : _Bullet(
+                      collapsed: node.collapsed,
+                      hasChildren: node.children.isNotEmpty,
+                      onToggleCollapse: () => widget.onToggleCollapse(node),
+                      colors: colors,
+                      marker: _listMarker(node, rows, index),
+                      active: isFocused,
+                      onActivePath: _isAncestorOfFocused(node),
+                    ),
+            ),
           ),
         if (widget.bodyMode == EditorBodyMode.outline)
           for (final prop in bulletProps)
@@ -772,7 +877,8 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
             icon: Icon(MdiIcons.dotsVertical, size: 20),
             tooltip: 'Block options',
             color: colors.onSurfaceVariant,
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
             padding: EdgeInsets.zero,
             onPressed: () => _showBlockMenu(node),
           ),
@@ -924,10 +1030,12 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
       );
     }
 
-    if (isFocused) {
-      content = Container(
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerHighest.withAlpha((0.35 * 255).round()),
+    if (widget.bodyMode == EditorBodyMode.outline && node.depth > 0) {
+      content = CustomPaint(
+        painter: _ThreadGuidesPainter(
+          depth: node.depth,
+          color: colors.outlineVariant,
+          lineWidth: 1,
         ),
         child: content,
       );
@@ -1058,6 +1166,11 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
 
   KeyEventResult _handleEditorKey(BlockNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      _focusFor(node).unfocus();
+      widget.onFocus(null);
+      return KeyEventResult.handled;
+    }
     if (event.logicalKey == LogicalKeyboardKey.enter) {
       if (HardwareKeyboard.instance.isShiftPressed) {
         _insertHardBreak(node);
@@ -1152,10 +1265,29 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
           final ast = AstBuilder.parseInline(node.controller.text);
           node.node = _copyNodeWithName(node.node, AstBuilder.serialize(ast));
           widget.onBlur?.call(node);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || focusNode.hasFocus) return;
+            final primary = FocusManager.instance.primaryFocus;
+            final anotherBlockFocused =
+                primary != null &&
+                _focusNodes.values.any(
+                  (fn) => identical(fn, primary) && fn.hasFocus,
+                );
+            if (!anotherBlockFocused) widget.onFocus(null);
+          });
         }
       });
       return focusNode;
     });
+  }
+
+  bool _isAncestorOfFocused(BlockNode node) {
+    var current = widget.focusedNode?.parent;
+    while (current != null) {
+      if (identical(current, node)) return true;
+      current = current.parent;
+    }
+    return false;
   }
 
   Node _copyNodeWithName(Node node, String name) {
@@ -2005,6 +2137,8 @@ class _Bullet extends StatelessWidget {
     required this.onToggleCollapse,
     required this.colors,
     this.marker,
+    this.active = false,
+    this.onActivePath = false,
   });
 
   final bool collapsed;
@@ -2012,6 +2146,8 @@ class _Bullet extends StatelessWidget {
   final VoidCallback onToggleCollapse;
   final ColorScheme colors;
   final String? marker;
+  final bool active;
+  final bool onActivePath;
 
   @override
   Widget build(BuildContext context) {
@@ -2048,10 +2184,14 @@ class _Bullet extends StatelessWidget {
                     ),
                   )
                 : Container(
-                    width: 8,
-                    height: 8,
+                    width: active ? 8 : 6,
+                    height: active ? 8 : 6,
                     decoration: BoxDecoration(
-                      color: colors.onSurfaceVariant,
+                      color: active || onActivePath
+                          ? colors.primary
+                          : colors.onSurfaceVariant.withAlpha(
+                              (0.55 * 255).round(),
+                            ),
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -2344,4 +2484,79 @@ class _SelectionCheckCircle extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Draws the web outliner thread rails at ancestor bullet centers.
+class _ThreadGuidesPainter extends CustomPainter {
+  const _ThreadGuidesPainter({
+    required this.depth,
+    required this.color,
+    required this.lineWidth,
+  });
+
+  final int depth;
+  final Color color;
+  final double lineWidth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = lineWidth;
+    for (var level = 0; level < depth; level++) {
+      final x = 24.0 + level * 24.0;
+      if (x >= size.width) break;
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ThreadGuidesPainter oldDelegate) =>
+      oldDelegate.depth != depth ||
+      oldDelegate.color != color ||
+      oldDelegate.lineWidth != lineWidth;
+}
+
+/// The web `EditThread` staircase polyline: from the top ancestor bullet
+/// center straight down, a rounded 5px turn into each deeper bullet
+/// center, ending at the editing block's bullet. Stroke 2px round-capped.
+class EditThreadPainter extends CustomPainter {
+  const EditThreadPainter({required this.points, required this.color});
+
+  final List<Offset> points;
+  final Color color;
+
+  static const double radius = 5;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (points.length < 2) return;
+    final path = Path();
+    var cur = points.first;
+    path.moveTo(cur.dx, cur.dy);
+    for (var i = 1; i < points.length; i++) {
+      final to = points[i];
+      if (to.dy - radius <= cur.dy) {
+        path.lineTo(to.dx, to.dy);
+      } else {
+        path.lineTo(cur.dx, to.dy - radius);
+        path.quadraticBezierTo(cur.dx, to.dy, cur.dx + radius, to.dy);
+        path.lineTo(to.dx, to.dy);
+      }
+      cur = to;
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..color = color
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(EditThreadPainter oldDelegate) =>
+      oldDelegate.points != points || oldDelegate.color != color;
 }

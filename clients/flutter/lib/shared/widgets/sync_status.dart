@@ -146,7 +146,9 @@ class SyncErrorBanner extends StatelessWidget {
     final theme = Theme.of(context);
     final error = status.rawError;
 
-    if (error == null) return const SizedBox.shrink();
+    if (!status.showErrorBanner || error == null) {
+      return const SizedBox.shrink();
+    }
     return Container(
       width: double.infinity,
       color: theme.colorScheme.errorContainer,

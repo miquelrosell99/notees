@@ -23,16 +23,16 @@ class OfflineBanner extends StatelessWidget {
         else
           Container(
             width: double.infinity,
-            color: Theme.of(context).colorScheme.errorContainer,
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
             padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
             child: SafeArea(
               bottom: false,
               child: ResponsiveBannerContent(
                 icon: MdiIcons.wifiOff,
-                message: 'Offline — quick notes will sync when you reconnect',
-                color: Theme.of(context).colorScheme.onErrorContainer,
+                message: 'Offline — changes stay on this device',
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
                 textStyle: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onErrorContainer,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                   fontWeight: FontWeight.w500,
                 ),
               ),

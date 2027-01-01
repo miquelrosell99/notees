@@ -59,6 +59,19 @@ blur, backgrounding, or editor disposal. These frames are ephemeral
 coordination only: they never enter the operation log, snapshots, the derived
 database, or the offline outbox.
 
+Editing chrome matches the web outliner: an active block has no outline or
+background fill — its own bullet turns primary and slightly larger, its
+ancestor bullets turn primary, and a 2px primary rounded edit thread draws
+one continuous staircase polyline from the top ancestor bullet down through
+the parent bullet centers into the active bullet (top-level edits draw no
+thread). Thread rails stay muted vertical lines under the bullets, and the
+trailing `+ Add block` ghost row mirrors the web ghost geometry. Exiting
+block edit mode never requires a special button: tapping anywhere outside
+the block (including the page title or outside chrome), pressing Escape, or
+pressing Android Back / the app-bar Back button exits the block into read
+mode and saves pending edits (Back also exits multi-select before leaving
+the page); a subsequent Back leaves the page.
+
 The focused-block toolbar keeps the daily actions on one phone-width row;
 **More commands** opens the complete native command sheet. Formatting preserves
 the selection and caret, images insert as positioned asset blocks through the
