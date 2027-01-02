@@ -1,228 +1,214 @@
-# Notees Flutter UI evolution
+# Notees Android TypeScript consolidation
 
-## Context and outcome
+## Decision
 
-Make the Flutter client feel coherent, fast, and pleasant for daily capture,
-writing, task planning, and offline work while preserving its operation-log,
-E2EE, Provider, and generated-identity architecture. The review evidence is
-in `.audits/2027-01-02-flutter-ui-evolution/review.md`; the reusable Android
-comparison corpus is in `flutter-app-development/references/android-ui-research.md`.
+Move toward **one TypeScript engine** behind a **Capacitor Android** native
+shell and the existing **Tauri desktop** shell. Build a phone-specific React
+UI over `@notees/{protocol,domain,store,sync,query}` and the web design
+system. Keep Flutter untouched as the fallback until the replacement proves
+the owner's daily Android flows and checkpoint production on a physical
+phone.
 
-The result should have:
+No Flutter target, source, CI workflow, packaging file, or release tag is
+deleted during the spike. The earlier UI implementation proposal is replaced
+by this migration plan; the pill-only override remains removed.
 
-- one calm, consistent sync pill with useful web-parity details on tap;
-- immediate local editing and clear pending/save/work states;
-- fast search and large collections with bounded queries and rendering;
-- efficient task capture, scheduling, completion, recurrence, and recovery;
-- content-appropriate phone, tablet, and desktop layouts;
-- accessible controls and honest loading, empty, offline, and error states.
+Evidence and corrections: `.audits/2027-01-02-flutter-ui-evolution/consolidation-assessment.md`.
 
-## Assumptions
+## Architecture contract
 
-- The web client remains the interaction authority; Flutter adapts it to
-  native phone/tablet patterns.
-- The owner selected a **single visible sync pill**, replacing the thin-bar →
-  promoted-pill sequence. This is registered in `.agents/design-overrides.md`.
-- Visual identity stays Digital Paper with generated light/dark/OLED tokens,
-  independent accents, Instrument Sans chrome, and Newsreader reading content.
-- No protocol, envelope, fixture, or conflict-semantics change is needed for
-  the UI/query work. UI pagination belongs at the run site, not in wire AST.
-- Keep Provider and the existing sync engine. Extract code incrementally;
-  do not rewrite screens or state management wholesale.
-- Use disposable seeded workspaces. Never use the owner's live workspace for
-  capture, fixtures, or performance data.
+- **One domain engine:** `@notees/protocol`, `@notees/domain`,
+  `@notees/store`, `@notees/sync`, and `@notees/query` are imported directly
+  by web, Tauri, and Android. There is no Dart port and no native-to-domain
+  bridge protocol.
+- **Android shell:** `clients/android` owns Capacitor config, Gradle,
+  manifests, and small native plugins. It is a pnpm workspace project.
+  Current stable resolved at planning time: Capacitor **9.2.1**; resolve and
+  exact-pin again at implementation time.
+- **Mobile UI:** a dedicated Vite entry under `apps/web/src/mobile/` with
+  phone-first navigation and feature slices. It reuses the app-owned kit and
+  generated tokens where they fit; it does not mount desktop admin screens.
+- **Storage:** try the existing Worker + sqlite-wasm/OPFS path first. If the
+  physical-device gate fails, implement one `StoreBackend` adapter using a
+  reviewed SQLite plugin, with the same SQL semantics, fixture replay, and
+  canonical snapshot bytes. The adapter is not a second domain engine.
+- **Native extras:** small Capacitor plugins/Kotlin bridges for share intake,
+  biometric/Keystore custody, notifications, and any retained widgets or
+  recording features. Plugin calls cross the native boundary only for
+  platform capabilities, never for appliers or semantic state.
+- **Release targets:** browser + Tauri desktop + Capacitor Android. Preserve
+  the existing release signing infrastructure and introduce a Capacitor APK
+  pipeline before Flutter retirement.
+- **Fallback:** if the hard gates fail, keep Flutter with full applier
+  lockstep. Narrow non-essential UI if useful, but do not accept incomplete
+  derived state or checkpoint production.
 
-## Acceptance contract
+## Migration gates
 
-1. A sync lasting beyond the anti-flash delay shows one pill at every stage;
-   no separate progress bar appears. Tapping it opens a compact bottom sheet
-   or large-screen dialog with the web hero's five states and useful detail.
-2. Home, Tasks, Journal, Library, editor, Sources, and Contacts use the same
-   refresh meaning: deduplicated push + pull, then local reload. Background
-   refresh preserves visible content.
-3. Task completion targets are at least 48 dp with checked semantics. Large
-   lists render lazily, and quick add/detail make schedule, deadline,
-   priority, recurrence, and parent context understandable.
-4. Search does not read/filter the full workspace or run per-result property
-   queries to display one page. No N+1 hydration remains.
-5. No shared row throws a trailing-width assertion, no user-facing error
-   displays a raw exception, and a failed load is distinguishable from an
-   empty workspace.
-6. Contacts, Sources, and editor use deliberate compact/tablet/desktop
-   geometry. Reading columns stay comfortable and wide cards do not stretch
-   into phone-shaped banners.
-7. The primary flows pass Android TalkBack, system Back, keyboard/IME,
-  1.3×/2× text, reduced-motion, light/dark/OLED, and profile-performance
-  checks on a physical device or emulator.
-8. `flutter analyze`, the focused suites, full `flutter test`, and the
-   repaired visual walk pass before the corresponding slices land.
+### Gate A — Offline durability on a physical Android phone
 
-## Ordered implementation slices
+Build a minimal shell that imports the TS packages directly and prove:
 
-### Slice A — Repair evidence and lock regressions down first
+- OPFS Worker availability in the Capacitor secure context.
+- Offline writes survive force-close, process kill, cold restart, and 20
+  repeated open/edit/kill cycles with no lost operation or duplicated outbox.
+- Airplane-mode cold boot reads local bytes and presents pending work
+  honestly.
+- `navigator.storage.persist()` result and actual storage behavior are
+  recorded. No durability claim relies on API presence alone.
+- A large synthetic test workspace replays and restores within the recorded
+  memory/frame budget, without using the owner's live workspace.
+- If OPFS fails, the alternate `StoreBackend` adapter reproduces canonical
+  snapshots and fixture outcomes byte-for-byte before proceeding.
 
-Fix the visual-audit harness before using it for acceptance:
+**Stop condition:** if durable local state or the adapter cannot be proven,
+stop and keep Flutter.
 
-- Find `Key('app-sidebar')` OR compact `NavigationBar` rather than requiring
-  `NavigationRail`.
-- Reset and assert route/overlay state before every step. Do not accept
-  captures after a failed step, and do not let a stranded share sheet become
-  a sync/Home capture.
-- Replace ambiguous text selectors and stale labels with stable keys.
-- Add the shared-row, task-target, and narrow/2×-text widget regressions that
-  currently escape static analysis.
-- Add a synthetic 10k-node/500-task profile fixture and record baseline
-  query, startup, memory, and scroll metrics in profile/AOT mode.
+### Gate B — Real editing with Gboard and hardware keyboards
 
-Acceptance: the focused Home/editor and full primary-surface walks complete;
-invalid surfaces cannot silently produce named captures. Baseline numbers
-are stored in this audit folder, never as personal workspace data.
+Exercise the real outliner, not a text-field demo:
 
-### Slice B — One sync pill and web-parity basic details
+- Composition, autocorrect, selection handles, cursor placement, and long
+  Unicode text.
+- Enter split, Shift+Enter, Backspace/Delete join, indent/outdent, paste,
+  multi-block selection and ordered drag, undo/redo.
+- Local `object.update` and `object.text.merge` operations converge with the
+  TS reference and CLI fixtures, including concurrent edits from another
+  client.
+- Hardware keyboard Back/system navigation, editor focus retention, and
+  visible IME insets work on phone and tablet/foldable sizes.
 
-Files: `lib/shared/widgets/sync_status.dart`,
-`lib/features/home/providers/sync_status_provider.dart`,
-`lib/features/home/widgets/sync_badges.dart`,
-`lib/features/home/screens/main_shell_screen.dart`, and their tests.
+**Stop condition:** if editing duplicates, loses, or corrupts content, or the
+interaction is not daily-usable after focused iterations, stop and keep
+Flutter.
 
-- Replace `SyncProgressBar` with one `SyncStatusPill`. Keep the 400 ms
-  anti-flash delay; remove the promotion timer and two-tier state/tests.
-- Use icon + concise phase text, with percentage or counts when useful.
-  Long labels ellipsize visually but remain complete in semantics.
-- Keep a 48 dp tap target, SafeArea placement, selected-accent tokens,
-  reduced-motion behavior, and live-region announcement throttling.
-- Tapping opens `SyncStatusSheet` on compact screens and a dialog on larger
-  screens. Use the router navigator context above `MaterialApp.router`.
-- Match the web hero copy and states: syncing, waiting, attention, degraded,
-  up to date. Use "Everything on this device is on the server" plus live
-  update state, not an unconditional backup guarantee.
-- Show live pull counts/bytes, pending changes, projection health, deferred
-  and quarantined counts, and Sync now/Retry. Preserve the slim offline and
-  error banners without overlapping the pill.
+### Gate C — Sync, checkpoint, and custody fidelity
 
-Acceptance: no `LinearProgressIndicator` exists in the global sync host; all
-visible in-flight states use the same pill. Tests cover fast/long sync,
-phase transitions, accents, tap target, sheet/dialog, dismissal, and error
-recovery. Captures show 320/390/768/1440, 2× text, and offline/pending states.
+Against the disposable test workspace on the dev relay:
 
-### Slice C — Tasks people can use at speed
+- Complete E2EE pull/push and offline outbox drain, including reconnect.
+- Publish a sealed canonical checkpoint only when the projection is fresh,
+  `verifiedSeq >= cursorSeq`, and the outbox is empty; validate `upToSeq`.
+- Restore that checkpoint after a wipe and reproduce the reference projection
+  and manifest digests.
+- Rotate workspace epochs and retire old keys only after the checkpoint
+  covers the required head.
+- Keystore-backed custody and biometric lock/unlock survive process kill.
+- Android 17 local-network permission works for self-hosted LAN relay access;
+  deny/grant behavior has an actionable explanation.
+- No secret or plaintext content appears in logs, native storage, or network
+  traffic outside the sealed paths.
 
-Files: `features/tasks/`, `shared/widgets/skeletons.dart`, Home agenda/widgets,
-and task/reminder services.
+**Stop condition:** any checkpoint, key-custody, or convergence failure stops
+the cutover.
 
-- Enlarge completion targets and add checked/button semantics for hub and
-  Home rows. Preserve distinct multi-select semantics.
-- Replace eager task cards with lazy slivers/builders and date-group headers.
-  Bound initial and subsequent queries; retain row-local completion updates.
-- Keep scheduled time and deadline distinct in quick add and details. Expose
-  humanized dates, recurrence, priority, tags, and parent without turning the
-  row into a dense form.
-- Let the detail sheet reschedule/update priority directly through the same
-  repository/services as the full editor; avoid requiring editor navigation
-  for routine changes.
-- Keep recurring occurrence scope, local reminders, swipe actions, Undo,
-  batch actions, and failure recovery aligned. Surface failed toggles as
-  pending/attention instead of silently reverting work.
-- Reserve the FAB inset, share the horizontal edge-fade primitive, and honor
-  reduced motion for completion animation.
+### Gate D — Daily mobile flows and accepted scope
 
-Acceptance: 500-task create/filter/complete/scroll flows remain lazy; routine
-scheduling works in two taps from quick add; all recurring and undo suites
-stay green; TalkBack announces task title, due state, and completion action.
+Use the TS Android client as the daily Android client and prove:
 
-### Slice D — Query, refresh, and error coherence
+- Capture/Inbox, Journal, Tasks and recurrence, outliner editor, search,
+  backlinks/properties read+edit, sync status and recovery, settings and key
+  custody.
+- Incoming text and multi-image shares work before authentication and across
+  process death, with safe content-URI handling.
+- Offline quick capture, reminders, background refresh, and local asset
+  upload/retry work.
+- TalkBack, 1.3×/2× text, reduced motion, light/dark/OLED, touch targets,
+  tablet/foldable layout, and profile performance pass on the physical phone.
+- Startup, search, editor input, scrolling, snapshot restore, memory, and
+  battery/network use meet the baseline recorded during the spike.
+- Deferred items are explicit owner decisions: Pivot/Gantt and admin
+  registries may remain browser-only; home-screen widgets, overlay capture,
+  and background microphone recording require either a working native bridge
+  or explicit acceptance that they are absent.
 
-Files: `domain/query/`, `data/repositories/node_cache_repository.dart`,
-`data/repositories/node_repository.dart`, `features/search/`, Home, Library,
-Sources, Contacts, and editor reload paths.
+**Stop condition:** a required daily flow is absent or a deferred feature is
+not explicitly accepted before deletion.
 
-- Add count + deterministic LIMIT/OFFSET at the query run site. Keep sorting
-  stable and validate filter/AST behavior against existing fixtures.
-- Replace Dart-side whole-workspace filtering with the SQL/AST path. Remove
-  the superseded unbounded method in the same cutover.
-- Batch available/effective property hydration for the visible result page.
-  Do not issue two repository calls per search result.
-- Introduce one workspace-refresh coordinator that deduplicates `syncCycle`
-  and reloads the active query. Subscribe visible surfaces to
-  `StoreChangeBus` with debounce and generation guards; cancel on dispose.
-- Preserve content during background refresh. Use route-shaped skeletons
-  only for initial/replaced content, never as a full-screen sync lock.
-- Centralize error presentation. Keep raw exceptions in logs, map them to
-  actionable text, and distinguish empty/no-results/offline/partial/failure.
+## Implementation phases
 
-Acceptance: one result page performs bounded SQL and constant-batch metadata
-work; no per-result property loop remains. Pull-to-refresh has the same
-semantics on every hub. Tests cover offline, concurrent refresh, stale
-workspace generation, and failed-versus-empty states. Profile comparisons
-use the same fixture and device before/after.
+### Phase 0 — Decision preparation, no deletions
 
-### Slice E — Responsive visuals and shared components
+- Inventory current Flutter native features and classify each as required,
+  deferrable, or browser-only. Keep the classification in this plan current.
+- Measure Flutter startup/editing/sync baselines on the same physical phone
+  and fixture used for the TS candidate.
+- Scaffold `clients/android` and `apps/web/src/mobile/` behind an internal
+  build flag. Resolve and exact-pin Capacitor and reviewed plugins, generate
+  lockfiles, and record plugin licenses/maintenance.
+- Use only disposable test workspaces. Do not touch production workspace
+  state or the owner's live data.
 
-Files: `shared/widgets/`, `shared/views/`, Contacts, Sources, Library, Home,
-editor, Tasks, and routing/layout helpers.
+Acceptance: a minimal Android shell imports the TS packages directly and the
+measurement harness is ready. Flutter remains the installed daily client.
 
-- Introduce bounded-action row and sheet primitives; migrate `NodeListView`
-  and contact channels first, eliminating the 20 trailing-width assertions.
-- Give each surface an explicit geometry: 760–960 dp reading column for the
-  editor, adaptive multi-column cards for Contacts, top-aligned lazy data
-  table for Sources, full-bleed graph only where appropriate.
-- Replace `WideConstrained`'s one-rule desktop expansion with a named
-  surface-layout policy; retain compact behavior and deep links.
-- Remove the Today card's duplicate date, reserve FAB-safe content insets,
-  and reuse one continuation cue for Favorites, Sources, Tasks, and similar
-  horizontal strips.
-- Consolidate drag handles, async status/empty/error content, sheet chrome,
-  and bounded trailing actions in the app-owned shared component layer.
-- Split `NodeEditorScreen`, `TasksScreen`, and query hydration by their
-  existing tabs/operations after behavior tests pin them. Do not alter the
-  CRDT/editor model during visual extraction.
+### Phase 1 — Hard-gate spike
 
-Acceptance: no layout assertion or horizontal text clipping in the capture
-matrix; desktop reading stays within the chosen column; shared components
-have semantics and long-content tests. Feature code uses the shared rows and
-sheets rather than new one-off variants.
+Implement Gates A–C in thin vertical slices:
 
-### Slice F — Rich sync activity from existing local data
+1. Worker/OPFS durable store and process-kill harness.
+2. Real outliner editing with TS operations and fixture verification.
+3. Sync/checkpoint/epoch/custody behavior and basic native share/biometric
+   paths.
 
-Build on Slice B after the basic pill is stable.
+Keep the code review focused on these risks. Do not build Pivot, Gantt,
+plugin administration, or desktop navigation during the spike.
 
-- Add Queue and Quarantine tabs using `RelayOutboxRepository`, including
-  active depth, pending/in-flight/failed state, retry timing, error class,
-  operation/node context, and Retry where supported.
-- Add Conflicts only when backed by a shipped Flutter conflict-history
-  contract. Do not fabricate web parity from remote-quarantine counts.
-- Include restore-point status, server sequence, remote set-aside/deferred
-  counts, and the existing local rebuild/resync action.
-- Refresh activity while the surface is open with a light timer plus store
-  notifications; cancel the timer on close and keep routine background sync
-  independent of the modal.
-- Integrate pending asset uploads with the activity model instead of hiding
-  them behind a separate conceptual queue.
+Acceptance: all hard gates pass on the physical phone, or the migration
+stops here and Flutter remains the supported Android client.
 
-Acceptance: users can answer "what is pending, what failed, and what happens
-next?" without reading logs. Empty/loading/error/quarantine states and retry
-behavior have repository-backed tests; closing the detail surface leaves no
-polling work behind.
+### Phase 2 — Mobile product slice
 
-### Slice G — Native and performance acceptance
+- Build phone-first Home/Inbox, Journal, Tasks, editor, Search, sync detail,
+  and Settings using the app-owned kit and generated tokens.
+- Reuse web domain/read/write adapters and tests. Keep mobile-only
+  composition separate from desktop routes instead of branching every
+  component with viewport conditionals.
+- Add local notifications/reminders, share intake, background refresh, and
+  asset upload recovery.
+- Implement only the native extras explicitly retained in Phase 0.
+- Produce CI debug APKs and the native capture/performance/accessibility
+  matrix.
 
-- Run `flutter pub get`, both required pub-cache patches,
-  `flutter analyze`, and full `flutter test` sequentially for landing.
-- Exercise profile Android on a physical device or emulator: cold/warm
-  startup, search on 10k nodes, 500-task scrolling, editor typing, sync
-  restore, offline/reconnect, and modal open/close.
-- Verify TalkBack, predictive Back, IME, orientation/split-screen, 1.3×/2×
-  text, reduced motion, light/dark/OLED, accents, and long content.
-- Compare against Slice A baselines and ratify concrete budgets from the
-  reference device. Investigate UI-isolate stalls over one frame budget;
-  do not infer Android performance from debug Linux timings.
-- Capture final before/after screens and update Flutter docs, component
-  inventory, and `clients/flutter/CHANGELOG.md` for each shipped slice.
+Acceptance: Gate D passes, including a real daily-use period with offline
+reopen and checkpoint restore. Document accepted scope before cutover.
 
-## Delivery order and rollback
+### Phase 3 — One coordinated cutover
 
-Ship A → B → C → D → E independently; F can follow B in parallel with D/E
-when its data contracts are ready; G is the final acceptance gate for every
-slice. Each slice gets its own focused tests, docs, changelog, and commit.
-Rollback is per-slice through normal Git history; the operation log and
-canonical snapshots are never rewritten for UI changes.
+After Phase 2 is green:
+
+- Delete `clients/flutter` in one change. Full history remains in Git;
+  `flutter-v*` tags remain on the remote.
+- Remove Flutter legs from fixture/CI/release workflows, Flutter packaging,
+  release documentation, and Flutter-specific skill guidance.
+- Replace them with the Capacitor Android CI/signing/release path and the
+  already validated build commands.
+- Update root `AGENTS.md`, `README.md`, `docs/`, `docs/developers/`,
+  `packages/protocol/SCHEMA.md` and `WIRE.md`, the Notees development and
+  operations skills, feature-status records, and client inventories.
+- Record the ADR-002 Flutter-scope reversal in a new workspace-level ADR.
+- Preserve Tauri desktop and its existing AppImage packaging.
+- Retire this plan folder once the cutover, docs, and changelog record land.
+
+The final tree has one TS operation engine and no Flutter compatibility
+layer, release path, or maintenance tail. Flutter remains available in Git
+history if the old release needs inspection.
+
+## Verification matrix
+
+| Area | Required evidence |
+|---|---|
+| Protocol/domain | Existing TS fixtures and convergence vectors pass; derived projections and canonical snapshot digests match. |
+| Storage | Force-close/process-kill/offline cycles, OPFS read-back health, alternate-backend parity if used. |
+| Editor | Gboard + hardware keyboard scenarios, RGA/structural operation fixtures, concurrent edit convergence. |
+| Sync/checkpoints | Freshness/purity gates, `upToSeq`, restore, epoch rotation, old-key retirement. |
+| Native | Share text/multi-image, biometric/Keystore, notifications, LAN permission, retained Kotlin bridges. |
+| UX | TalkBack, 1.3×/2× text, reduced motion, light/dark/OLED, phone/tablet/foldable captures. |
+| Performance | Profile startup, query, editing, scroll, memory, battery/network comparison against the Flutter baseline. |
+| Repository | Full root and Android gates, docs links/changelog checks, CI debug and signed release APK smoke. |
+
+## Current state
+
+Implementation is paused at the planning stage. The worktree contains only
+planning edits and two uncommitted accessibility test files from the stopped
+UI approach; no production Flutter source has been changed or landed.

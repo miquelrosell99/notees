@@ -22,14 +22,6 @@ undocumented deviation is drift, a documented one is a decision. Newest first.
 - **Ruled**: 2026-12-24, owner ruling / agent session
 - **Review trigger**: brand kit hexes change (`brand/` submodule bump) or owner re-curates accent swatches — regenerate via `node identity/build-identity.mjs` and re-verify contrast/parity tests.
 
-### Flutter sync uses one visible pill and a web-parity detail surface
-- **Rule**: `interface-design-library` `components/catalog.md` (Alert / progress / skeleton) and `flutter-app-development` `references/sync-status-chrome.md` — routine sync stays non-blocking, delayed, and available on demand.
-- **Decision**: on Flutter, every visible in-flight sync uses the same compact labeled pill after the anti-flash delay; the thin bar-to-pill promotion is retired. Tapping the pill opens the sync details surface: a bottom sheet on compact screens and a dialog on larger screens. Its content aligns with the web `SyncDetailsModal`: the five-state hero, live progress, local-copy health, pending/outbox activity, quarantine, errors, and manual actions. Healthy idle remains quiet; offline and failure states keep their slim status treatment.
-- **Rationale**: one shape avoids an arbitrary visual handoff and preserves a consistent, discoverable target for understanding work in progress.
-- **Scope**: Flutter sync status chrome and details, including the sidebar footer and Settings entry points.
-- **Ruled**: 2027-01-02, owner ruling / agent session
-- **Review trigger**: the shared sync-status contract changes or Flutter and web adopt a different common indicator.
-
 ## Active registered boundary deviations
 
 ### Content icon strings use the MDI data renderer while chrome icons use Lucide
