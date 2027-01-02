@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'package:notees/data/models/node.dart';
 import 'package:notees/features/record/recording_backend.dart';
 import 'package:notees/features/record/recording_controller.dart';
 import 'package:notees/features/record/bookmark_convention.dart';
@@ -243,6 +244,122 @@ void main() {
     expect(find.text('Recording'), findsNothing);
     expect(c.phase, RecordingPhase.recording);
     expect(backend.stops, 0);
+  });
+
+  group('take tags', () {
+    Node tag(String uuid, String label) =>
+        Node(id: uuid.hashCode, uuid: uuid, name: label, displayName: label);
+
+    test('add dedups by uuid, removeTag removes, takeTags hands off once', () async {
+      final backend = FakeRecorderBackend();
+      final c = RecordingController(backend: backend);
+      addTearDown(c.dispose);
+
+      final a = tag('tag-a', 'Alpha');
+      final b = tag('tag-b', 'Beta');
+      c.addTag(a);
+      c.addTag(tag('tag-a', 'Alpha duplicate'));
+      c.addTag(b);
+      expect(c.tags.map((n) => n.uuid), ['tag-a', 'tag-b']);
+      expect(() => c.tags.add(a), throwsUnsupportedError);
+
+      c.removeTag('tag-a');
+      expect(c.tags.map((n) => n.uuid), ['tag-b']);
+      c.removeTag('tag-missing');
+      expect(c.tags, hasLength(1));
+
+      final taken = c.takeTags();
+      expect(taken.map((n) => n.uuid), ['tag-b']);
+      expect(c.tags, isEmpty);
+    });
+
+    test('clears tags on new start and on cancel, keeps them across requestSave', () async {
+      final backend = FakeRecorderBackend();
+      final c = RecordingController(backend: backend);
+      addTearDown(c.dispose);
+
+      await c.start('node-1', pathOverride: tempPath());
+      c.addTag(tag('tag-1', 'One'));
+      await c.cancel();
+      expect(c.tags, isEmpty);
+
+      await c.start('node-1', pathOverride: tempPath());
+      c.addTag(tag('tag-1', 'One'));
+      expect(() => c.start('other', pathOverride: tempPath()), throwsStateError);
+      expect(c.tags, hasLength(1));
+
+      await c.cancel();
+      await c.start('node-2', pathOverride: tempPath());
+      expect(c.tags, isEmpty);
+      c.addTag(tag('tag-2', 'Two'));
+
+      await c.requestSave();
+      expect(c.pendingSave, isNotNull);
+      expect(c.tags, hasLength(1));
+      final tags = c.takeTags();
+      expect(tags.single.uuid, 'tag-2');
+      c.clearPendingSave();
+      expect(c.tags, isEmpty);
+      final savedPath = backend.startedPath;
+      if (savedPath != null && File(savedPath).existsSync()) {
+        File(savedPath).deleteSync();
+      }
+    });
+
+    testWidgets('sheet shows Add tags, renders chips, and chip delete removes tag', (
+      tester,
+    ) async {
+      final backend = FakeRecorderBackend();
+      final c = RecordingController(backend: backend);
+      addTearDown(c.dispose);
+      await c.start('n', pathOverride: tempPath());
+      c.disarmClocksForTest();
+
+      await tester.pumpWidget(ChangeNotifierProvider<RecordingController>.value(
+        value: c,
+        child: MaterialApp(home: Builder(
+          builder: (context) => Scaffold(
+            body: ElevatedButton(
+              onPressed: () => RecordingSheet.show(context),
+              child: const Text('open'),
+            ),
+          ),
+        )),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      final addButton = find.widgetWithText(OutlinedButton, 'Add tags');
+      expect(addButton, findsOneWidget);
+      expect(tester.getSize(addButton).height, greaterThanOrEqualTo(48));
+
+      c.addTag(tag('tag-1', 'Alpha'));
+      c.addTag(tag('tag-2', 'Beta'));
+      await tester.pump();
+      expect(find.text('Alpha'), findsOneWidget);
+      expect(find.text('Beta'), findsOneWidget);
+      expect(find.byType(InputChip), findsNWidgets(2));
+
+      tester.widget<InputChip>(find.byType(InputChip).first).onDeleted!();
+      await tester.pump();
+      expect(c.tags.map((n) => n.uuid), ['tag-2']);
+      expect(find.text('Alpha'), findsNothing);
+      expect(find.text('Beta'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Stop and save'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(c.pendingSave, isNotNull);
+      expect(c.takeTags().map((n) => n.uuid), ['tag-2']);
+      c.clearPendingSave();
+      if (backend.startedPath != null && File(backend.startedPath!).existsSync()) {
+        File(backend.startedPath!).deleteSync();
+      }
+    });
   });
 }
 

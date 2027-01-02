@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:provider/provider.dart';
 
+import '../../shared/widgets/node_picker.dart';
 import './recording_controller.dart';
 
 /// The recording bottom sheet: live waveform, elapsed time, and the three
@@ -25,8 +27,13 @@ class RecordingSheet extends StatelessWidget {
     final theme = Theme.of(context);
     final recording = context.watch<RecordingController>();
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          0,
+          20,
+          20 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -44,6 +51,41 @@ class RecordingSheet extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             _Waveform(levels: recording.levels),
+            const SizedBox(height: 16),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: () => _pickTag(context),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                ),
+                icon: Icon(MdiIcons.tagOutline, size: 18),
+                label: const Text('Add tags'),
+              ),
+            ),
+            if (recording.tags.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final tag in recording.tags)
+                      InputChip(
+                        key: ValueKey('recording-tag-${tag.uuid}'),
+                        label: Text(
+                          tag.displayName.isNotEmpty
+                              ? tag.displayName
+                              : tag.name,
+                        ),
+                        onDeleted: () =>
+                            context.read<RecordingController>().removeTag(tag.uuid),
+                      ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 20),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -101,6 +143,12 @@ class RecordingSheet extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _pickTag(BuildContext context) async {
+    final picked = await NodePicker.show(context, mode: NodePickerMode.tag);
+    if (picked == null || !context.mounted) return;
+    context.read<RecordingController>().addTag(picked);
   }
 
   static String _formatElapsed(Duration d) {

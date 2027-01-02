@@ -523,7 +523,10 @@ void main() {
     await gesture.moveTo(tester.getCenter(targetText));
     await tester.pump();
     expect(find.text('2 blocks'), findsOneWidget);
-    expect(find.byType(DragTarget<BlockDragSession>), findsNWidgets(12));
+    // 4 child row targets + 4 before lines + 3 subtree-end after lines: the
+    // parent `root` has expanded child `nested`, so `root`'s after line sits
+    // at `nested`'s bottom (targeting `root`), never between parent and child.
+    expect(find.byType(DragTarget<BlockDragSession>), findsNWidgets(11));
     await gesture.up();
     await tester.pump(const Duration(milliseconds: 300));
 

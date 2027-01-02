@@ -11,6 +11,7 @@ All notable changes to this project are documented in this file. Add new entries
 
 ### Added
 
+- Flutter layouts gain a web-like left sidebar (Search, primary tabs, all secondary sections, and sync status footer; collapsible to an icon rail on wide screens, and available alongside the bottom bar on phones via a left drawer), node views group into Blocks / Properties / Relations tabs, voice recordings can be tagged before saving, and block multi-select and drop-indicator placement now match the web client.
 - Added an OLED appearance mode alongside Light, Dark, and Auto in Settings → Appearance, with the five curated accent swatches (Moss, Monochrome, Coffee, Sea, Azure) adapting across all three themes.
 
 - Flutter undo and redo now restore pre-merge text through freshly computed RGA splices and coalesce concurrent text-merge history with ordinary text edits.
@@ -62,9 +63,11 @@ All notable changes to this project are documented in this file. Add new entries
 
 ### Fixed
 
+- Made the Flutter Library FAB match Home's 56dp FAB size, and made the phone More navigation sheet scroll instead of overflowing.
 - Fixed the Flutter offline-queue and sync crash (`SqfliteSqlCipherOpenDatabaseOptions` type-cast error) by pinning `sqflite_common` to 2.5.7, and made the Flutter Settings accent picker show all color circles in one horizontal row below the Accent Color title.
 - Flutter block editing now matches the web client's chrome and exit behavior: a 2px primary edit thread follows the parent bullet path with no outline or background fill on the active block, and tapping outside, Escape, and Android Back exit edit mode before navigating away.
 - Flutter background sync no longer raises recurring reconnect/resume error snackbars or top error banners; sync state and failures surface quietly through the sync indicator and detail sheet.
+- Fixed Flutter sync progress staying stuck at the top with only skeleton UI loading: pulls now share one status owner and real stage/count progress, desktop snapshot preflight uses ffi and falls back to log replay on failure, cold bulk views update incrementally, and cache-miss reads never block indefinitely. The sync detail sheet shows live percentage, processed counts, and a Sync now action.
 
 
 - Fixed the CI gates-selftests job to build workspace package dists before running the TypeScript source gate suites.

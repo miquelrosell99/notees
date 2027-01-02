@@ -217,6 +217,8 @@ class BlockTreeEditor extends StatefulWidget {
     this.onToggleStretch,
     this.onEnterSelection,
     this.onToggleSelected,
+    this.onRangeSelect,
+    this.onExitSelection,
     this.onGhostRealize,
     this.onInsertImage,
     this.onInsertAudio,
@@ -297,6 +299,13 @@ class BlockTreeEditor extends StatefulWidget {
 
   /// Invoked when the user taps a row while [selectionMode] is active.
   final ValueChanged<BlockNode>? onToggleSelected;
+
+  /// Invoked on Shift+tap of a read-only block's content to select the
+  /// contiguous visible range from the host's selection anchor to [node].
+  final ValueChanged<BlockNode>? onRangeSelect;
+
+  /// Invoked when Escape is pressed while [selectionMode] is active.
+  final VoidCallback? onExitSelection;
 
   /// Invoked when the user taps the trailing ghost pseudo-block to append a
   /// real empty block at the end of the page (web: `onGhostRealize`).
@@ -416,6 +425,7 @@ class BlockTreeEditor extends StatefulWidget {
 
 class BlockTreeEditorState extends State<BlockTreeEditor> {
   BlockNode? _dragging;
+  Set<BlockNode> _activeDragBlocks = const <BlockNode>{};
   final _focusNodes = <BlockNode, FocusNode>{};
   final _rowKeys = <BlockNode, GlobalKey>{};
   final _bulletKeys = <BlockNode, GlobalKey>{};
@@ -500,30 +510,43 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
       });
     }
 
-    return Stack(
-      key: _treeStackKey,
-      children: [
-        Positioned.fill(
-          child: IgnorePointer(
-            child: CustomPaint(
-              painter: EditThreadPainter(
-                points: _threadPoints ?? const <Offset>[],
-                color: Theme.of(context).colorScheme.primary,
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (focus, event) {
+        if (widget.selectionMode &&
+            event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.escape) {
+          widget.onExitSelection?.call();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Stack(
+        key: _treeStackKey,
+        children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: EditThreadPainter(
+                  points: _threadPoints ?? const <Offset>[],
+                  color: Theme.of(context).colorScheme.primary,
+                ),
               ),
             ),
           ),
-        ),
-        ListView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: rows.length + (showGhost ? 1 : 0),
-          itemBuilder: (context, index) {
-            if (index == rows.length) return _buildGhostRow();
-            final row = rows[index];
-            return _buildRow(row, rows, index);
-          },
-        ),
-      ],
+          ListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: rows.length + (showGhost ? 1 : 0),
+            itemBuilder: (context, index) {
+              if (index == rows.length) return _buildGhostRow();
+              final row = rows[index];
+              return _buildRow(row, rows, index);
+            },
+          ),
+        ],
+      ),
     );
   }
 
@@ -675,6 +698,24 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
     );
   }
 
+  void _startDrag(BlockNode lead) {
+    setState(() {
+      _dragging = lead;
+      _activeDragBlocks = _dragSessionFor(lead).blocks.toSet();
+    });
+  }
+
+  void _endDrag() {
+    setState(() {
+      _dragging = null;
+      _activeDragBlocks = const <BlockNode>{};
+    });
+  }
+
+  bool _subtreeEndsAt(List<_VisibleRow> rows, BlockNode node, int index) {
+    return index == rows.length - 1 || rows[index + 1].node.depth <= node.depth;
+  }
+
   Widget _buildRow(_VisibleRow row, List<_VisibleRow> rows, int index) {
     final node = row.node;
     final colors = Theme.of(context).colorScheme;
@@ -755,6 +796,20 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
     } else {
       field = GestureDetector(
         onTap: () {
+          final keyboard = HardwareKeyboard.instance;
+          if (keyboard.isShiftPressed) {
+            final onRangeSelect = widget.onRangeSelect;
+            if (onRangeSelect != null) {
+              onRangeSelect(node);
+            } else {
+              widget.onToggleSelected?.call(node);
+            }
+            return;
+          }
+          if (keyboard.isControlPressed || keyboard.isMetaPressed) {
+            widget.onToggleSelected?.call(node);
+            return;
+          }
           widget.onFocus(node);
           _focusFor(node).requestFocus();
         },
@@ -816,8 +871,8 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
             key: _bulletKeyFor(node),
             child: _DragHandle(
               session: _dragSessionFor(node),
-              onDragStarted: () => setState(() => _dragging = node),
-              onDragEnded: () => setState(() => _dragging = null),
+              onDragStarted: () => _startDrag(node),
+              onDragEnded: _endDrag,
               onIndent: () => widget.onIndent(node),
               onOutdent: () => widget.onOutdent(node),
               child: isTask
@@ -1042,9 +1097,36 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
     }
 
     if (isSelected) {
+      final previousSelected =
+          index > 0 && widget.selectedBlocks.contains(rows[index - 1].node);
+      final nextSelected =
+          index + 1 < rows.length &&
+          widget.selectedBlocks.contains(rows[index + 1].node);
+      final borderSide = BorderSide(
+        color: colors.primary.withAlpha((0.32 * 255).round()),
+        width: 1,
+      );
       content = Container(
+        key: ValueKey('selection-card-${node.node.uuid}'),
         decoration: BoxDecoration(
-          color: colors.primary.withAlpha((0.08 * 255).round()),
+          color: Color.alphaBlend(
+            colors.primary.withAlpha((0.08 * 255).round()),
+            colors.surfaceContainer,
+          ),
+          borderRadius: BorderRadius.only(
+            topLeft: previousSelected ? Radius.zero : const Radius.circular(12),
+            topRight: previousSelected
+                ? Radius.zero
+                : const Radius.circular(12),
+            bottomLeft: nextSelected ? Radius.zero : const Radius.circular(12),
+            bottomRight: nextSelected ? Radius.zero : const Radius.circular(12),
+          ),
+          border: Border(
+            top: previousSelected ? BorderSide.none : borderSide,
+            bottom: nextSelected ? BorderSide.none : borderSide,
+            left: borderSide,
+            right: borderSide,
+          ),
         ),
         child: content,
       );
@@ -1056,14 +1138,21 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
           Expanded(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => widget.onToggleSelected?.call(node),
+              onTap: () {
+                if (HardwareKeyboard.instance.isShiftPressed &&
+                    widget.onRangeSelect != null) {
+                  widget.onRangeSelect!(node);
+                } else {
+                  widget.onToggleSelected?.call(node);
+                }
+              },
               child: IgnorePointer(child: content),
             ),
           ),
           _SelectionDragHandle(
             session: _dragSessionFor(node),
-            onDragStarted: () => setState(() => _dragging = node),
-            onDragEnded: () => setState(() => _dragging = null),
+            onDragStarted: () => _startDrag(node),
+            onDragEnded: _endDrag,
           ),
         ],
       );
@@ -1116,27 +1205,66 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
         );
       },
     );
-    content = KeyedSubtree(key: ObjectKey(node), child: content);
+    content = KeyedSubtree(
+      key: ObjectKey(node),
+      child: AnimatedOpacity(
+        opacity: _activeDragBlocks.contains(node) ? 0.45 : 1.0,
+        duration: disableAnimations
+            ? Duration.zero
+            : const Duration(milliseconds: 120),
+        child: content,
+      ),
+    );
+
+    Widget? afterLine;
+    if (_dragging != null && _subtreeEndsAt(rows, node, index)) {
+      var afterTarget = node;
+      var parent = node.parent;
+      while (parent != null &&
+          (index + 1 == rows.length ||
+              rows[index + 1].node.depth <= parent.depth)) {
+        afterTarget = parent;
+        parent = parent.parent;
+      }
+      afterLine = _buildDropLine(
+        afterTarget,
+        DropPosition.after,
+        widget.bodyMode == EditorBodyMode.outline
+            ? afterTarget.depth * 24.0
+            : 0.0,
+        colors,
+      );
+    }
 
     return Column(
       key: _rowKeyFor(node),
       mainAxisSize: MainAxisSize.min,
       children: [
         // Drop targets appear only while a drag is in progress, so idle rows
-        // carry no extra vertical spacing.
+        // carry no extra vertical spacing. `after` lines render only at the
+        // bottom of the target's visible subtree (never between a parent and
+        // its first expanded child) and keep targeting the subtree root so
+        // dropping lands after the whole subtree.
         if (_dragging != null)
-          _buildDropLine(node, DropPosition.before, colors),
+          _buildDropLine(
+            node,
+            DropPosition.before,
+            widget.bodyMode == EditorBodyMode.outline ? indent : 0.0,
+            colors,
+          ),
         content,
-        if (_dragging != null) _buildDropLine(node, DropPosition.after, colors),
+        ?afterLine,
       ],
     );
   }
 
   /// Slim drop zone between rows; highlights as a 2px accent line when the
-  /// dragged block hovers it.
+  /// dragged block hovers it. Sibling lines start at the target's bullet
+  /// center offset; child lines indent a further 48px step.
   Widget _buildDropLine(
     BlockNode node,
     DropPosition position,
+    double indent,
     ColorScheme colors,
   ) {
     return DragTarget<BlockDragSession>(
@@ -1150,13 +1278,19 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
         return Container(
           height: 8,
           alignment: Alignment.center,
-          child: Container(
-            height: 2,
-            decoration: BoxDecoration(
-              color: candidateData.isNotEmpty
-                  ? colors.primary
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(1),
+          child: Padding(
+            padding: EdgeInsets.only(
+              left: position == DropPosition.child ? indent + 48 : indent + 24,
+              right: 8,
+            ),
+            child: Container(
+              height: 2,
+              decoration: BoxDecoration(
+                color: candidateData.isNotEmpty
+                    ? colors.primary
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(1),
+              ),
             ),
           ),
         );

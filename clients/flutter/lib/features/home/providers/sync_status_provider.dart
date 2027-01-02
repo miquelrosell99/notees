@@ -100,6 +100,9 @@ class SyncStatusProvider extends ChangeNotifier {
   /// indeterminate bar.
   double? get fraction => _fraction;
 
+  /// Rounded 0–100 percentage when a determinate fraction is known.
+  int? get progressPercent => _fraction == null ? null : (_fraction! * 100).round();
+
   int get appliedCount => _applied;
   int get totalCount => _total;
 

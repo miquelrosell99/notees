@@ -45,6 +45,7 @@ class _RecordingSaveCoordinatorState extends State<RecordingSaveCoordinator> {
 
   Future<void> _save(RecordingController recording, File file) async {
     final nodeUuid = recording.nodeUuidAtStop;
+    final tags = recording.takeTags();
     final ctx = apiErrorNavigatorKey.currentContext;
     try {
       if (ctx == null || !ctx.mounted) return;
@@ -55,9 +56,9 @@ class _RecordingSaveCoordinatorState extends State<RecordingSaveCoordinator> {
         syncService: auth.syncService,
       ).uploadAsset(file, parentUuid: nodeUuid);
       // Flag markers become the asset node's embedded bookmark blocks — the
-      // strict "⚑ m:ss [label]" convention the player parses back. Only the
-      // synchronous arms know the asset id; the queued arm's drain mints
-      // the node later, so its markers are honestly dropped.
+      // strict "⚑ m:ss [label]" convention the player parses back. Markers and
+      // tags apply on the synchronous arms only: the queued offline arm's
+      // drain mints the asset node later, so it has no asset id yet.
       final bookmarks = recording.takeBookmarks();
       final assetNodeId = result.assetId;
       final sync = auth.syncService;
@@ -77,6 +78,20 @@ class _RecordingSaveCoordinatorState extends State<RecordingSaveCoordinator> {
             ),
             affectedNodeIds: [assetNodeId],
           );
+        }
+      }
+      if (assetNodeId != null && tags.isNotEmpty && sync != null) {
+        try {
+          for (final tag in tags) {
+            await sync.enqueue(
+              type: 'add_tag',
+              nodeUuid: assetNodeId,
+              tagUuid: tag.uuid,
+            );
+          }
+          await sync.flush().catchError((_) => <String>[]);
+        } catch (e) {
+          debugPrint('RecordingSaveCoordinator: tag assignment failed: $e');
         }
       }
       final messenger = apiErrorNavigatorKey.currentContext;

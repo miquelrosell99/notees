@@ -107,9 +107,14 @@ class NodeEditorScreen extends StatefulWidget {
 }
 
 class _NodeEditorScreenState extends State<NodeEditorScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   final _titleController = TextEditingController();
   final _scrollController = ScrollController();
+  final _propertiesScrollController = ScrollController();
+  final _relationsScrollController = ScrollController();
+  late final TabController _pageTabController;
+  final Set<int> _visitedPageTabs = {0};
+  int _builtPageTabIndex = 0;
   final _shortcutFocusNode = FocusNode();
   final _blockTreeKey = GlobalKey<BlockTreeEditorState>();
   final List<BlockNode> _roots = [];
@@ -175,6 +180,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   /// to toggle, batch actions run from the bottom selection bar.
   bool _selectionMode = false;
   final Set<BlockNode> _selectedBlocks = {};
+  BlockNode? _selectionAnchor;
   EditorBodyMode _bodyMode = EditorBodyMode.outline;
   final Set<BlockNode> _stretchedBlocks = {};
 
@@ -197,11 +203,42 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _pageTabController = TabController(length: 3, vsync: this)
+      ..addListener(_onPageTabControllerChanged);
     final sync = context.read<AuthProvider>().syncService;
     _syncForExit = sync;
     if (sync != null) _presence = PresenceController(sync);
     _titleController.addListener(_markDirty);
     _loadPage();
+  }
+
+  void _onPageTabControllerChanged() {
+    final index = _pageTabController.index;
+    if (!mounted || index == _builtPageTabIndex) return;
+    if (index != 0 && _focusedBlock != null) {
+      _exitBlockEdit();
+    }
+    if (!mounted) return;
+    setState(() {
+      _builtPageTabIndex = index;
+      _visitedPageTabs.add(index);
+    });
+  }
+
+  void _selectPageTab(int index, {bool animate = true}) {
+    if (index != 0 && _focusedBlock != null) {
+      _exitBlockEdit();
+    }
+    if (!mounted) return;
+    setState(() {
+      _builtPageTabIndex = index;
+      _visitedPageTabs.add(index);
+      if (animate) {
+        _pageTabController.animateTo(index);
+      } else {
+        _pageTabController.index = index;
+      }
+    });
   }
 
   @override
@@ -272,6 +309,9 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     _saveVisual.dispose();
     _titleController.dispose();
     _scrollController.dispose();
+    _propertiesScrollController.dispose();
+    _relationsScrollController.dispose();
+    _pageTabController.dispose();
     _shortcutFocusNode.dispose();
     for (final block in _allBlocks()) {
       block.controller.dispose();
@@ -850,6 +890,10 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
 
   void _onUndoShortcut(KeyEvent event) {
     if (event is! KeyDownEvent) return;
+    if (event.logicalKey == LogicalKeyboardKey.escape && _selectionMode) {
+      _exitSelection();
+      return;
+    }
     final keys = HardwareKeyboard.instance.logicalKeysPressed;
     final command =
         keys.contains(LogicalKeyboardKey.controlLeft) ||
@@ -1446,21 +1490,73 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   void _onEnterSelection(BlockNode block) {
     HapticFeedback.selectionClick();
     FocusManager.instance.primaryFocus?.unfocus();
+    _shortcutFocusNode.requestFocus();
     setState(() {
       _selectionMode = true;
       _focusedBlock = null;
       _selectedBlocks.add(block);
+      _selectionAnchor = block;
     });
   }
 
   void _onToggleBlockSelected(BlockNode block) {
     HapticFeedback.selectionClick();
+    if (!_selectionMode) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      _shortcutFocusNode.requestFocus();
+      setState(() {
+        _selectionMode = true;
+        _focusedBlock = null;
+        _selectedBlocks.add(block);
+        _selectionAnchor = block;
+      });
+      return;
+    }
     setState(() {
       if (!_selectedBlocks.remove(block)) {
         _selectedBlocks.add(block);
+        _selectionAnchor = block;
+      } else {
+        _selectionAnchor ??= block;
       }
       // Toggling off the last selected block exits selection mode.
-      if (_selectedBlocks.isEmpty) _selectionMode = false;
+      if (_selectedBlocks.isEmpty) {
+        _selectionMode = false;
+        _selectionAnchor = null;
+      }
+    });
+  }
+
+  void _onRangeSelectBlock(BlockNode target) {
+    HapticFeedback.selectionClick();
+    final visible = <BlockNode>[];
+    final visited = <BlockNode>{};
+    void visit(List<BlockNode> nodes) {
+      for (final node in nodes) {
+        if (!visited.add(node)) continue;
+        visible.add(node);
+        if (!node.collapsed && !node.node.isTable) visit(node.children);
+      }
+    }
+
+    visit(_roots);
+
+    var end = visible.indexOf(target);
+    if (end < 0) return;
+    final anchor = _selectionAnchor ?? target;
+    var start = visible.indexOf(anchor);
+    if (start < 0) start = end;
+    final rangeStart = start < end ? start : end;
+    final rangeEnd = start < end ? end : start;
+    FocusManager.instance.primaryFocus?.unfocus();
+    _shortcutFocusNode.requestFocus();
+    setState(() {
+      _selectionMode = true;
+      _focusedBlock = null;
+      _selectionAnchor = anchor;
+      _selectedBlocks
+        ..clear()
+        ..addAll(visible.sublist(rangeStart, rangeEnd + 1));
     });
   }
 
@@ -1468,6 +1564,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     setState(() {
       _selectionMode = false;
       _selectedBlocks.clear();
+      _selectionAnchor = null;
     });
   }
 
@@ -1567,9 +1664,13 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       ancestor.collapsed = false;
       ancestor = ancestor.parent;
     }
+    if (_pageTabController.index != 0) {
+      _selectPageTab(0, animate: false);
+    }
     setState(() {
       _selectionMode = false;
       _selectedBlocks.clear();
+      _selectionAnchor = null;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _blockTreeKey.currentState?.scrollToBlock(block);
@@ -2695,115 +2796,63 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     return (allPages && _breadcrumbs.length > 1) || nonPages >= 2;
   }
 
-  /// The loaded page body: breadcrumbs, title, properties and the block tree.
+  /// The loaded page body: page identity chrome and tab strip stay fixed on
+  /// top; Blocks, Properties and Relations render in an IndexedStack so
+  /// visited tabs keep their drafts, focus nodes and scroll positions.
   Widget _buildLoadedBody(ColorScheme colors, SettingsProvider settings) {
-    final auth = context.read<AuthProvider>();
     return Column(
       children: [
-        if (_showBreadcrumbs)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-              child: _buildBreadcrumbRow(),
-            ),
-          ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: _reloadPage,
-            child: ListView(
-              controller: _scrollController,
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-              children: [
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    child: FleetCard(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Text(
-                          _error!,
-                          style: TextStyle(color: colors.error),
-                        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: FleetCard(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        _error!,
+                        style: TextStyle(color: colors.error),
                       ),
                     ),
                   ),
-                _buildHeaderWithCover(),
-                _buildClassPills(colors),
-                _buildTagPillsRow(colors),
-                const SizedBox(height: 8),
-                if (_loadedPage?.isClass == true) ...[
-                  _buildClassBindingsSection(),
-                  const SizedBox(height: 8),
-                  _buildTemplatesSection(),
-                  const SizedBox(height: 8),
-                ],
-                _buildPropertiesSection(colors),
-                const SizedBox(height: 8),
-                // The block tree always renders: on an empty page its
-                // trailing ghost row ("+ Add block") is the primary creation
-                // affordance.
-                _buildBlockTree(colors),
-                if (_loadedPage?.isClass == true && _extendedBy.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  ExtendedBySection(
-                    roots: _extendedBy,
-                    classStyles: _classStyles,
-                    onOpenClass: (uuid) => unawaited(_pushEditor(uuid)),
-                  ),
-                ],
-                const SizedBox(height: 24),
-                if (auth.dio != null) ...[
-                  LocalGraphSection(
-                    key: ValueKey('local-graph-${widget.nodeUuid}'),
-                    nodeUuid: widget.nodeUuid,
-                    repository: GraphRepository(
-                      AppDatabase(),
-                      cache: auth.syncService?.cache,
-                    ),
-                    onOpenNode: (uuid) => unawaited(_pushEditor(uuid)),
-                  ),
-                  const SizedBox(height: 12),
-                  if (tocEntriesOf(_roots).isNotEmpty) ...[
-                    TableOfContentsSection(
-                      roots: _roots,
-                      onJumpToBlock: _jumpToBlock,
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (_loadedPage != null) ...[
-                    ActivitySection(node: _loadedPage!),
-                    const SizedBox(height: 12),
-                  ],
-                  VersionHistorySection(
-                    key: ValueKey('history-${widget.nodeUuid}'),
-                    nodeUuid: widget.nodeUuid,
-                    repository: NodeRepository(
-                      dio: auth.dio!,
-                      syncService: auth.syncService,
-                    ),
-                    onBeforeRestore: () async => !_dirty || await _save(),
-                    onRestored: _reloadPage,
-                  ),
-                  const SizedBox(height: 12),
-                  CommentsSection(
-                    key: ValueKey('comments-${widget.nodeUuid}'),
-                    nodeUuid: widget.nodeUuid,
-                    repository: NodeRepository(
-                      dio: auth.dio!,
-                      syncService: auth.syncService,
-                    ),
-                    comments: _comments,
-                    onOpenNode: (uuid) => unawaited(_pushEditor(uuid)),
-                    onChanged: _refreshComments,
-                  ),
-                  const SizedBox(height: 20),
-                ],
-                _buildChildPagesSection(colors, settings.dateFormat),
-                _buildLinkedReferencesSection(colors),
-                const SizedBox(height: 112),
-              ],
-            ),
+                ),
+              if (_showBreadcrumbs)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _buildBreadcrumbRow(),
+                ),
+              _buildHeaderWithCover(),
+              _buildClassPills(colors),
+              _buildTagPillsRow(colors),
+            ],
+          ),
+        ),
+        TabBar(
+          controller: _pageTabController,
+          onTap: (index) => _selectPageTab(index),
+          labelPadding: const EdgeInsets.symmetric(horizontal: 8),
+          tabs: const [
+            Tab(text: 'Blocks'),
+            Tab(text: 'Properties'),
+            Tab(text: 'Relations'),
+          ],
+        ),
+        Expanded(
+          child: IndexedStack(
+            index: _pageTabController.index,
+            children: [
+              _buildBlocksTab(colors),
+              _visitedPageTabs.contains(1)
+                  ? _buildPropertiesTab(colors)
+                  : const SizedBox.shrink(),
+              _visitedPageTabs.contains(2)
+                  ? _buildRelationsTab(colors, settings)
+                  : const SizedBox.shrink(),
+            ],
           ),
         ),
         if (_selectionMode)
@@ -2811,6 +2860,113 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         else if (_focusedBlock != null)
           EditorInlineToolbar(onAction: _onToolbarAction),
       ],
+    );
+  }
+
+  Widget _buildBlocksTab(ColorScheme colors) {
+    return RefreshIndicator(
+      onRefresh: _reloadPage,
+      child: ListView(
+        controller: _scrollController,
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
+        children: [
+          // The block tree always renders: on an empty page its trailing
+          // ghost row ("+ Add block") is the primary creation affordance.
+          _buildBlockTree(colors),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPropertiesTab(ColorScheme colors) {
+    return RefreshIndicator(
+      onRefresh: _reloadPage,
+      child: ListView(
+        controller: _propertiesScrollController,
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
+        children: [
+          _buildPropertiesSection(colors),
+          const SizedBox(height: 8),
+          if (_loadedPage?.isClass == true) ...[
+            _buildClassBindingsSection(),
+            const SizedBox(height: 8),
+            if (context.read<AuthProvider>().dio != null) ...[
+              _buildTemplatesSection(),
+              const SizedBox(height: 8),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRelationsTab(ColorScheme colors, SettingsProvider settings) {
+    final auth = context.read<AuthProvider>();
+    return RefreshIndicator(
+      onRefresh: _reloadPage,
+      child: ListView(
+        controller: _relationsScrollController,
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
+        children: [
+          _buildLinkedReferencesSection(colors),
+          _buildChildPagesSection(colors, settings.dateFormat),
+          if (_loadedPage?.isClass == true && _extendedBy.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            ExtendedBySection(
+              roots: _extendedBy,
+              classStyles: _classStyles,
+              onOpenClass: (uuid) => unawaited(_pushEditor(uuid)),
+            ),
+          ],
+          const SizedBox(height: 12),
+          if (auth.dio != null) ...[
+            LocalGraphSection(
+              key: ValueKey('local-graph-${widget.nodeUuid}'),
+              nodeUuid: widget.nodeUuid,
+              repository: GraphRepository(
+                AppDatabase(),
+                cache: auth.syncService?.cache,
+              ),
+              onOpenNode: (uuid) => unawaited(_pushEditor(uuid)),
+            ),
+            const SizedBox(height: 12),
+            if (tocEntriesOf(_roots).isNotEmpty) ...[
+              TableOfContentsSection(
+                roots: _roots,
+                onJumpToBlock: _jumpToBlock,
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (_loadedPage != null) ...[
+              ActivitySection(node: _loadedPage!),
+              const SizedBox(height: 12),
+            ],
+            VersionHistorySection(
+              key: ValueKey('history-${widget.nodeUuid}'),
+              nodeUuid: widget.nodeUuid,
+              repository: NodeRepository(
+                dio: auth.dio!,
+                syncService: auth.syncService,
+              ),
+              onBeforeRestore: () async => !_dirty || await _save(),
+              onRestored: _reloadPage,
+            ),
+            const SizedBox(height: 12),
+            CommentsSection(
+              key: ValueKey('comments-${widget.nodeUuid}'),
+              nodeUuid: widget.nodeUuid,
+              repository: NodeRepository(
+                dio: auth.dio!,
+                syncService: auth.syncService,
+              ),
+              comments: _comments,
+              onOpenNode: (uuid) => unawaited(_pushEditor(uuid)),
+              onChanged: _refreshComments,
+            ),
+            const SizedBox(height: 20),
+          ],
+        ],
+      ),
     );
   }
 
@@ -3566,6 +3722,8 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       onToggleStretch: _toggleStretch,
       onEnterSelection: _onEnterSelection,
       onToggleSelected: _onToggleBlockSelected,
+      onRangeSelect: _onRangeSelectBlock,
+      onExitSelection: _exitSelection,
       onNodeLinkTap: _onNodeLinkTap,
       onNodeLinkAction: _onNodeLinkAction,
       onContentChanged: _markDirty,

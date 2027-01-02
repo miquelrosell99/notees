@@ -257,10 +257,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
         ),
       ),
-      floatingActionButton: FloatingActionButton.small(
-        onPressed: () => _createPage(context),
-        tooltip: 'New page',
-        child: Icon(MdiIcons.plus),
+      floatingActionButton: HeroMode(
+        enabled: false,
+        child: FloatingActionButton(
+          onPressed: () => _createPage(context),
+          tooltip: 'New page',
+          child: Icon(MdiIcons.plus),
+        ),
       ),
     );
   }

@@ -146,15 +146,17 @@ void main() {
       expect(find.byType(HomeScreen), findsOneWidget);
     });
 
-    testWidgets('the rail path renders the tab set plus Search and the extras', (
+    testWidgets('the wide sidebar renders the tab set plus Search and the extras', (
       tester,
     ) async {
-      // Default test surface (800x600 logical) drives the NavigationRail branch.
+      // Default test surface (800x600 logical) drives the sidebar branch.
       await tester.pumpWidget(appWithShell());
       await tester.pump();
 
-      final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
-      expect(rail.destinations.length, 13); // four tabs + Search + eight extras
+      expect(find.byKey(const Key('app-sidebar')), findsOneWidget);
+      for (final label in ['Search', 'Home', 'Tasks', 'Cards', 'Graph']) {
+        expect(find.text(label), findsWidgets);
+      }
       expect(find.byType(NavigationBar), findsNothing);
     });
 
@@ -250,15 +252,15 @@ void main() {
       expect(bar.selectedIndex, 1);
     });
 
-    testWidgets('the rail exposes every sheet target and no pill', (
+    testWidgets('the sidebar exposes every sheet target and no pill', (
       tester,
     ) async {
-      // Default test surface (800x600 logical) drives the NavigationRail branch.
+      // Default test surface (800x600 logical) drives the sidebar branch.
       await pumpShell(tester, auth: fakeAuth());
 
       expect(find.byKey(const Key('nav-more-pill')), findsNothing);
-      final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
-      expect(rail.destinations.length, 13); // four + Search + eight extras
+      expect(find.byKey(const Key('app-sidebar')), findsOneWidget);
+      expect(find.byType(NavigationBar), findsNothing);
 
       await tester.tap(find.text('Cards'));
       await tester.pumpAndSettle();

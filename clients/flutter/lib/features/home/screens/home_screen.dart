@@ -44,10 +44,13 @@ String composeTodayPeek(List<Node> children) {
 /// never breaks Home, and an entirely empty Home shows a single quiet empty
 /// state instead of error chrome.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.onOpenTasks});
+  const HomeScreen({super.key, this.onOpenTasks, this.onOpenMenu});
 
   /// Switches to the Tasks tab — the agenda overflow's destination.
   final VoidCallback? onOpenTasks;
+
+  /// Opens the shell's left navigation drawer on compact layouts.
+  final VoidCallback? onOpenMenu;
 
   @override
   State<HomeScreen> createState() => HomeScreenState();
@@ -321,12 +324,32 @@ class HomeScreenState extends State<HomeScreen> {
 
   /// Quiet anchor at the top of the list (Home has no AppBar).
   Widget _buildHeader() {
+    final menu = widget.onOpenMenu;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Text(
-        'Home',
-        style: Theme.of(context).textTheme.titleLarge,
-      ),
+      child: menu == null
+          ? Text(
+              'Home',
+              style: Theme.of(context).textTheme.titleLarge,
+            )
+          : Row(
+              children: [
+                IconButton(
+                  tooltip: 'Navigation menu',
+                  onPressed: menu,
+                  icon: Icon(MdiIcons.menu),
+                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                  padding: EdgeInsets.zero,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Home',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+              ],
+            ),
     );
   }
 

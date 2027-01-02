@@ -6,6 +6,7 @@ import '../../core/api/error_reporter.dart';
 import '../../core/utils/sync_error_message.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/home/providers/sync_status_provider.dart';
+import '../../domain/services/disposition_policy.dart';
 import 'responsive_banner_content.dart';
 
 /// The non-interrupting sync chrome: a thin progress bar below the status
@@ -66,7 +67,8 @@ class SyncProgressBar extends StatelessWidget {
       child: status.showProgressBar
           ? Semantics(
               liveRegion: true,
-              label: status.announcementLabel,
+              button: true,
+              label: '${status.announcementLabel} — tap for sync details',
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () {
@@ -242,65 +244,162 @@ class SyncStatusSheet extends StatelessWidget {
     };
 
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: discColor,
-                borderRadius: BorderRadius.circular(28),
+      child: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: discColor,
+                  borderRadius: BorderRadius.circular(28),
+                ),
+                child: Icon(icon, size: 28, color: iconColor),
               ),
-              child: Icon(icon, size: 28, color: iconColor),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              status.headline,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              status.supportingLine,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            if (status.syncing && status.fraction != null) ...[
               const SizedBox(height: 16),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(2),
-                child: LinearProgressIndicator(value: status.fraction),
+              Text(
+                status.headline,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                status.supportingLine,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              if (status.syncing && status.fraction != null) ...[
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(2),
+                        child: LinearProgressIndicator(value: status.fraction),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      '${status.progressPercent}%',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: theme.colorScheme.primary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (status.syncing && status.totalCount > 0) ...[
+                const SizedBox(height: 10),
+                Text(
+                  'Processed ${status.appliedCount} of ${status.totalCount} changes',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  children: [
+                    _SyncDetailRow(
+                      label: 'Changes waiting to send',
+                      value: '${status.pendingCount}',
+                    ),
+                    const SizedBox(height: 4),
+                    _SyncDetailRow(
+                      label: 'Local copy health',
+                      value: switch (status.projectionHealth) {
+                        ProjectionHealth.fresh => 'Fresh',
+                        ProjectionHealth.behind => 'Catching up',
+                        ProjectionHealth.restoring => 'Restoring',
+                        ProjectionHealth.quarantined => 'Some changes set aside',
+                        ProjectionHealth.unavailable => 'Unavailable',
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              if (error != null) ...[
+                const SizedBox(height: 20),
+                FilledButton.icon(
+                  onPressed: () {
+                    context.read<AuthProvider>().retryWorkspacePull();
+                    Navigator.of(context).pop();
+                  },
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('Try again'),
+                ),
+              ] else if (!status.syncing) ...[
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                  ),
+                  onPressed: () {
+                    context.read<AuthProvider>().retryWorkspacePull();
+                    Navigator.of(context).pop();
+                  },
+                  icon: const Icon(Icons.sync, size: 18),
+                  label: const Text('Sync now'),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Text(
+                'Rebuild and checkpoint controls live in Settings → Sync',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
               ),
             ],
-            if (error != null) ...[
-              const SizedBox(height: 20),
-              FilledButton.icon(
-                onPressed: () {
-                  context.read<AuthProvider>().retryWorkspacePull();
-                  Navigator.of(context).pop();
-                },
-                icon: const Icon(Icons.refresh, size: 18),
-                label: const Text('Try again'),
-              ),
-            ],
-            const SizedBox(height: 8),
-            Text(
-              'Rebuild and checkpoint controls live in Settings → Sync',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
+          ),
         ),
       ),
+    );
+  }
+}
+
+class _SyncDetailRow extends StatelessWidget {
+  const _SyncDetailRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        Text(
+          value,
+          style: theme.textTheme.labelMedium?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
     );
   }
 }

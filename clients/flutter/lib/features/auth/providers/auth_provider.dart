@@ -37,6 +37,7 @@ class AuthProvider extends ChangeNotifier {
   final SecureStorage secureStorage;
   final SharedPreferences prefs;
   final SyncStatusProvider _syncStatus;
+  bool _pullUserInitiated = false;
 
   ServerProfile? _activeServer;
   User? _user;
@@ -407,29 +408,37 @@ class AuthProvider extends ChangeNotifier {
   /// progress bar (catch-up pages and the snapshot download report progress
   /// into it) and, on failure, the slim retry banner — never a blocking
   /// surface.
-  void _kickWorkspacePull() {
+  void _kickWorkspacePull({bool userInitiated = false}) {
     final sync = _syncService;
     if (sync == null) return;
-    final status = _syncStatus;
     _attachOutboxWatch();
-    // Multi-phase overall progress: when a snapshot downloads first it
-    // fills the first 60% of the bar and catch-up fills the remaining 40%
-    // — never 100% on download and then a restart at 0% on catch-up.
+    if (userInitiated) _pullUserInitiated = true;
+    // SyncV2Service.pull() owns pull status start/progress/end via the
+    // callbacks wired once in [_wireSyncCallbacks] — every pull path shares
+    // one status owner instead of racing local syncStarted calls.
+    final pullFlight = sync.pull().catchError((Object e) {
+      debugPrint('AuthProvider: workspace pull failed: $e');
+    });
+    _lastWorkspacePull = pullFlight;
+    unawaited(pullFlight);
+  }
+
+  /// Re-runs the workspace pull after a surfaced failure (the banner/sheet
+  /// retry action). Foreground user-initiated retries may show the top
+  /// retry banner again; routine background pulls stay quiet.
+  void retryWorkspacePull() => _kickWorkspacePull(userInitiated: true);
+
+  /// Wires progress and status callbacks onto [service] once at creation
+  /// time so EVERY pull (workspace entry, reconnect, resume, WS hello,
+  /// repository cache-miss pull) reports consistent progress.
+  void _wireSyncCallbacks(SyncV2Service service) {
+    final status = _syncStatus;
     var sawSnapshotDownload = false;
-    sync.onPullProgress = (progress) {
-      if (status.isDisposed) return;
-      final raw = progress.total > 0
-          ? (progress.applied / progress.total).clamp(0.0, 1.0)
-          : null;
-      final base = sawSnapshotDownload ? 0.6 : 0.0;
-      final span = sawSnapshotDownload ? 0.4 : 1.0;
-      status.syncProgress(
-        fraction: raw == null ? null : base + raw * span,
-        applied: progress.applied,
-        total: progress.total,
-      );
+    service.onPullActivityStart = () {
+      sawSnapshotDownload = false;
+      if (!status.isDisposed) status.syncStarted();
     };
-    sync.onSnapshotProgress = (received, total) {
+    service.onSnapshotProgress = (received, total) {
       if (status.isDisposed) return;
       sawSnapshotDownload = true;
       final raw = total != null && total > 0
@@ -444,32 +453,49 @@ class AuthProvider extends ChangeNotifier {
             : 'Downloading snapshot…',
       );
     };
-    status.syncStarted();
-    final pullFlight = sync.pull().then((_) async {
+    service.onPullProgress = (progress) {
       if (status.isDisposed) return;
-      final pending = await sync.pendingOutboxCount();
-      final health = await sync.projectionHealth();
-      final remoteQ = await sync.remoteQuarantinedCount();
-      final remoteD = await sync.remoteDeferredCount();
-      if (status.isDisposed) return;
-      status.syncCompleted(
-        pendingCount: pending,
-        projectionHealth: health,
-        remoteQuarantined: remoteQ,
-        remoteDeferred: remoteD,
+      final raw = progress.total > 0
+          ? (progress.applied / progress.total).clamp(0.0, 1.0)
+          : null;
+      final base = sawSnapshotDownload ? 0.6 : 0.0;
+      final span = sawSnapshotDownload ? 0.4 : 1.0;
+      status.syncProgress(
+        fraction: raw == null ? null : base + raw * span,
+        applied: progress.applied,
+        total: progress.total,
       );
-    }).catchError((Object e) {
-      debugPrint('AuthProvider: workspace pull failed: $e');
+    };
+    service.onSyncStage = (stage) {
       if (status.isDisposed) return;
-      status.syncFailed(e);
-    });
-    _lastWorkspacePull = pullFlight;
-    unawaited(pullFlight);
+      status.syncProgress(statusLine: stage);
+    };
+    service.onPullActivityEnd = ({required error}) async {
+      if (status.isDisposed) return;
+      if (error != null) {
+        debugPrint('AuthProvider: pull ended with error: $error');
+        status.syncFailed(error, background: !_pullUserInitiated);
+        _pullUserInitiated = false;
+        return;
+      }
+      _pullUserInitiated = false;
+      try {
+        final pending = await service.pendingOutboxCount();
+        final health = await service.projectionHealth();
+        final remoteQ = await service.remoteQuarantinedCount();
+        final remoteD = await service.remoteDeferredCount();
+        if (status.isDisposed) return;
+        status.syncCompleted(
+          pendingCount: pending,
+          projectionHealth: health,
+          remoteQuarantined: remoteQ,
+          remoteDeferred: remoteD,
+        );
+      } catch (_) {
+        status.syncCompleted();
+      }
+    };
   }
-
-  /// Re-runs the workspace-entry pull after a surfaced failure (the error
-  /// banner's Retry action).
-  void retryWorkspacePull() => _kickWorkspacePull();
 
   void _clearWorkspaceState() {
     unawaited(SharedSpaceRuntimeRegistry.closeAll());
@@ -585,12 +611,14 @@ class AuthProvider extends ChangeNotifier {
   Future<SyncV2Service?> _buildServerlessSyncService() async {
     if (!AppDatabase.isSupported) return null;
     final clientId = await getClientId(prefs);
-    return SyncV2Service(
+    final service = SyncV2Service(
       database: AppDatabase(),
       dio: Dio(),
       clientId: clientId,
       serverless: true,
     );
+    _wireSyncCallbacks(service);
+    return service;
   }
 
   /// Propagate the authenticated user's uuid to the sync service so
@@ -605,13 +633,15 @@ class AuthProvider extends ChangeNotifier {
     // repositories talk to the API directly when there is no sync service.
     if (!AppDatabase.isSupported) return null;
     final clientId = await getClientId(prefs);
-    return SyncV2Service(
+    final service = SyncV2Service(
       database: AppDatabase(),
       dio: dio,
       clientId: clientId,
       autoUploadGate: () => _snapshotUploadGate?.call() ?? true,
       onKeyEpochRotate: (newEpoch, _) => _refreshWorkspaceKeyring(newEpoch),
     );
+    _wireSyncCallbacks(service);
+    return service;
   }
 
   /// The snapshot AUTO-upload's network gate (Settings "Wi-Fi only" switch

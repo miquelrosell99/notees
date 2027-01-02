@@ -137,6 +137,16 @@ class SyncV2Service {
   /// (applied + the server's totalRemaining).
   void Function(SyncPullProgress progress)? onPullProgress;
 
+  /// Fires once when a real pull flight starts (not on coalesced joins).
+  void Function()? onPullActivityStart;
+
+  /// Fires once after a pull flight (and its WS buffer drain) finishes.
+  /// [error] is null on success. Awaited before [pull] returns.
+  Future<void> Function({required Object? error})? onPullActivityEnd;
+
+  /// Live non-count stage label (decrypting, importing, index rebuild).
+  void Function(String stage)? onSyncStage;
+
   /// Optional snapshot-download progress listener (received bytes, total
   /// bytes when the server sent a content-length) — a first-sync restore
   /// downloads hundreds of MB, and the sync chrome shows real progress
@@ -427,13 +437,29 @@ class SyncV2Service {
   /// restored): notify the change bus so live query views re-run
   /// (StoreChangeBus — the web workspace client's subscribe notify twin).
   bool _storeChangePendingAfterBulk = false;
+  DateTime? _lastBulkStoreNotifyAt;
+  int _pullStatusGen = 0;
 
   void _notifyStoreChanged() {
     if (NodeCacheRepository.inBulkReplay) {
       _storeChangePendingAfterBulk = true;
+      // Bulk sub-batches commit their own transactions: let screens render
+      // committed rows incrementally instead of skeletons until bulk close.
+      final now = DateTime.now();
+      final last = _lastBulkStoreNotifyAt;
+      if (last == null ||
+          now.difference(last) >= const Duration(milliseconds: 800)) {
+        _lastBulkStoreNotifyAt = now;
+        StoreChangeBus.instance.notify();
+      }
       return;
     }
     StoreChangeBus.instance.notify();
+  }
+
+  void _emitPullProgress(int gen, {required int applied, required int total}) {
+    if (gen != _pullStatusGen) return;
+    onPullProgress?.call(SyncPullProgress(applied: applied, total: total));
   }
 
   WorkflowEvaluator _workflowEvaluatorFor(String workspaceId) {
@@ -873,7 +899,14 @@ class SyncV2Service {
     bool refreshLease = true,
   }) async {
     final existing = _coordinatedCycleFlight;
-    if (existing != null) return await existing as T;
+    if (existing != null) {
+      final value = await existing;
+      if (value is T) return value;
+      // Different result type on the shared cycle slot: never cast another
+      // cycle's result — run after the joined flight has completed.
+      if (refreshLease) await refreshForegroundLease();
+      return await body();
+    }
     final future = () async {
       if (refreshLease) await refreshForegroundLease();
       return await body();
@@ -974,6 +1007,7 @@ class SyncV2Service {
         passes < 50);
 
     if (!NodeCacheRepository.inBulkReplay && await _cache.shouldReindexSearch()) {
+      onSyncStage?.call('Building search index…');
       await _cache.reindexAll();
     }
 
@@ -1173,19 +1207,32 @@ class SyncV2Service {
   }
 
   Future<void> _runPull({bool ignoreSnapshot = false}) async {
+    final gen = ++_pullStatusGen;
+    onPullActivityStart?.call();
+    Object? failure;
     try {
       final workspaceId = await getWorkspaceId();
       if (workspaceId == null) return;
       final pulled = await _pullGeneration(workspaceId, requeuePending: true, ignoreSnapshot: ignoreSnapshot);
       await _maybeAutoUploadSnapshot(pulled.meta);
       if (_rebuildRequested) {
+        onSyncStage?.call('Verifying local copy…');
         await runVerifiedRebuild();
       }
+    } catch (e) {
+      failure = e;
+      rethrow;
     } finally {
       _pullFlight = null;
       // Frames buffered while catch-up ran apply now; id-dedupe makes the
       // overlap harmless.
-      await _drainWsBuffer();
+      try {
+        await _drainWsBuffer();
+      } finally {
+        if (gen == _pullStatusGen) {
+          await onPullActivityEnd?.call(error: failure);
+        }
+      }
     }
   }
 
@@ -1226,6 +1273,7 @@ class SyncV2Service {
     Future<void> closeWindow() async {
       if (closed) return;
       closed = true;
+      onSyncStage?.call('Building search index…');
       final sw = Stopwatch()..start();
       await _cache.endBulkReplay(rootDb);
       SyncMetrics.instance.record('bulk.index_rebuild', sw.elapsedMicroseconds);
@@ -1396,6 +1444,7 @@ class SyncV2Service {
                 'sealed snapshot without a workspace key (E2EE is the only mode)',
               );
             }
+            onSyncStage?.call('Decrypting checkpoint…');
             try {
               final snapshotKey =
                   _keyringCrypto?.keyring.epochKeys[snapshot.keyEpoch] ??
@@ -1420,6 +1469,7 @@ class SyncV2Service {
               // Best-effort; the finally cleanup retries.
             }
 
+            onSyncStage?.call('Verifying checkpoint…');
             final rejection = await SyncMetrics.instance.measure(
               'snapshot.preflight',
               () => _snapshotImageRejectionReason(plainPath, snapshot.storeSchemaVersion),
@@ -1429,26 +1479,39 @@ class SyncV2Service {
                 'SyncV2Service: checkpoint refused ($rejection) — rebuilding from the log instead',
               );
             } else {
+              onSyncStage?.call('Importing checkpoint…');
               _restoreInProgress = true;
+              var restored = false;
               try {
                 await _cache.restoreFromSnapshotFile(plainPath, workspaceId);
                 suppressWorkflows = true;
+                restored = true;
+              } catch (e) {
+                // ImportCanonicalSnapshot runs in one transaction: a failed
+                // restore rolls back cleanly. Fall back to full log replay
+                // from the existing cursor instead of aborting pull with an
+                // empty local store and permanent skeletons.
+                debugPrint(
+                  'SyncV2Service: checkpoint restore failed ($e) — replaying from the log instead',
+                );
               } finally {
                 _restoreInProgress = false;
               }
-              _notifyStoreChanged();
-              cursorSeq = snapshot.upToSeq ?? 0;
-              // The restored image is upstream trust: its bytes may lag the
-              // watermark they claim, so content stays unverified until a full
-              // local replay (the upload gate in _maybeAutoUploadSnapshot).
-              verifiedSeq = 0;
-              await _watermarks.setVerifiedSeq(workspaceId, 0);
-              await _watermarks.setReceived(
-                workspaceId,
-                lastReceived,
-                restoreEpoch: snapshot.restoreEpoch,
-                cursorSeq: cursorSeq,
-              );
+              if (restored) {
+                _notifyStoreChanged();
+                cursorSeq = snapshot.upToSeq ?? 0;
+                // The restored image is upstream trust: its bytes may lag the
+                // watermark they claim, so content stays unverified until a full
+                // local replay (the upload gate in _maybeAutoUploadSnapshot).
+                verifiedSeq = 0;
+                await _watermarks.setVerifiedSeq(workspaceId, 0);
+                await _watermarks.setReceived(
+                  workspaceId,
+                  lastReceived,
+                  restoreEpoch: snapshot.restoreEpoch,
+                  cursorSeq: cursorSeq,
+                );
+              }
             }
           }
         } finally {
@@ -1466,6 +1529,8 @@ class SyncV2Service {
 
     var maxHlc = lastReceived;
     var appliedOps = 0;
+    var processedOps = 0;
+    final pullGen = _pullStatusGen;
 
     // Pre-v4 relay migration archive (sync-engine.ts parity): any member
     // client (existing or brand new) holding the workspace key decrypts the
@@ -1578,6 +1643,7 @@ class SyncV2Service {
             plainPage[i].id: response.seqs[response.envelopes[i].id] ?? (cursorSeq + 1 + i),
         };
         final subSize = _applySubBatchSize > 1 ? _applySubBatchSize : plainPage.length;
+        var doneInPage = 0;
         for (var start = 0; start < plainPage.length; start += subSize) {
           if (start > 0) await syncYieldEventLoop();
           final end = start + subSize < plainPage.length ? start + subSize : plainPage.length;
@@ -1596,14 +1662,22 @@ class SyncV2Service {
           );
           appliedOps += stats.applied;
           if (stats.maxHlc.compareTo(maxHlc) > 0) maxHlc = stats.maxHlc;
+          doneInPage += subPlain.length;
+          _emitPullProgress(
+            pullGen,
+            applied: processedOps + doneInPage,
+            total: processedOps + response.totalRemaining,
+          );
         }
+        processedOps += doneInPage;
       }
-      onPullProgress?.call(
-        SyncPullProgress(
-          applied: appliedOps,
-          total: appliedOps + response.totalRemaining,
-        ),
-      );
+      if (response.envelopes.isEmpty) {
+        _emitPullProgress(
+          pullGen,
+          applied: processedOps,
+          total: processedOps + response.totalRemaining,
+        );
+      }
       final next = response.nextAfterSeq;
       if (next != null && next > cursorSeq) {
         final pageStart = cursorSeq;
@@ -1778,13 +1852,14 @@ class SyncV2Service {
     } finally {
       await raf.close();
     }
-    final Database db = await NodeCacheRepository.snapshotDbOpener(plainPath);
+    Database? db;
     try {
+      db = await NodeCacheRepository.snapshotDbOpener(plainPath);
       return await verifyCanonicalConnection(db);
     } catch (error) {
       return 'cannot read canonical snapshot manifest: $error';
     } finally {
-      await db.close();
+      await db?.close();
     }
   }
 

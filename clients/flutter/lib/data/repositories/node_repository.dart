@@ -160,7 +160,10 @@ class NodeRepository {
       // The node may have been created on another device. Pull the latest
       // relay operations and try again before giving up.
       try {
-        await syncService?.pull();
+        await syncService?.pull().timeout(
+          const Duration(seconds: 10),
+          onTimeout: () {},
+        );
       } catch (e) {
         debugPrint('[fetchNode] pull failed for $uuid: $e');
       }
@@ -175,7 +178,10 @@ class NodeRepository {
     var node = await _cache!.getByUuid(uuid);
     if (node == null) {
       try {
-        await syncService?.pull();
+        await syncService?.pull().timeout(
+          const Duration(seconds: 10),
+          onTimeout: () {},
+        );
       } catch (e) {
         debugPrint('[fetchNodeByUuid] pull failed for $uuid: $e');
       }
@@ -239,7 +245,10 @@ class NodeRepository {
     } on StateError {
       // Page may exist on the server but not in the local cache yet.
       try {
-        await syncService?.pull();
+        await syncService?.pull().timeout(
+          const Duration(seconds: 10),
+          onTimeout: () {},
+        );
       } catch (e) {
         debugPrint('[fetchPageContent] pull failed for $uuid: $e');
       }
@@ -392,7 +401,12 @@ class NodeRepository {
       isDaily: true,
       classUuids: [SystemClassUuids.day],
     );
-    await syncService!.flush();
+    // Local-first: the enqueue applied locally; never hold the Home skeleton
+    // hostage to a slow or offline push flush.
+    await syncService!.flush().timeout(
+      const Duration(seconds: 8),
+      onTimeout: () => <String>[],
+    ).catchError((Object _) => <String>[]);
     return Node(
       id: 0,
       uuid: nodeUuid,
@@ -1090,7 +1104,10 @@ class NodeRepository {
     // or schema migration), pull first so property names resolve correctly.
     if (await _cache!.propertySchemaCacheCount() == 0) {
       try {
-        await syncService?.pull();
+        await syncService?.pull().timeout(
+          const Duration(seconds: 10),
+          onTimeout: () {},
+        );
       } catch (e) {
         debugPrint('[fetchNodeProperties] pull failed for $nodeUuid: $e');
       }

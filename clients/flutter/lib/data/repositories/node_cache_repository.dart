@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart' as ffi;
 import 'package:uuid/uuid.dart';
 
 import '../../core/constants/system.dart';
@@ -207,10 +208,23 @@ class NodeCacheRepository {
 
   final AppDatabase _database;
 
-  /// Opens the temp-file DB used by [buildV2SnapshotBytes]. Production uses
-  /// the platform sqflite plugin; tests override this with the ffi factory
-  /// (sqflite_common_ffi is a dev dependency and cannot be imported here).
-  static Future<Database> Function(String path) snapshotDbOpener = openDatabase;
+  /// Opens temp/snapshot SQLite DB files for preflight, restore, and
+  /// checkpoint build. Mobile uses SQLCipher; desktop (Linux/macOS/Windows)
+  /// uses `sqflite_common_ffi`, matching [AppDatabase]'s desktop store
+  /// binding — SQLCipher has no Linux/Windows plugin and throws
+  /// `MissingPluginException` on desktop.
+  static Future<Database> Function(String path) snapshotDbOpener =
+      openSnapshotDatabase;
+
+  static Future<Database> openSnapshotDatabase(String path) {
+    if (defaultTargetPlatform == TargetPlatform.linux ||
+        defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.windows) {
+      ffi.sqfliteFfiInit();
+      return ffi.databaseFactoryFfi.openDatabase(path);
+    }
+    return openDatabase(path);
+  }
 
   static const _lastSyncKey = 'sync_v1_last_sync';
 

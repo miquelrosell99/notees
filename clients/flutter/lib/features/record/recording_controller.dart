@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../data/models/node.dart';
 import '../../native/recording_foreground_service.dart';
 import './recording_backend.dart';
 
@@ -48,6 +49,7 @@ class RecordingController extends ChangeNotifier {
   File? _pendingSave;
   String? _nodeUuidAtStop;
   final List<RecordingBookmark> _bookmarks = [];
+  final List<Node> _tags = [];
 
   /// The node the stashed take belongs to (captured at stop — [nodeUuid]
   /// itself clears with the take).
@@ -66,6 +68,10 @@ class RecordingController extends ChangeNotifier {
   /// The take's flag markers, in drop order — bookmark blocks under the
   /// asset node at save time.
   List<RecordingBookmark> get bookmarks => List.unmodifiable(_bookmarks);
+
+  /// Tags selected for the current take — applied to the asset node after
+  /// upload by the save coordinator.
+  List<Node> get tags => List.unmodifiable(_tags);
 
   /// Recent normalized levels (0..1), newest last — the waveform painter
   /// consumes this; capped at 64 samples (~6 s at 100 ms).
@@ -88,6 +94,7 @@ class RecordingController extends ChangeNotifier {
     _elapsed = Duration.zero;
     _levels.clear();
     _bookmarks.clear();
+    _tags.clear();
     _phase = RecordingPhase.recording;
     _armClocks();
     // Best-effort: keeps the take (and the process) alive in the
@@ -146,10 +153,30 @@ class RecordingController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Adds [node] to the take's tags (deduplicated by uuid).
+  void addTag(Node node) {
+    if (_tags.any((t) => t.uuid == node.uuid)) return;
+    _tags.add(node);
+    notifyListeners();
+  }
+
+  void removeTag(String uuid) {
+    final removed = _tags.length;
+    _tags.removeWhere((t) => t.uuid == uuid);
+    if (_tags.length != removed) notifyListeners();
+  }
+
   /// The take's markers, handed to the save coordinator with the stash.
   List<RecordingBookmark> takeBookmarks() {
     final taken = List<RecordingBookmark>.from(_bookmarks);
     _bookmarks.clear();
+    return taken;
+  }
+
+  /// The take's tags, handed to the save coordinator with the stash.
+  List<Node> takeTags() {
+    final taken = List<Node>.from(_tags);
+    _tags.clear();
     return taken;
   }
 
@@ -167,6 +194,7 @@ class RecordingController extends ChangeNotifier {
   Future<void> cancel() async {
     if (!isActive) return;
     final path = _filePath;
+    _tags.clear();
     await _teardown();
     if (path != null) {
       final file = File(path);

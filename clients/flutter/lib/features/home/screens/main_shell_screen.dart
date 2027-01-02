@@ -5,13 +5,17 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/api/error_reporter.dart';
 import '../../../core/routing/router.dart';
 import '../../../data/repositories/node_repository.dart';
+import '../../../shared/widgets/sync_status.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../search/widgets/command_palette.dart';
 import '../../peek/services/peek_launcher.dart';
 import '../../capture/widgets/quick_capture_sheet.dart';
+import '../../home/providers/sync_status_provider.dart';
 import '../../home/widgets/sync_badges.dart';
 import '../../import/widgets/markdown_import_sheet.dart';
 import './home_screen.dart';
@@ -19,7 +23,8 @@ import '../../editor/screens/journal_continuous_screen.dart';
 import '../../library/screens/library_screen.dart';
 import '../../tasks/screens/tasks_screen.dart';
 
-/// Main app shell with a bottom navigation bar.
+/// Main app shell with a left sidebar on wide screens and a bottom
+/// navigation bar on compact screens.
 ///
 /// Only the active tab is built; off-screen tabs are dropped to keep memory
 /// usage low and ensure fresh data on each visit.
@@ -36,6 +41,9 @@ class MainShellScreen extends StatefulWidget {
 
 class _MainShellScreenState extends State<MainShellScreen> {
   static const _tabCount = 4;
+
+  final _shellScaffoldKey = GlobalKey<ScaffoldState>();
+  bool _sidebarCollapsed = false;
 
   late int _currentIndex =
       widget.initialIndex >= 0 && widget.initialIndex < _tabCount
@@ -70,54 +78,65 @@ class _MainShellScreenState extends State<MainShellScreen> {
     ),
   ];
 
-  /// Secondary targets, phone: behind the drag-pill sheet. On the rail they
-  /// are appended as regular destinations.
+  /// Secondary targets: listed directly in the wide sidebar and behind the
+  /// phone More sheet.
   final _moreDestinations = <_NavDestination>[
     _NavDestination(
       label: 'Cards',
       icon: MdiIcons.cardsPlayingOutline,
       selectedIcon: MdiIcons.cardsPlaying,
+      route: Routes.cards,
     ),
     _NavDestination(
       label: 'Graph',
       icon: MdiIcons.graphOutline,
       selectedIcon: MdiIcons.graph,
+      route: Routes.graph,
     ),
     _NavDestination(
       label: 'Contacts',
       icon: MdiIcons.accountGroupOutline,
       selectedIcon: MdiIcons.accountGroup,
+      route: Routes.contacts,
     ),
     _NavDestination(
       label: 'Sources',
       icon: MdiIcons.bookshelf,
       selectedIcon: MdiIcons.bookshelf,
+      route: Routes.sources,
     ),
     _NavDestination(
       label: 'Assets',
       icon: MdiIcons.fileMultipleOutline,
       selectedIcon: MdiIcons.fileMultiple,
+      route: Routes.assets,
     ),
     _NavDestination(
       label: 'Shares',
       icon: MdiIcons.shareVariant,
       selectedIcon: MdiIcons.shareVariant,
+      route: Routes.shares,
     ),
     _NavDestination(
       label: 'Notifications',
       icon: MdiIcons.bellOutline,
       selectedIcon: MdiIcons.bell,
+      route: Routes.notifications,
     ),
     _NavDestination(
       label: 'Settings',
       icon: MdiIcons.cogOutline,
       selectedIcon: MdiIcons.cog,
+      route: Routes.settings,
     ),
   ];
 
   @override
   void initState() {
     super.initState();
+    _sidebarCollapsed =
+        context.read<SharedPreferences?>()?.getBool('flutter_sidebar_collapsed') ??
+        false;
     HardwareKeyboard.instance.addHandler(_handleKeyEvent);
   }
 
@@ -199,56 +218,30 @@ class _MainShellScreenState extends State<MainShellScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final width = MediaQuery.of(context).size.width;
-    final useRail = width >= 600;
-    final railMinHeight =
-        (_destinations.length + _moreDestinations.length + 1) * 72.0;
+    final useSidebar = width >= 600;
 
     return Scaffold(
-      body: Row(
-        children: [
-          if (useRail)
-            LayoutBuilder(
-              builder: (context, constraints) => SingleChildScrollView(
-                child: SizedBox(
-                  height: constraints.maxHeight < railMinHeight
-                      ? railMinHeight
-                      : constraints.maxHeight,
-                  child: NavigationRail(
-                    selectedIndex: _currentIndex,
-                    onDestinationSelected: _onDestinationSelected,
-                    backgroundColor: theme.colorScheme.surface,
-                    indicatorColor: theme.colorScheme.primaryContainer,
-                    labelType: NavigationRailLabelType.all,
-                    destinations: [
-                      ..._destinations.map(
-                        (d) => NavigationRailDestination(
-                          icon: _navIcon(d, selected: false),
-                          selectedIcon: _navIcon(d, selected: true),
-                          label: Text(d.label),
-                        ),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(MdiIcons.magnify),
-                        selectedIcon: Icon(MdiIcons.magnify),
-                        label: Text('Search'),
-                      ),
-                      ..._moreDestinations.map(
-                        (d) => NavigationRailDestination(
-                          icon: _navIcon(d, selected: false),
-                          selectedIcon: _navIcon(d, selected: true),
-                          label: Text(d.label),
-                        ),
-                      ),
-                    ],
-                  ),
+      key: _shellScaffoldKey,
+      drawer: useSidebar
+          ? null
+          : Drawer(
+              width: 280,
+              backgroundColor: theme.colorScheme.surfaceContainerLow,
+              child: Builder(
+                builder: (drawerContext) => _buildSidebarBody(
+                  collapsed: false,
+                  closeDrawer: () => Scaffold.of(drawerContext).closeDrawer(),
                 ),
               ),
             ),
+      body: Row(
+        children: [
+          if (useSidebar) _buildSidebar(context),
           Expanded(child: _buildBody()),
         ],
       ),
       floatingActionButton:
-          useRail || (_currentIndex != 0 && _currentIndex != 2)
+          useSidebar || (_currentIndex != 0 && _currentIndex != 2)
           ? null
           : HeroMode(
               enabled: false,
@@ -258,10 +251,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 child: Icon(MdiIcons.plus),
               ),
             ),
-      floatingActionButtonLocation: useRail
+      floatingActionButtonLocation: useSidebar
           ? null
           : FloatingActionButtonLocation.endFloat,
-      bottomNavigationBar: useRail
+      bottomNavigationBar: useSidebar
           ? null
           : ColoredBox(
               color: theme.colorScheme.surface,
@@ -281,13 +274,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
                           label: d.label,
                         ),
                       ),
-                      // The overflow slot: an explicit, labeled More
-                      // destination (the iOS tab-bar/M3 convention). The
-                      // old unlabeled drag-pill hid the secondary surfaces
-                      // — Settings included — behind an affordance nobody
-                      // could find. Search moved to the Home top bar (the
-                      // universal convention; the rail keeps its Search
-                      // destination).
                       NavigationDestination(
                         icon: Icon(MdiIcons.dotsGrid),
                         selectedIcon: Icon(MdiIcons.dotsGrid),
@@ -301,9 +287,133 @@ class _MainShellScreenState extends State<MainShellScreen> {
     );
   }
 
+  void _toggleSidebarCollapsed() {
+    final next = !_sidebarCollapsed;
+    setState(() => _sidebarCollapsed = next);
+    final prefs = context.read<SharedPreferences?>();
+    prefs?.setBool('flutter_sidebar_collapsed', next);
+  }
+
+  Widget _buildSidebar(BuildContext context) {
+    final theme = Theme.of(context);
+    final borderColor = theme.colorScheme.outlineVariant.withValues(alpha: 0.5);
+    return Container(
+      key: const Key('app-sidebar'),
+      width: _sidebarCollapsed ? 76 : 240,
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLow,
+        border: Border(right: BorderSide(color: borderColor)),
+      ),
+      child: _buildSidebarBody(collapsed: _sidebarCollapsed),
+    );
+  }
+
+  /// Shared sidebar content for the wide panel and the phone Drawer —
+  /// one section list and one sync footer, like the web left sidebar.
+  Widget _buildSidebarBody({
+    required bool collapsed,
+    VoidCallback? closeDrawer,
+  }) {
+    final theme = Theme.of(context);
+    final borderColor = theme.colorScheme.outlineVariant.withValues(alpha: 0.5);
+    void afterSelect(VoidCallback action) {
+      closeDrawer?.call();
+      action();
+    }
+
+    return SafeArea(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Row(
+              mainAxisAlignment: collapsed
+                  ? MainAxisAlignment.center
+                  : MainAxisAlignment.spaceBetween,
+              children: [
+                if (!collapsed)
+                  Expanded(
+                    child: Text(
+                      'Sections',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                IconButton(
+                  key: const Key('sidebar-collapse-toggle'),
+                  tooltip: closeDrawer != null
+                      ? 'Close navigation'
+                      : collapsed
+                          ? 'Expand sidebar'
+                          : 'Collapse sidebar',
+                  icon: Icon(
+                    closeDrawer != null
+                        ? MdiIcons.close
+                        : collapsed
+                            ? MdiIcons.chevronRight
+                            : MdiIcons.chevronLeft,
+                  ),
+                  onPressed: closeDrawer ?? _toggleSidebarCollapsed,
+                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                  padding: EdgeInsets.zero,
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+              children: [
+                _SidebarItem(
+                  key: const Key('sidebar-search'),
+                  icon: Icon(MdiIcons.magnify),
+                  label: 'Search',
+                  collapsed: collapsed,
+                  onTap: () => afterSelect(_openSearch),
+                ),
+                const SizedBox(height: 4),
+                for (var i = 0; i < _destinations.length; i++)
+                  _SidebarItem(
+                    key: ValueKey('sidebar-tab-${_destinations[i].label}'),
+                    icon: _navIcon(
+                      _destinations[i],
+                      selected: i == _currentIndex,
+                    ),
+                    label: _destinations[i].label,
+                    selected: i == _currentIndex,
+                    collapsed: collapsed,
+                    onTap: () => afterSelect(() => _onDestinationSelected(i)),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 8,
+                  ),
+                  child: Divider(height: 1, color: borderColor),
+                ),
+                for (final d in _moreDestinations)
+                  _SidebarItem(
+                    key: ValueKey('sidebar-more-${d.label}'),
+                    icon: _navIcon(d, selected: false),
+                    label: d.label,
+                    collapsed: collapsed,
+                    onTap: () => afterSelect(() => _openSecondary(d.route!)),
+                  ),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: borderColor),
+          _SidebarSyncFooter(collapsed: collapsed),
+        ],
+      ),
+    );
+  }
+
   void _onDestinationSelected(int index) {
     if (index >= _destinations.length) {
-      _onExtraSelected(index - _destinations.length);
+      _openMoreSheet();
       return;
     }
     HapticFeedback.lightImpact();
@@ -321,33 +431,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
     setState(() => _currentIndex = index);
   }
 
-  /// Handles the destinations after the tabs: on the phone bar extra 0 is
-  /// the More slot (opens the secondary sheet, never a tab switch); later
-  /// indices are the [_moreDestinations] targets (rail-only).
-  void _onExtraSelected(int extra) {
-    if (extra == 0) {
-      _openMoreSheet();
-      return;
-    }
+  void _openSecondary(String route) {
     HapticFeedback.lightImpact();
-    switch (extra) {
-      case 1:
-        context.push(Routes.cards);
-      case 2:
-        context.push(Routes.graph);
-      case 3:
-        context.push(Routes.contacts);
-      case 4:
-        context.push(Routes.sources);
-      case 5:
-        context.push(Routes.assets);
-      case 6:
-        context.push(Routes.shares);
-      case 7:
-        context.push(Routes.notifications);
-      case 8:
-        context.push(Routes.settings);
-    }
+    context.push(route);
   }
 
   void _openMoreSheet() {
@@ -356,49 +442,53 @@ class _MainShellScreenState extends State<MainShellScreen> {
       context: context,
       showDragHandle: true,
       builder: (sheetContext) {
-        final width = MediaQuery.of(sheetContext).size.width;
+        final media = MediaQuery.of(sheetContext);
+        final width = media.size.width;
         return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                SizedBox(
-                  width: (width - 48) / 3,
-                  child: _MoreSheetEntry(
-                    label: 'Inbox',
-                    icon: MdiIcons.inboxOutline,
-                    onTap: () {
-                      Navigator.of(sheetContext).pop();
-                      setState(() => _currentIndex = 0);
-                    },
-                  ),
-                ),
-                SizedBox(
-                  width: (width - 48) / 3,
-                  child: _MoreSheetEntry(
-                    label: 'Search',
-                    icon: MdiIcons.magnify,
-                    onTap: () {
-                      Navigator.of(sheetContext).pop();
-                      _openSearch();
-                    },
-                  ),
-                ),
-                for (var i = 0; i < _moreDestinations.length; i++)
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: media.size.height * 0.7),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
                   SizedBox(
                     width: (width - 48) / 3,
                     child: _MoreSheetEntry(
-                      label: _moreDestinations[i].label,
-                      icon: _moreDestinations[i].icon,
+                      label: 'Inbox',
+                      icon: MdiIcons.inboxOutline,
                       onTap: () {
                         Navigator.of(sheetContext).pop();
-                        _onExtraSelected(i + 1);
+                        setState(() => _currentIndex = 0);
                       },
                     ),
                   ),
-              ],
+                  SizedBox(
+                    width: (width - 48) / 3,
+                    child: _MoreSheetEntry(
+                      label: 'Search',
+                      icon: MdiIcons.magnify,
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        _openSearch();
+                      },
+                    ),
+                  ),
+                  for (final d in _moreDestinations)
+                    SizedBox(
+                      width: (width - 48) / 3,
+                      child: _MoreSheetEntry(
+                        label: d.label,
+                        icon: d.icon,
+                        onTap: () {
+                          Navigator.of(sheetContext).pop();
+                          _openSecondary(d.route!);
+                        },
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         );
@@ -427,6 +517,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
       0 => HomeScreen(
         key: _homeKey,
         onOpenTasks: () => setState(() => _currentIndex = 1),
+        onOpenMenu: MediaQuery.sizeOf(context).width >= 600
+            ? null
+            : () => _shellScaffoldKey.currentState?.openDrawer(),
       ),
       1 => const TasksScreen(),
       2 => const JournalContinuousScreen(),
@@ -445,11 +538,157 @@ class _NavDestination {
     required this.label,
     required this.icon,
     required this.selectedIcon,
+    this.route,
   });
 
   final String label;
   final IconData icon;
   final IconData selectedIcon;
+  final String? route;
+}
+
+class _SidebarItem extends StatelessWidget {
+  const _SidebarItem({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.selected = false,
+    this.collapsed = false,
+  });
+
+  final Widget icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool selected;
+  final bool collapsed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final foreground = selected
+        ? theme.colorScheme.onPrimaryContainer
+        : theme.colorScheme.onSurfaceVariant;
+    final content = Material(
+      color: selected ? theme.colorScheme.primaryContainer : Colors.transparent,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: collapsed ? 0 : 12,
+              vertical: 10,
+            ),
+            child: Row(
+              mainAxisAlignment: collapsed
+                  ? MainAxisAlignment.center
+                  : MainAxisAlignment.start,
+              children: [
+                IconTheme.merge(
+                  data: IconThemeData(color: foreground),
+                  child: icon,
+                ),
+                if (!collapsed) const SizedBox(width: 12),
+                if (!collapsed)
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: selected
+                            ? theme.colorScheme.onPrimaryContainer
+                            : theme.colorScheme.onSurface,
+                        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1),
+      child: collapsed ? Tooltip(message: label, child: content) : content,
+    );
+  }
+}
+
+class _SidebarSyncFooter extends StatelessWidget {
+  const _SidebarSyncFooter({this.collapsed = false});
+
+  final bool collapsed;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = context.watch<SyncStatusProvider?>();
+    final theme = Theme.of(context);
+    final phase = status?.phase ?? SyncPhase.upToDate;
+    final dotColor = switch (phase) {
+      SyncPhase.upToDate || SyncPhase.syncing || SyncPhase.waiting =>
+        theme.colorScheme.primary,
+      SyncPhase.degraded => theme.colorScheme.tertiary,
+      SyncPhase.attention => theme.colorScheme.error,
+    };
+
+    return Tooltip(
+      message: collapsed ? (status?.headline ?? 'Up to date') : '',
+      child: InkWell(
+        key: const Key('sidebar-sync-status'),
+        onTap: () {
+          if (status == null) return;
+          final navContext = apiErrorNavigatorKey.currentContext;
+          if (navContext != null &&
+              navContext.mounted &&
+              Navigator.maybeOf(navContext) != null) {
+            SyncStatusSheet.show(navContext);
+          } else if (Navigator.maybeOf(context) != null) {
+            SyncStatusSheet.show(context);
+          }
+        },
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: collapsed ? 0 : 16,
+              vertical: 10,
+            ),
+            child: Row(
+              mainAxisAlignment: collapsed
+                  ? MainAxisAlignment.center
+                  : MainAxisAlignment.start,
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: dotColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                if (!collapsed) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      status?.headline ?? 'Up to date',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+        ),
+      ),
+      ),
+    );
+  }
 }
 
 class _MoreSheetEntry extends StatelessWidget {

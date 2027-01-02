@@ -283,6 +283,20 @@ void main() {
     await tester.tapAt(const Offset(20, 20));
     await tester.pumpAndSettle();
 
+    // Reopen on a live run: percentage + processed counts update in place,
+    // and completion reveals manual Sync now without reopening.
+    status.syncStarted();
+    status.syncProgress(fraction: 0.45, applied: 45, total: 100);
+    await tester.tap(find.text('open sheet'));
+    await tester.pumpAndSettle();
+    expect(find.text('45%'), findsOneWidget);
+    expect(find.text('Processed 45 of 100 changes'), findsOneWidget);
+    status.syncCompleted();
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(OutlinedButton, 'Sync now'), findsOneWidget);
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+
     // Attention state: headline + Try again.
     status.syncStarted();
     status.syncFailed('boom');

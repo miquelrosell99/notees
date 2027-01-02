@@ -7,7 +7,6 @@ import 'package:provider/provider.dart';
 
 import '../core/secure/encryption_provider.dart';
 import '../data/local/app_database.dart';
-import '../domain/services/disposition_policy.dart';
 import '../domain/services/offline_queue.dart';
 import '../domain/services/pending_asset_service.dart';
 import '../domain/services/sync_v2_service.dart';
@@ -39,7 +38,6 @@ class OfflineSync extends StatefulWidget {
 }
 
 class _OfflineSyncState extends State<OfflineSync> with WidgetsBindingObserver {
-  late final OfflineQueue _queue;
   StreamSubscription<List<ConnectivityResult>>? _sub;
   Timer? _reconnectTimer;
   Timer? _initialCheckTimer;
@@ -49,10 +47,6 @@ class _OfflineSyncState extends State<OfflineSync> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _queue = OfflineQueue(
-      database: AppDatabase(),
-      syncService: widget.syncService,
-    );
     Connectivity()
         .checkConnectivity()
         .then((results) {
@@ -135,70 +129,49 @@ class _OfflineSyncState extends State<OfflineSync> with WidgetsBindingObserver {
       return;
     }
 
-    final status = widget.syncStatus;
-    final reportStatus = status != null && !status.isDisposed;
-    if (reportStatus) status.syncStarted();
+    // Construct with the current syncService at call time: OfflineSync
+    // mounts above MaterialApp before AuthProvider builds syncService on
+    // frame one, so caching OfflineQueue in initState bound it to null.
+    final queue = OfflineQueue(
+      database: AppDatabase(),
+      syncService: sync,
+    );
 
-    final errors = <Object>[];
-    try {
-      await sync.runCoordinatedCycle(() async {
-        try {
-          errors.addAll(await _queue.process());
-        } catch (e) {
-          errors.add(e);
-        }
-        try {
-          errors.addAll((await sync.flushDetailed()).errors);
-        } catch (e) {
-          errors.add(e);
-        }
-        try {
-          errors.addAll(
-            await PendingAssetService(
-              database: AppDatabase(),
-              dio: widget.dio,
-              syncService: sync,
-            ).drain(),
-          );
-        } catch (e) {
-          errors.add(e);
-        }
-        try {
-          await sync.pull();
-        } catch (e) {
-          errors.add(e);
-        }
-      });
-    } catch (e) {
-      errors.add(e);
-    }
+    // SyncV2Service.pull() inside the coordinated cycle reports sync status
+    // start/progress/completion. This drain never raises snackbars or its
+    // own syncStarted calls that would reset counts mid-run.
+    await sync.runCoordinatedCycle(() async {
+      try {
+        await queue.process();
+      } catch (_) {
+        // Queue item errors surface via outbox counts and queue screens.
+      }
+      try {
+        await sync.flushDetailed();
+      } catch (_) {}
+      try {
+        await PendingAssetService(
+          database: AppDatabase(),
+          dio: widget.dio,
+          syncService: sync,
+        ).drain();
+      } catch (_) {}
+      try {
+        await sync.pull();
+      } catch (_) {}
+    });
 
     if (!mounted) return;
-    int? pending;
-    ProjectionHealth? health;
-    int? remoteQ;
-    int? remoteD;
+    final status = widget.syncStatus;
+    if (status == null || status.isDisposed) return;
     try {
-      pending = await sync.pendingOutboxCount();
-      health = await sync.projectionHealth();
-      remoteQ = await sync.remoteQuarantinedCount();
-      remoteD = await sync.remoteDeferredCount();
-    } catch (_) {
-      // Keep prior counts if a read fails during teardown or lock.
-    }
-    if (!mounted || status == null || status.isDisposed) return;
-
-    if (errors.isEmpty) {
-      status.syncCompleted(
-        pendingCount: pending ?? 0,
-        projectionHealth: health,
-        remoteQuarantined: remoteQ,
-        remoteDeferred: remoteD,
+      status.setPendingCount(await sync.pendingOutboxCount());
+      status.setRemoteMaterialization(
+        health: await sync.projectionHealth(),
+        remoteQuarantined: await sync.remoteQuarantinedCount(),
+        remoteDeferred: await sync.remoteDeferredCount(),
       );
-    } else {
-      status.syncFailed(errors.first, background: true);
-      if (pending != null) status.setPendingCount(pending);
-    }
+    } catch (_) {}
   }
 
   @override

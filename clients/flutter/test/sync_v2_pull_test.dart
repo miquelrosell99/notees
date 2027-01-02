@@ -308,7 +308,7 @@ void main() {
       expect(syncService.actorId, '40000000-0000-4000-8000-000000000001');
     });
 
-    test('reports per-page catch-up progress with totalRemaining', () async {
+    test('reports monotonic processed progress where totalRemaining already includes the page', () async {
       final progress = <SyncPullProgress>[];
       syncService = SyncV2Service(
         database: database,
@@ -334,9 +334,47 @@ void main() {
 
       await syncService.pull();
 
+      // Server `totalRemaining` counts rows after afterSeq INCLUDING the
+      // current page, so progress total is processed + remaining (never
+      // applied + remaining double-count).
       expect(progress, isNotEmpty);
       expect(progress.first.applied, 1);
-      expect(progress.first.total, 1 + 1); // applied + totalRemaining
+      expect(progress.first.total, 1);
+      expect(progress.every((p) => p.applied <= p.total), isTrue);
+    });
+
+    test('pull brackets activity callbacks once across coalesced callers', () async {
+      var startCount = 0;
+      final endErrors = <Object?>[];
+      syncService = SyncV2Service(
+        database: database,
+        dio: buildDio([
+          page([
+            await envelopeJson(
+              id: '0192a000-0000-7000-8000-0000000000c1',
+              opType: 'object.create',
+              payload: {
+                'objectId': node1,
+                'isEmbedded': false,
+                'classIds': const <String>[],
+              },
+            ),
+          ], 1),
+          page(const [], 1),
+        ]),
+        clientId: '40000000-0000-4000-8000-000000000001',
+      );
+      syncService.onPullActivityStart = () => startCount++;
+      syncService.onPullActivityEnd = ({required error}) async {
+        endErrors.add(error);
+      };
+      await syncService.setWorkspaceId(workspaceId);
+      syncService.workspaceKey = testWireKey;
+
+      await Future.wait([syncService.pull(), syncService.pull()]);
+
+      expect(startCount, 1);
+      expect(endErrors, [isNull]);
     });
 
     test('restoreEpoch change wipes derived state and resyncs from 0', () async {
